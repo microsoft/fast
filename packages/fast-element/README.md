@@ -144,6 +144,14 @@ added and removed items are not lost.
 bindings to nested array lengths stay current. Mixed mutation resets also make
 new records observable before notifying owners.
 
+## List identity and movement
+
+Connected view reorders use `moveBefore()` when available. `FASTElement` provides
+`connectedMoveCallback()` so these moves keep its controller connected. Older
+browsers use insertion with focus and input-selection restoration; that fallback
+still runs disconnect/connect callbacks and cannot preserve all browser-owned
+state, such as iframe state or animations.
+
 ## Export Sizes
 
 Bundle sizes for each tree-shakeable export are tracked in [`SIZES.md`](./SIZES.md) and regenerated on every build. See the [Export Sizes](https://www.fast.design/docs/3.x/resources/export-sizes/) documentation page for the latest numbers.
