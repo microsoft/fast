@@ -23,7 +23,7 @@ are not used. Importing both shares a single metadata implementation.
 
 | Export | Minified | Gzip | Brotli |
 |--------|----------|------|--------|
-| CDN Rollup Bundle | 81.24 KB | 24.80 KB | 22.01 KB |
+| CDN Rollup Bundle | 81.28 KB | 24.81 KB | 22.04 KB |
 | FASTElement (@microsoft/fast-element/fast-element.js) | 25.77 KB | 8.14 KB | 7.33 KB |
 | Updates (@microsoft/fast-element/updates.js) | 473 B | 335 B | 290 B |
 | Observable (@microsoft/fast-element/observable.js) | 6.75 KB | 2.51 KB | 2.23 KB |
@@ -35,12 +35,12 @@ are not used. Importing both shares a single metadata implementation.
 | volatile (@microsoft/fast-element/volatile.js) | 6.84 KB | 2.54 KB | 2.26 KB |
 | when (@microsoft/fast-element/when.js) | 1.98 KB | 781 B | 630 B |
 | html (@microsoft/fast-element/html.js) | 30.91 KB | 10.34 KB | 9.32 KB |
-| repeat (@microsoft/fast-element/repeat.js) | 33.25 KB | 10.92 KB | 9.91 KB |
+| repeat (@microsoft/fast-element/repeat.js) | 33.29 KB | 10.93 KB | 9.93 KB |
 | css (@microsoft/fast-element/css.js) | 2.43 KB | 1.00 KB | 911 B |
 | enableHydration (@microsoft/fast-element/hydration.js) | 51.43 KB | 15.84 KB | 14.24 KB |
-| declarativeTemplate (@microsoft/fast-element/declarative.js) | 67.18 KB | 21.65 KB | 19.39 KB |
+| declarativeTemplate (@microsoft/fast-element/declarative.js) | 67.21 KB | 21.66 KB | 19.38 KB |
 | ArrayObserver (@microsoft/fast-element/arrays.js) | 13.55 KB | 4.95 KB | 4.46 KB |
-| observerMap (@microsoft/fast-element/observer-map.js) | 24.36 KB | 8.58 KB | 7.76 KB |
+| observerMap (@microsoft/fast-element/observer-map.js) | 24.82 KB | 8.75 KB | 7.92 KB |
 | attributeMap (@microsoft/fast-element/attribute-map.js) | 17.70 KB | 6.27 KB | 5.67 KB |
 | Context (@microsoft/fast-element/context.js) | 6.20 KB | 2.32 KB | 2.03 KB |
 | DI (@microsoft/fast-element/di.js) | 18.97 KB | 5.98 KB | 5.40 KB |
