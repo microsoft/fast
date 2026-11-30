@@ -55,9 +55,6 @@ export interface SSRRendererOptions {
      */
     tagPrefix: string;
 
-    /** Source-built Node addon path; defaults to FAST_NATIVE_ADDON. */
-    nativeAddonPath?: string;
-
     /**
      * The npm package name used to resolve component build artifacts
      * when all components live in subdirectories of a single package
@@ -304,11 +301,6 @@ export function createSSRRenderer(options: SSRRendererOptions): {
         );
     }
 
-    const addonPath = options.nativeAddonPath ?? process.env.FAST_NATIVE_ADDON;
-    if (!addonPath) {
-        throw new Error("SSR rendering requires nativeAddonPath or FAST_NATIVE_ADDON.");
-    }
-
     const wasm = loadWasm();
 
     if (!wasm) {
@@ -401,7 +393,7 @@ export function createSSRRenderer(options: SSRRendererOptions): {
     const require = createRequire(import.meta.url);
     const { compileServerArtifact } = require("@microsoft/fast-build/server.js");
     const { loadNativeHost } = require("@microsoft/fast-build/native-host.mjs");
-    const Program = loadNativeHost(addonPath);
+    const Program = loadNativeHost();
 
     // Concatenate all f-templates (with styles) for client hydration.
     const allFTemplates = [...fTemplatesByName.values()].join("\n");
