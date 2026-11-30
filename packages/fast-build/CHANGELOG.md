@@ -1,8 +1,17 @@
 # Change Log - @microsoft/fast-build
 
-<!-- This log was last generated on Wed, 25 Nov 2026 06:23:44 GMT and should not be manually modified. -->
+<!-- This log was last generated on Mon, 30 Nov 2026 21:44:27 GMT and should not be manually modified. -->
 
 <!-- Start content -->
+
+## 0.23.1
+
+Mon, 30 Nov 2026 21:44:27 GMT
+
+### Patches
+
+- Reduce native plan allocations by sharing identical attribute variants. (7559015+janechu@users.noreply.github.com)
+- Reduce repeated scanning of quote-free composite-attribute literals during native rendering. (7559015+janechu@users.noreply.github.com)
 
 ## 0.23.0
 
