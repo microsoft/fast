@@ -1,8 +1,17 @@
 # Change Log - @microsoft/fast-test-harness
 
-<!-- This log was last generated on Wed, 25 Nov 2026 06:23:44 GMT and should not be manually modified. -->
+<!-- This log was last generated on Mon, 30 Nov 2026 21:44:27 GMT and should not be manually modified. -->
 
 <!-- Start content -->
+
+## 0.8.1
+
+Mon, 30 Nov 2026 21:44:27 GMT
+
+### Patches
+
+- Use automatic discovery of the installed FAST Build native addon for SSR fixtures without path configuration. (7559015+janechu@users.noreply.github.com)
+- Bump @microsoft/fast-build to v0.23.1
 
 ## 0.8.0
 

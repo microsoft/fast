@@ -2,6 +2,41 @@
   "name": "@microsoft/fast-build",
   "entries": [
     {
+      "date": "Mon, 30 Nov 2026 21:44:27 GMT",
+      "version": "0.23.1",
+      "tag": "@microsoft/fast-build_v0.23.1",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "1c6f3eced1d797bf60107dd52207eee0716085d9",
+            "comment": "Reduce native plan allocations by sharing identical attribute variants."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "43b2e308949bb5bb57df990717a1f159a2666de9",
+            "comment": "Reduce repeated scanning of quote-free composite-attribute literals during native rendering."
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "05e57fe02fe1c75d901c8bd26246b2955ea0f641",
+            "comment": "Add separate native artifact loading, first-render and reusable-handle performance measurements."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "544a7306c5a5c93527a3c9398776ffb8aa654a73",
+            "comment": "Prepare release metadata and current-publish migration documentation."
+          }
+        ]
+      }
+    },
+    {
       "date": "Wed, 25 Nov 2026 06:23:44 GMT",
       "version": "0.23.0",
       "tag": "@microsoft/fast-build_v0.23.0",

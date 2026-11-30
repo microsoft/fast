@@ -2,6 +2,35 @@
   "name": "@microsoft/fast-test-harness",
   "entries": [
     {
+      "date": "Mon, 30 Nov 2026 21:44:27 GMT",
+      "version": "0.8.1",
+      "tag": "@microsoft/fast-test-harness_v0.8.1",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "cb256f47b337940eee6bad3bdd1d0354bec47b24",
+            "comment": "Use automatic discovery of the installed FAST Build native addon for SSR fixtures without path configuration."
+          },
+          {
+            "author": "beachball",
+            "package": "@microsoft/fast-test-harness",
+            "comment": "Bump @microsoft/fast-build to v0.23.1",
+            "commit": "not available"
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "544a7306c5a5c93527a3c9398776ffb8aa654a73",
+            "comment": "Prepare release metadata and current-publish migration documentation."
+          }
+        ]
+      }
+    },
+    {
       "date": "Wed, 25 Nov 2026 06:23:44 GMT",
       "version": "0.8.0",
       "tag": "@microsoft/fast-test-harness_v0.8.0",

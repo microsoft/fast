@@ -2,11 +2,11 @@
 
 Migration guides cover the current publish, not a permanent history of changes.
 
-## 0.8.0
+## 0.8.1
 
-No migrations are required for this publish. HTML/CSS source generation is
-opt-in; see the [usage guide](../README.md) for configuration and SSR hosting
-requirements.
+No migrations are required for this publish. SSR fixtures automatically discover
+the installed FAST Build native addon when no explicit path is configured; see
+the [usage guide](../README.md) for configuration and SSR hosting requirements.
 
 ## Release preparation
 
