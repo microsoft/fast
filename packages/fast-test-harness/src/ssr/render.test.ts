@@ -1,30 +1,15 @@
+import "../../test/native-addon.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import {
     buildEntryHtml,
     buildState,
-    createSSRRenderer as createRenderer,
+    createSSRRenderer,
     renderTemplate,
 } from "@microsoft/fast-test-harness/ssr/render.js";
 
-function createSSRRenderer(options: Parameters<typeof createRenderer>[0]) {
-    return createRenderer({
-        nativeAddonPath: fileURLToPath(
-            new URL(
-                "../../../../crates/microsoft-fast-build/target/node-host/fast-build.node",
-                import.meta.url,
-            ),
-        ),
-        ...options,
-    });
-}
-
-test("SSR delegates automatic native addon discovery to FAST Build", () => {
-    const env = { ...process.env };
-    delete env.FAST_NATIVE_ADDON;
-
+test("SSR uses automatic native discovery regardless of legacy path overrides", () => {
     execFileSync(
         process.execPath,
         [
@@ -45,8 +30,8 @@ test("SSR delegates automatic native addon discovery to FAST Build", () => {
                             shortCircuit: true,
                             source: \`
                                 import assert from "node:assert/strict";
-                                export function loadNativeHost(addonPath) {
-                                    assert.equal(addonPath, undefined);
+                                export function loadNativeHost() {
+                                    assert.equal(arguments.length, 0);
                                     return class NativeProgram {};
                                 }
                             \`,
@@ -56,7 +41,11 @@ test("SSR delegates automatic native addon discovery to FAST Build", () => {
                 },
             });
             try {
-                const renderer = createSSRRenderer({ tagPrefix: "test", components: [] });
+                const renderer = createSSRRenderer({
+                    tagPrefix: "test",
+                    components: [],
+                    nativeAddonPath: "/nonexistent/fast-build.node",
+                });
                 assert.equal(typeof renderer.render, "function");
                 assert.equal(loaded, true);
             } finally {
@@ -64,11 +53,17 @@ test("SSR delegates automatic native addon discovery to FAST Build", () => {
             }
             `,
         ],
-        { env, stdio: "pipe" },
+        {
+            env: {
+                ...process.env,
+                FAST_NATIVE_ADDON: "/nonexistent/fast-build.node",
+            },
+            stdio: "pipe",
+        },
     );
 });
 
-test("SSR uses the native addon environment override", () => {
+test("SSR propagates native addon discovery failures", () => {
     execFileSync(
         process.execPath,
         [
@@ -76,39 +71,38 @@ test("SSR uses the native addon environment override", () => {
             "-e",
             `
             import assert from "node:assert/strict";
+            import { registerHooks } from "node:module";
             import { createSSRRenderer } from "@microsoft/fast-test-harness/ssr/render.js";
-            const { render } = createSSRRenderer({ tagPrefix: "test", components: [] });
-            const result = await render({ html: "<p>Environment override</p>" });
-            assert.equal(result.fixture, "<p>Environment override</p>");
-            assert.throws(
-                () => createSSRRenderer({
-                    tagPrefix: "test",
-                    components: [],
-                    nativeAddonPath: "/nonexistent/fast-build.node",
-                }),
-                error => error.code === "native-load-failed",
-            );
+
+            const hooks = registerHooks({
+                load(url, context, nextLoad) {
+                    if (url === import.meta.resolve("@microsoft/fast-build/native-host.mjs")) {
+                        return {
+                            format: "module",
+                            shortCircuit: true,
+                            source: \`
+                                export function loadNativeHost() {
+                                    throw Object.assign(new Error("Missing platform addon"), {
+                                        code: "native-package-missing",
+                                    });
+                                }
+                            \`,
+                        };
+                    }
+                    return nextLoad(url, context);
+                },
+            });
+            try {
+                assert.throws(
+                    () => createSSRRenderer({ tagPrefix: "test", components: [] }),
+                    error => error.code === "native-package-missing",
+                );
+            } finally {
+                hooks.deregister();
+            }
             `,
         ],
-        {
-            env: {
-                ...process.env,
-                FAST_NATIVE_ADDON: fileURLToPath(
-                    new URL(
-                        "../../../../crates/microsoft-fast-build/target/node-host/fast-build.node",
-                        import.meta.url,
-                    ),
-                ),
-            },
-            stdio: "pipe",
-        },
-    );
-});
-
-test("SSR propagates native addon path validation failures", () => {
-    assert.throws(
-        () => createRenderer({ tagPrefix: "test", nativeAddonPath: "" }),
-        /Expected a nonempty native addon path/,
+        { stdio: "pipe" },
     );
 });
 

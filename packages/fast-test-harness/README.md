@@ -468,14 +468,11 @@ synchronous custom renderers.
 
 Install `@microsoft/fast-build` with optional dependencies enabled for SSR.
 FAST Build automatically discovers its installed, matching platform addon.
-To use an explicitly provisioned addon, set `nativeAddonPath` to its absolute
-path or set `FAST_NATIVE_ADDON`; `nativeAddonPath` takes precedence.
 The loader does not download or build binaries. Missing or incompatible addons
 and fixture compilation/rendering failures propagate.
 
 | Option | Type | Description |
 | -------- | ------ | ------------- |
-| `nativeAddonPath` | `string?` | Optional native addon path override; defaults to `FAST_NATIVE_ADDON`, then automatic discovery of the installed FAST Build platform addon. |
 | `tagPrefix` | `string` | Tag name prefix for custom elements (e.g., `"fluent"`, `"contoso"`) |
 | `packageName` | `string?` | Monolithic package name — scans subdirectories for component artifacts. Mutually exclusive with `components`. |
 | `components` | `ComponentRegistration[]?` | Explicit list of per-component packages. Mutually exclusive with `packageName`. |
