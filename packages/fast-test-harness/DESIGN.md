@@ -75,7 +75,7 @@ flowchart TD
 | `src/fixtures/ssr-fixture.ts` | `SSRFixture` class — server-side rendering fixture (extends `CSRFixture`) |
 | `src/fixtures/assertions.ts` | Custom Playwright assertion `toHaveCustomState` |
 | `src/build/dom-shim.ts` | Minimal DOM shim for running FAST Element's `css` and `html` tagged templates in Node.js |
-| `src/ssr/render.ts` | `createSSRRenderer` factory — scans component artifacts, compiles native fixture artifacts with build-time WASM and executes them through the explicitly configured Node addon |
+| `src/ssr/render.ts` | `createSSRRenderer` factory — scans component artifacts, compiles native fixture artifacts with build-time WASM and executes them through FAST Build's native Node addon loader |
 | `src/ssr/entry-client.ts` | SSR client entrypoint that enables FAST Element hydration |
 | `server.mjs` | Node.js HTTP server with Vite middleware — serves CSR pages and handles SSR fixture generation |
 | `start.mjs` | CLI entry point (`fast-test-harness` bin), with Vite serving flags via `node:util` `parseArgs` |
@@ -258,7 +258,7 @@ When `debug` is enabled, the server also writes fixtures to `temp/ssr-<testId>.h
 
 ## SSR Rendering
 
-The `src/ssr/render.ts` module exports `createSSRRenderer`, a factory that scans for component build artifacts (f-templates, stylesheets) and returns `{ render }` compatible with the server's `entry-server.ts` contract. The asynchronous render function compiles native fixture artifacts with build-time WASM and executes them through the explicitly configured Node addon. This supports dynamically authored development fixtures; production servers compile during their build.
+The `src/ssr/render.ts` module exports `createSSRRenderer`, a factory that scans for component build artifacts (f-templates, stylesheets) and returns `{ render }` compatible with the server's `entry-server.ts` contract. The asynchronous render function compiles native fixture artifacts with build-time WASM and executes them through FAST Build's native Node addon loader. This supports dynamically authored development fixtures; production servers compile during their build.
 
 ### createSSRRenderer
 
@@ -268,7 +268,7 @@ The `src/ssr/render.ts` module exports `createSSRRenderer`, a factory that scans
 
 | Option | Type | Default | Description |
 | -------- | ------ | --------- | ------------- |
-| `nativeAddonPath` | `string?` | `FAST_NATIVE_ADDON` | Required source-built addon location; no automatic provisioning. |
+| `nativeAddonPath` | `string?` | `FAST_NATIVE_ADDON`, then automatic discovery | Optional path override passed to FAST Build's native addon loader. |
 | `tagPrefix` | `string` | — | Tag name prefix for custom elements (e.g., `"fluent"`, `"contoso"`) |
 | `packageName` | `string?` | — | Monolithic package name — scans subdirectories for component artifacts. Mutually exclusive with `components`. |
 | `components` | `ComponentRegistration[]?` | — | Explicit list of per-component packages. Mutually exclusive with `packageName`. |
@@ -287,7 +287,7 @@ The `src/ssr/render.ts` module exports `createSSRRenderer`, a factory that scans
 3. Collects f-template and stylesheet artifacts for all components.
 4. Injects stylesheet `<link>` tags into f-templates (replaces `{{styles}}` placeholder or strips the marker when styles URL is empty).
 5. Parses f-templates into the compiler's templates map (`tagName → inner template content`), including wrappers with ASCII whitespace before `>` in opening and closing tags.
-6. Resolves the native artifact compiler and loads the configured Node addon.
+6. Resolves the native artifact compiler and calls FAST Build's `loadNativeHost` with `nativeAddonPath ?? process.env.FAST_NATIVE_ADDON`, allowing installed platform addon discovery when neither override is provided.
 7. Concatenates all styled f-templates for client hydration.
 8. Builds theme/component stylesheet preload links.
 
@@ -299,8 +299,11 @@ The `src/ssr/render.ts` module exports `createSSRRenderer`, a factory that scans
 4. Extracts `<body>` content from the rendered document.
 5. Returns `{ template, fixture, preloadLinks }`.
 
-Initialization requires `nativeAddonPath` or `FAST_NATIVE_ADDON` and the compiler package.
-Compilation/rendering failures propagate; raw entry HTML is not a backend fallback.
+Initialization requires the compiler package and a compatible native addon.
+FAST Build discovers the installed platform addon unless `nativeAddonPath` or
+`FAST_NATIVE_ADDON` supplies an explicit override. The loader does not download or
+build binaries. Native loading and compilation/rendering failures propagate;
+raw entry HTML is not a backend fallback.
 
 **Shadow root attributes:** When parsing f-templates, the WASM `parse_f_templates` output may include `shadowrootAttributes` (e.g. `shadowrootdelegatesfocus`) sourced from the template generation step. If any non-default attributes are present beyond `shadowrootmode`, the `templatesMap` entry for that tag uses the object form `{ content, shadowrootAttributes }` so the renderer can propagate them onto the emitted `<template shadowroot...>` element. Tags with only the default `shadowrootmode` use the bare string form.
 
