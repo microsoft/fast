@@ -604,6 +604,60 @@ fn semantic_decoder_compatibility_validates_unused_nested_fields_and_scalar_type
 }
 
 #[test]
+fn attribute_variants_validate_identical_and_distinct_unreachable_metadata() {
+    let bytes = compile_server_artifact(
+        r#"<test-card title="static" data-id="{{id}}"></test-card>"#,
+        &locator(),
+    )
+    .unwrap();
+    let envelope: Value = serde_json::from_slice(&bytes).unwrap();
+    let mut original = envelope["program"].clone();
+    let element = original["templates"]
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|body| body.as_array().unwrap())
+        .find(|operation| operation["type"] == "element" && operation["name"] == "test-card")
+        .unwrap()
+        .clone();
+    original["entry"] = json!([{"type":"literal","html":"ok"}]);
+    original["templates"]["probe"] = json!([element]);
+    let invalid = json!([{"type":"quoted","name":"title","parts":[
+        {"type":"segment","path":[]}
+    ]}]);
+    for (primary, alternate) in [
+        ("/opening/plain", "/opening/hydrated"),
+        ("/entry", "/normal"),
+    ] {
+        let mut valid = original.clone();
+        let probe = &mut valid["templates"]["probe"][0];
+        *probe.pointer_mut(alternate).unwrap() = probe.pointer(primary).unwrap().clone();
+        for schema in [1, 2] {
+            let artifact = CompiledArtifact::load(&semantic_artifact(&valid, schema)).unwrap();
+            assert_eq!(
+                artifact
+                    .render_entry_json("{}", &Default::default())
+                    .unwrap(),
+                "ok"
+            );
+            for paths in [vec![primary], vec![alternate], vec![primary, alternate]] {
+                let mut program = valid.clone();
+                for path in paths {
+                    *program["templates"]["probe"][0].pointer_mut(path).unwrap() = invalid.clone();
+                }
+                assert_eq!(
+                    CompiledArtifact::load(&semantic_artifact(&program, schema))
+                        .unwrap_err()
+                        .code,
+                    "invalid-artifact",
+                    "schema {schema}, {primary}/{alternate}: {program}",
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn semantic_decoder_compatibility_keeps_shared_full_templates_and_public_component_roots() {
     for header in [false, true] {
         for tag in ["", "<template shadowrootmode='closed' data-value='&amp;'>"] {

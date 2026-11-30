@@ -77,12 +77,15 @@ fn begin_memory() {
 
 fn end_memory() -> serde_json::Value {
     ACTIVE.store(false, Relaxed);
+    let peak = PEAK.load(Relaxed);
+    let retained = LIVE.load(Relaxed);
     json!({
         "allocationCalls": ALLOCS.load(Relaxed),
         "reallocationCalls": REALLOCS.load(Relaxed),
         "allocatedRequestedBytes": BYTES.load(Relaxed),
-        "peakLiveRequestedBytes": PEAK.load(Relaxed),
-        "retainedRequestedBytes": LIVE.load(Relaxed),
+        "peakLiveRequestedBytes": peak,
+        "retainedRequestedBytes": retained,
+        "transientPeakRequestedBytes": peak.saturating_sub(retained.max(0) as usize),
     })
 }
 
@@ -151,6 +154,53 @@ fn cpu_ns() -> Option<u64> {
 }
 
 fn fixture(case: &str) -> Result<(Vec<u8>, String), Box<dyn std::error::Error>> {
+    let sharing = case
+        .strip_prefix("static-authored-hosts-")
+        .map(|count| ("authored", count))
+        .or_else(|| {
+            case.strip_prefix("registry-definitions-")
+                .map(|count| ("registry", count))
+        })
+        .or_else(|| (case == "reusable-component-1000").then_some(("reusable", "1000")));
+    if let Some((shape, count)) = sharing {
+        let count: usize = count.parse()?;
+        if !matches!(count, 100 | 1000) {
+            return Err("Unknown workload".into());
+        }
+        let card = |id| {
+            format!(
+            "<sharing-card id=\"card-{id}\" class=\"card featured\" style=\"display:grid;grid-template-columns:48px 1fr;gap:12px;padding:16px;border:1px solid #ddd\" data-category=\"catalog\" aria-label=\"Product {id}\" title=\"Catalog card {id}\"><a class=\"card-link\" href=\"https://example.test/catalog/{id}?view=card&amp;source=bench\" title=\"{{{{label}}}}\"><img src=\"https://example.test/images/{id}.png\" alt=\"Product {id}\" width=\"48\" height=\"48\"></a></sharing-card>"
+        )
+        };
+        let mut locator = Locator::from_templates(Default::default());
+        locator.add_template(
+            "sharing-card",
+            "<article class=\"card-body\" style=\"display:block;padding:8px\" data-kind=\"product\"><h2>{{label}}</h2><slot></slot></article>",
+        );
+        let root = match shape {
+            "authored" => (0..count).map(card).collect::<String>(),
+            "registry" => {
+                for id in 0..count {
+                    locator.add_template(&format!("sharing-definition-{id}"), &card(id));
+                }
+                "<p>{{label}}</p>".to_owned()
+            }
+            _ => format!(
+                "<f-repeat value=\"{{{{row in rows}}}}\">{}</f-repeat>",
+                card(0)
+            ),
+        };
+        locator.add_template("sharing-root", &root);
+        let state = if shape == "reusable" {
+            json!({"label":"Catalog & details","rows":vec![true; count]})
+        } else {
+            json!({"label":"Catalog & details"})
+        };
+        return Ok((
+            compile_server_artifact("<sharing-root></sharing-root>", &locator)?,
+            state.to_string(),
+        ));
+    }
     if let Some(case) = case.strip_prefix("escaped-value-") {
         let parts = case.split('-').collect::<Vec<_>>();
         let [shape, length, count] = parts.as_slice() else {
@@ -553,12 +603,12 @@ fn hash(bytes: &[u8]) -> String {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.len() != 5 {
-        return Err("Usage: native-shadow-benchmark <workload[-markers-v2]> <fresh-json|prepared> <timing|memory> <iterations> <owned-output-file>".into());
+        return Err("Usage: native-shadow-benchmark <workload[-markers-v2]> <fresh-json|prepared> <timing|memory|load> <iterations> <owned-output-file>".into());
     }
     let iterations: usize = args[3].parse()?;
     if iterations == 0
         || !matches!(args[1].as_str(), "fresh-json" | "prepared")
-        || !matches!(args[2].as_str(), "timing" | "memory")
+        || !matches!(args[2].as_str(), "timing" | "memory" | "load")
     {
         return Err("Invalid boundary, pass, or iteration count".into());
     }
@@ -591,6 +641,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         expected
     );
     std::fs::write(&args[4], expected.as_bytes())?;
+    if args[2] == "load" {
+        // Each constructor is independent; rendering, validation and destruction are untimed.
+        for _ in 0..20 {
+            let loaded = CompiledArtifact::load(black_box(&artifact_bytes))?;
+            assert_eq!(loaded.render_entry_json(&state_json, &options)?, expected);
+            drop(loaded);
+        }
+        let mut samples = Vec::with_capacity(iterations);
+        for _ in 0..iterations {
+            let start = Instant::now();
+            let result = black_box(CompiledArtifact::load(black_box(&artifact_bytes)));
+            let elapsed = start.elapsed().as_nanos();
+            let loaded = result?;
+            assert_eq!(loaded.render_entry_json(&state_json, &options)?, expected);
+            drop(loaded);
+            samples.push(elapsed);
+        }
+        samples.sort_unstable();
+        println!(
+            "{}",
+            json!({
+                "version": 1, "case": args[0], "boundary": "artifact-load", "pass": "load",
+                "loadBoundary": "CompiledArtifact::load on resident artifact bytes; independent owned constructor; excludes compilation, file I/O, verification, render and drop",
+                "iterations": iterations, "warmupConstructorCalls": 20,
+                "measuredConstructorCalls": iterations, "diagnosticConstructorCalls": 1,
+                "verificationRenderCalls": iterations + 22,
+                "stateBytes": state_json.len(), "artifactBytes": artifact_bytes.len(),
+                "outputBytes": expected.len(), "outputFnv1a64": hash(expected.as_bytes()),
+                "artifactFnv1a64": hash(&artifact_bytes), "stateFnv1a64": hash(state_json.as_bytes()),
+                "medianLoadNs": samples[samples.len() / 2],
+                "meanLoadNs": samples.iter().sum::<u128>() as f64 / samples.len() as f64,
+                "minLoadNs": samples.first(), "maxLoadNs": samples.last(),
+                "artifactLoadMemory": artifact_memory, "preparedStateMemory": prepared_memory,
+                "copiedBytes": null, "result": "complete independently owned UTF-8 String",
+            })
+        );
+        return Ok(());
+    }
     for _ in 0..20 {
         assert_eq!(black_box(render()?), expected);
     }
@@ -646,4 +734,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sharing_fixture_contracts() -> Result<(), Box<dyn std::error::Error>> {
+        for (case, expected_cards) in [
+            ("static-authored-hosts-100", 100),
+            ("static-authored-hosts-1000", 1000),
+            ("registry-definitions-100", 0),
+            ("registry-definitions-1000", 0),
+            ("reusable-component-1000", 1000),
+        ] {
+            let (bytes, state) = fixture(case)?;
+            let artifact = CompiledArtifact::load(&bytes)?;
+            let prepared = PreparedState::from_json(&state)?;
+            for markers_v2 in [false, true] {
+                let options = NativeRenderOptions {
+                    markers_v2,
+                    ..Default::default()
+                };
+                let output = artifact.render_entry_json(&state, &options)?;
+                assert_eq!(artifact.render_entry_prepared(&prepared, &options)?, output);
+                assert_eq!(output.matches("<sharing-card ").count(), expected_cards);
+                assert!(output.contains("Catalog &amp; details"));
+                assert!(!output.contains("{{"));
+                if let Some(count) = case.strip_prefix("registry-definitions-") {
+                    let last = count.parse::<usize>()? - 1;
+                    let selected = artifact.render_host_json(
+                        &format!("sharing-definition-{last}"),
+                        &state,
+                        &options,
+                    )?;
+                    assert_eq!(selected.matches("<sharing-card ").count(), 1);
+                    assert!(selected.contains(&format!("id=\"card-{last}\"")));
+                }
+            }
+        }
+        Ok(())
+    }
 }
