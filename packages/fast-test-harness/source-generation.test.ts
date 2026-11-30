@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "./server.mjs";
 import defaultConfig, { createHarnessConfig } from "./vite.config.mjs";
+import "./test/native-addon.mjs";
 
 const configModule = new URL("./vite.config.mjs", import.meta.url).href;
 const nodeModules = fileURLToPath(new URL("../../node_modules/", import.meta.url));
@@ -330,14 +331,6 @@ test("authored package exports render and hydrate through native SSR without dis
             export const { render } = createSSRRenderer({
                 tagPrefix: "source",
                 components: [{ name: "widget", packageName: ${JSON.stringify(packageName)} }],
-                nativeAddonPath: ${JSON.stringify(
-                    fileURLToPath(
-                        new URL(
-                            "../../crates/microsoft-fast-build/target/node-host/fast-build.node",
-                            import.meta.url,
-                        ),
-                    ),
-                )}
             });`,
         ),
         writeFile(
