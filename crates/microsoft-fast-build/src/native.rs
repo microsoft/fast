@@ -1123,7 +1123,7 @@ impl<'a> Executor<'a> {
         if scope.is_none() {
             self.attrs(&v.plain, root, loops)
         } else {
-            self.attrs(&v.hydrated, root, loops)?;
+            self.attrs(v.hydrated.as_deref().unwrap_or(&v.plain), root, loops)?;
             let count = v.count;
             if count > 0 {
                 self.marker(scope, count, &v.ending)?;
@@ -1304,7 +1304,7 @@ impl<'a> Executor<'a> {
                         self.attrs(&el.entry, root, loops)?;
                         None
                     } else {
-                        self.attrs(&el.normal, root, loops)?;
+                        self.attrs(el.normal.as_deref().unwrap_or(&el.entry), root, loops)?;
                         if scope.is_some() && el.count != 0 {
                             Some(self.marker(scope, el.count, "")?)
                         } else {

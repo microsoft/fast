@@ -62,6 +62,14 @@ from the entry and every public component host/shadow root, including skipped co
 branches and directly referenced complete DSD templates. Private indices are
 compacted without changing execution budgets or wire names.
 
+Identical plain/hydrated tag attributes and entry/ordinary host attributes share
+one decoded list within each operation. The primary is validated before comparison;
+differing alternatives are decoded independently. Execution borrows the primary
+when no alternate is retained. Synthesized public hosts use the same representation,
+without global interning, reference-counted lists or request-state caching.
+The [attribute-sharing measurements](./docs/native-attribute-sharing-benchmark.md)
+qualify retained-plan savings and constructor/request trade-offs separately.
+
 Static lowering coalesces adjacent literal writes and invariant tags only when
 hydration cannot change their bytes. Dynamic attributes, host defaults, DSD
 selection and hydration counts retain executable boundaries. The standard
