@@ -55,7 +55,10 @@ export interface SSRRendererOptions {
      */
     tagPrefix: string;
 
-    /** Source-built Node addon path; defaults to FAST_NATIVE_ADDON. */
+    /**
+     * Optional native addon path override. Defaults to FAST_NATIVE_ADDON,
+     * then automatic discovery of the installed FAST Build platform addon.
+     */
     nativeAddonPath?: string;
 
     /**
@@ -305,10 +308,6 @@ export function createSSRRenderer(options: SSRRendererOptions): {
     }
 
     const addonPath = options.nativeAddonPath ?? process.env.FAST_NATIVE_ADDON;
-    if (!addonPath) {
-        throw new Error("SSR rendering requires nativeAddonPath or FAST_NATIVE_ADDON.");
-    }
-
     const wasm = loadWasm();
 
     if (!wasm) {

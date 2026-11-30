@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -20,10 +21,94 @@ function createSSRRenderer(options: Parameters<typeof createRenderer>[0]) {
     });
 }
 
-test("SSR requires explicit native hosting configuration", () => {
+test("SSR delegates automatic native addon discovery to FAST Build", () => {
+    const env = { ...process.env };
+    delete env.FAST_NATIVE_ADDON;
+
+    execFileSync(
+        process.execPath,
+        [
+            "--input-type=module",
+            "-e",
+            `
+            import assert from "node:assert/strict";
+            import { registerHooks } from "node:module";
+            import { createSSRRenderer } from "@microsoft/fast-test-harness/ssr/render.js";
+
+            let loaded = false;
+            const hooks = registerHooks({
+                load(url, context, nextLoad) {
+                    if (url === import.meta.resolve("@microsoft/fast-build/native-host.mjs")) {
+                        loaded = true;
+                        return {
+                            format: "module",
+                            shortCircuit: true,
+                            source: \`
+                                import assert from "node:assert/strict";
+                                export function loadNativeHost(addonPath) {
+                                    assert.equal(addonPath, undefined);
+                                    return class NativeProgram {};
+                                }
+                            \`,
+                        };
+                    }
+                    return nextLoad(url, context);
+                },
+            });
+            try {
+                const renderer = createSSRRenderer({ tagPrefix: "test", components: [] });
+                assert.equal(typeof renderer.render, "function");
+                assert.equal(loaded, true);
+            } finally {
+                hooks.deregister();
+            }
+            `,
+        ],
+        { env, stdio: "pipe" },
+    );
+});
+
+test("SSR uses the native addon environment override", () => {
+    execFileSync(
+        process.execPath,
+        [
+            "--input-type=module",
+            "-e",
+            `
+            import assert from "node:assert/strict";
+            import { createSSRRenderer } from "@microsoft/fast-test-harness/ssr/render.js";
+            const { render } = createSSRRenderer({ tagPrefix: "test", components: [] });
+            const result = await render({ html: "<p>Environment override</p>" });
+            assert.equal(result.fixture, "<p>Environment override</p>");
+            assert.throws(
+                () => createSSRRenderer({
+                    tagPrefix: "test",
+                    components: [],
+                    nativeAddonPath: "/nonexistent/fast-build.node",
+                }),
+                error => error.code === "native-load-failed",
+            );
+            `,
+        ],
+        {
+            env: {
+                ...process.env,
+                FAST_NATIVE_ADDON: fileURLToPath(
+                    new URL(
+                        "../../../../crates/microsoft-fast-build/target/node-host/fast-build.node",
+                        import.meta.url,
+                    ),
+                ),
+            },
+            stdio: "pipe",
+        },
+    );
+});
+
+test("SSR propagates native addon path validation failures", () => {
     assert.throws(
         () => createRenderer({ tagPrefix: "test", nativeAddonPath: "" }),
-        /nativeAddonPath or FAST_NATIVE_ADDON/,
+        /Expected a nonempty native addon path/,
     );
 });
 
