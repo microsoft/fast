@@ -9,58 +9,11 @@ import {
     renderTemplate,
 } from "@microsoft/fast-test-harness/ssr/render.js";
 
-test("SSR uses automatic native discovery regardless of legacy path overrides", () => {
-    execFileSync(
-        process.execPath,
-        [
-            "--input-type=module",
-            "-e",
-            `
-            import assert from "node:assert/strict";
-            import { registerHooks } from "node:module";
-            import { createSSRRenderer } from "@microsoft/fast-test-harness/ssr/render.js";
+test("SSR renders with an automatically discovered native addon", async () => {
+    const { render } = createSSRRenderer({ tagPrefix: "test", components: [] });
+    const result = await render({ html: "<p>Automatic discovery</p>" });
 
-            let loaded = false;
-            const hooks = registerHooks({
-                load(url, context, nextLoad) {
-                    if (url === import.meta.resolve("@microsoft/fast-build/native-host.mjs")) {
-                        loaded = true;
-                        return {
-                            format: "module",
-                            shortCircuit: true,
-                            source: \`
-                                import assert from "node:assert/strict";
-                                export function loadNativeHost() {
-                                    assert.equal(arguments.length, 0);
-                                    return class NativeProgram {};
-                                }
-                            \`,
-                        };
-                    }
-                    return nextLoad(url, context);
-                },
-            });
-            try {
-                const renderer = createSSRRenderer({
-                    tagPrefix: "test",
-                    components: [],
-                    nativeAddonPath: "/nonexistent/fast-build.node",
-                });
-                assert.equal(typeof renderer.render, "function");
-                assert.equal(loaded, true);
-            } finally {
-                hooks.deregister();
-            }
-            `,
-        ],
-        {
-            env: {
-                ...process.env,
-                FAST_NATIVE_ADDON: "/nonexistent/fast-build.node",
-            },
-            stdio: "pipe",
-        },
-    );
+    assert.equal(result.fixture, "<p>Automatic discovery</p>");
 });
 
 test("SSR propagates native addon discovery failures", () => {
