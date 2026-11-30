@@ -21,6 +21,8 @@ on:
 
 jobs:
   test_shards:
+    permissions:
+      contents: read
     name: ${{ matrix.os }} / ${{ matrix.shard }}
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ matrix.os }}
@@ -120,6 +122,7 @@ jobs:
         run: node .github/scripts/platform-test-shards.mjs run
 
   cross-platform_cross-browser:
+    permissions: {}
     needs: test_shards
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
