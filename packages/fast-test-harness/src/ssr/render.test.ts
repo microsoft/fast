@@ -1,29 +1,61 @@
+import "../../test/native-addon.mjs";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import {
     buildEntryHtml,
     buildState,
-    createSSRRenderer as createRenderer,
+    createSSRRenderer,
     renderTemplate,
 } from "@microsoft/fast-test-harness/ssr/render.js";
 
-function createSSRRenderer(options: Parameters<typeof createRenderer>[0]) {
-    return createRenderer({
-        nativeAddonPath: fileURLToPath(
-            new URL(
-                "../../../../crates/microsoft-fast-build/target/node-host/fast-build.node",
-                import.meta.url,
-            ),
-        ),
-        ...options,
-    });
-}
+test("SSR renders with an automatically discovered native addon", async () => {
+    const { render } = createSSRRenderer({ tagPrefix: "test", components: [] });
+    const result = await render({ html: "<p>Automatic discovery</p>" });
 
-test("SSR requires explicit native hosting configuration", () => {
-    assert.throws(
-        () => createRenderer({ tagPrefix: "test", nativeAddonPath: "" }),
-        /nativeAddonPath or FAST_NATIVE_ADDON/,
+    assert.equal(result.fixture, "<p>Automatic discovery</p>");
+});
+
+test("SSR propagates native addon discovery failures", () => {
+    execFileSync(
+        process.execPath,
+        [
+            "--input-type=module",
+            "-e",
+            `
+            import assert from "node:assert/strict";
+            import { registerHooks } from "node:module";
+            import { createSSRRenderer } from "@microsoft/fast-test-harness/ssr/render.js";
+
+            const hooks = registerHooks({
+                load(url, context, nextLoad) {
+                    if (url === import.meta.resolve("@microsoft/fast-build/native-host.mjs")) {
+                        return {
+                            format: "module",
+                            shortCircuit: true,
+                            source: \`
+                                export function loadNativeHost() {
+                                    throw Object.assign(new Error("Missing platform addon"), {
+                                        code: "native-package-missing",
+                                    });
+                                }
+                            \`,
+                        };
+                    }
+                    return nextLoad(url, context);
+                },
+            });
+            try {
+                assert.throws(
+                    () => createSSRRenderer({ tagPrefix: "test", components: [] }),
+                    error => error.code === "native-package-missing",
+                );
+            } finally {
+                hooks.deregister();
+            }
+            `,
+        ],
+        { stdio: "pipe" },
     );
 });
 
