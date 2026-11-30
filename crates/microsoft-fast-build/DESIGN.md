@@ -95,6 +95,11 @@ derived shadow interiors suffice. Malformed unreachable data still fails full
 validation before pruning.
 
 Prepared operations, attributes, conditions and operands use immutable enums.
+Tag plain/hydrated attributes and host entry/ordinary attributes retain one decoded
+list when their wire values are identical. The primary is fully validated before
+comparison; differing alternatives are decoded independently. An absent alternate
+borrows the primary slice during execution, including synthesized public hosts.
+This sharing is local to each pair, without interning or reference-counted lists.
 Body references remain numeric;
 symbolic element references resolve once to component vector indices. Public
 named-host/shadow calls use a lookup map whose names share `Arc<str>` storage with
@@ -410,6 +415,10 @@ results through fresh-JSON and prepared-state boundaries. Its PowerShell runners
 compare isolated source snapshots, alternate execution order and keep allocation
 diagnostics separate from latency samples. Allocation requests are not copied-byte
 or process-RSS measurements.
+Its `load` pass separately times independent artifact construction from resident
+bytes, excluding verification rendering and artifact destruction. Authored-host,
+public-registry and reusable-repeat fixtures separate retained-plan size from
+rendered output size.
 Component-repeat workloads vary row count, property count and inline-style size.
 Composite-style workloads exercise nested paths with one, four and five bindings,
 including the fixed operand-reuse boundary.

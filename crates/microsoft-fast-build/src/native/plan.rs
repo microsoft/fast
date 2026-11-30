@@ -290,6 +290,15 @@ fn attrs(v: &V) -> Result<Vec<Attribute>> {
     collect(array(v)?.iter().map(Attribute::load))
 }
 
+// Decode the primary first so equality cannot bypass nested validation.
+fn alternate_attrs(primary: &V, alternate: &V) -> Result<Option<Vec<Attribute>>> {
+    if primary == alternate {
+        Ok(None)
+    } else {
+        attrs(alternate).map(Some)
+    }
+}
+
 fn defaults(v: &V) -> Result<Vec<(String, Attribute)>> {
     collect(array(v)?.iter().map(|v| {
         fields(v, &["name", "attribute"])?;
@@ -303,7 +312,7 @@ fn defaults(v: &V) -> Result<Vec<(String, Attribute)>> {
 #[derive(Debug)]
 pub(super) struct Tag {
     pub plain: Vec<Attribute>,
-    pub hydrated: Vec<Attribute>,
+    pub hydrated: Option<Vec<Attribute>>,
     pub count: usize,
     pub ending: String,
 }
@@ -320,7 +329,7 @@ impl Tag {
         )?;
         Ok(Self {
             plain: attrs(&v["plain"])?,
-            hydrated: attrs(&v["hydrated"])?,
+            hydrated: alternate_attrs(&v["plain"], &v["hydrated"])?,
             count: count(&v["count"])?,
             ending: string(&v["ending"])?.into(),
         })
@@ -360,7 +369,7 @@ pub(super) struct Element {
     pub property_roots: [u8; 2],
     pub operand_prefix: u8,
     pub entry: Vec<Attribute>,
-    pub normal: Vec<Attribute>,
+    pub normal: Option<Vec<Attribute>>,
     pub count: usize,
     pub defaults: Vec<(String, Attribute)>,
 }
@@ -507,7 +516,7 @@ impl Loader<'_> {
                         property_roots: [0; 2],
                         operand_prefix: 0,
                         entry: attrs(&v["entry"])?,
-                        normal: attrs(&v["normal"])?,
+                        normal: alternate_attrs(&v["entry"], &v["normal"])?,
                         count: count(&v["count"])?,
                         defaults: defaults(&v["defaults"])?,
                     };
@@ -746,16 +755,16 @@ impl Plan {
                 body: empty,
                 closing: format!("</{name}>").into_boxed_str().into_string(),
                 opening: Tag {
-                    plain: vec![Attribute::Literal(opening.clone())],
-                    hydrated: vec![Attribute::Literal(opening)],
+                    plain: vec![Attribute::Literal(opening)],
+                    hydrated: None,
                     count: 0,
                     ending: ">".into(),
                 },
                 props: Vec::new(),
                 property_roots: [0; 2],
                 operand_prefix: 0,
-                entry: vec![Attribute::Literal(base.clone())],
-                normal: vec![Attribute::Literal(base)],
+                entry: vec![Attribute::Literal(base)],
+                normal: None,
                 count: 0,
                 defaults: host_defaults,
             }))]);
@@ -1098,9 +1107,12 @@ mod tests {
             assert_eq!(host.closing.capacity(), host.closing.len());
             for attributes in [
                 &host.opening.plain,
-                &host.opening.hydrated,
+                host.opening
+                    .hydrated
+                    .as_ref()
+                    .unwrap_or(&host.opening.plain),
                 &host.entry,
-                &host.normal,
+                host.normal.as_ref().unwrap_or(&host.entry),
             ] {
                 for attribute in attributes {
                     let Attribute::Literal(value) = attribute else {
