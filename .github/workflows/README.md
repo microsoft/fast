@@ -11,6 +11,42 @@ All CI workflows that run against pull requests are configured to skip draft PRs
 - **GitHub Actions** (`ci-validate-pr.yml`, `ci-validate-platforms.yml`, `ci-validate-rust.yml`): The `pull_request` trigger includes `ready_for_review` in its event types, and each job has a condition that skips execution when the PR is a draft. When a draft PR is marked as ready for review, the workflows will automatically trigger.
 - **Azure Pipelines** (`azure-pipelines-bench.yml`, `azure-pipelines-ci.yml`): The `pr` trigger uses `drafts: false` to prevent pipeline runs on draft PRs.
 
+## Cross-platform browser shards
+
+`ci-validate-platforms.yml` runs four independent shards on each of Ubuntu,
+Windows and macOS:
+
+| Shard | Coverage |
+| --- | --- |
+| `core-chromium` | FAST Element core tests in Chromium |
+| `core-firefox` | FAST Element core tests in Firefox |
+| `core-webkit` | FAST Element core tests in WebKit |
+| `integration` | Affected Node suites, FAST Element declarative tests and other workspaces' browser suites |
+
+Integration browser suites still use all three browsers. Node suites run once
+per OS, not once per browser. Worker counts, retries, test isolation and local
+package scripts are unchanged. Each shard builds its own workspace outputs;
+core shards install only their selected browser.
+
+The planner reads `lage info test:node test:playwright` with the PR base as
+`--since`, preserving Lage's affected-task and dependency selection. Empty shards
+skip Rust tool installation, builds and browser installation. Pushes, scheduled
+runs and manual dispatches use the full graph. Changes to this workflow or its
+planner/tests also force the full graph so CI infrastructure changes exercise
+their own browser paths rather than being ignored by Lage's `.github/**` rule.
+
+The three existing `cross-platform_cross-browser (<os>)` check names are retained
+as aggregate gates. They require every shard to succeed, including on failure or
+cancellation; a successful integration shard cannot hide a failed core browser.
+Test output streams directly instead of waiting for a whole package's combined
+browser suites to finish.
+
+Planner regression tests run in the workflow and can be run locally:
+
+```bash
+node --test .github/scripts/platform-test-shards.test.mjs
+```
+
 ## Continuous Deployment
 
 Nightly publishing is coordinated across GitHub Actions and Azure Pipelines so that npm credentials never leave the Azure environment. GitHub Releases are the source of truth, and `deployed/<tag>` git marker tags track which releases have already been published.

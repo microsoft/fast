@@ -20,7 +20,10 @@ on:
     - cron: 0 7 * * 3
 
 jobs:
-  cross-platform_cross-browser:
+  test_shards:
+    permissions:
+      contents: read
+    name: ${{ matrix.os }} / ${{ matrix.shard }}
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ matrix.os }}
 
@@ -29,9 +32,11 @@ jobs:
       matrix:
         # Playwright 1.56.1 does not support Ubuntu 26.04.
         os: [ubuntu-24.04, windows-latest, macos-latest]
+        shard: [core-chromium, core-firefox, core-webkit, integration]
 
     env:
       PLAYWRIGHT_BROWSERS_PATH: 0
+      TEST_SHARD: ${{ matrix.shard }}
 
     steps:
       - name: Set git to use LF
@@ -74,18 +79,58 @@ jobs:
       - name: Install package dependencies
         run: npm ci
 
+      - name: Validate shard planner
+        run: node --test .github/scripts/platform-test-shards.test.mjs
+
+      - name: Select affected shard
+        id: plan
+        run: node .github/scripts/platform-test-shards.mjs plan
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || '' }}
+
       - name: Biome CI check
         run: npm run biome:ci
 
       - name: Install wasm-pack
+        if: steps.plan.outputs.run == 'true'
         run: cargo install wasm-pack
 
       - name: Build workspaces
-        run: npx lage build ${{ github.event_name == 'pull_request' && format('--since origin/{0}', github.event.pull_request.base.ref) || '' }} --allow-no-target-runs --verbose
+        if: steps.plan.outputs.run == 'true'
+        shell: bash
+        run: |
+          args=()
+          if [[ -n "$SINCE_REF" ]]; then
+            args=(--since "$SINCE_REF")
+          fi
+          npx lage build "${args[@]}" --allow-no-target-runs --verbose
+        env:
+          SINCE_REF: ${{ steps.plan.outputs.since }}
 
       - name: Install playwright dependencies and browsers
+        if: steps.plan.outputs.run == 'true'
+        shell: bash
         run: |
-          npx playwright install --with-deps
+          if [[ "$TEST_SHARD" == core-* ]]; then
+            npx playwright install --with-deps "${TEST_SHARD#core-}"
+          else
+            npx playwright install --with-deps
+          fi
 
-      - name: Run tests in all Packages
-        run: npx lage test:node test:playwright ${{ github.event_name == 'pull_request' && format('--since origin/{0}', github.event.pull_request.base.ref) || '' }} --allow-no-target-runs --verbose --concurrency 1
+      - name: Run affected shard
+        if: steps.plan.outputs.run == 'true'
+        run: node .github/scripts/platform-test-shards.mjs run
+
+  cross-platform_cross-browser:
+    permissions: {}
+    needs: test_shards
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    steps:
+      - name: Require all platform and browser shards
+        env:
+          SHARD_RESULT: ${{ needs.test_shards.result }}
+        run: test "$SHARD_RESULT" = success
