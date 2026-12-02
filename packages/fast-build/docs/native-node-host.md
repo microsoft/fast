@@ -248,9 +248,13 @@ event identities, so do not blindly serialize whole events when paths are enable
 Callbacks run synchronously. Use a synchronous sink such as `writeSync` for the
 last breadcrumb before entering native code; asynchronous logging may not finish.
 Callback exceptions and returned Promise rejections are ignored, never replacing
-an operation's return value or original exception. Nested operations invoked by
-the same callback do not recursively notify it. Hooks should remain small and
-must not recursively load hosts. Their own work can affect application timing.
+an operation's return value or original exception. Notification re-entry is
+suppressed only while a callback is synchronously executing, and only within the
+same `loadNativeHost()` call (its returned constructor and programs). An async
+continuation runs after that guard resets; another `loadNativeHost()` call creates
+a separate guard, even when the addon is cached or the callback is reused.
+Keep hooks limited to recording diagnostics rather than initiating native
+operations or loading hosts. Their own work can affect application timing.
 
 A fatal signal/access violation is not a recoverable JavaScript exception.
 There is no signal recovery, alternate renderer, download or build fallback.

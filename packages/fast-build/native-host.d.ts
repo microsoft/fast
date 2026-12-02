@@ -48,7 +48,13 @@ export interface NativeHostDiagnosticEvent {
 
 export interface NativeHostLoadOptions {
     addonPath?: string;
-    /** Called synchronously. Use a synchronous sink for crash-surviving breadcrumbs. */
+    /**
+     * Called synchronously; use a synchronous sink for crash-surviving breadcrumbs.
+     * Re-entry is suppressed only during synchronous callbacks for this loaded host.
+     * Async continuations run after reset; separate loadNativeHost calls have
+     * independent guards, even for the same addon or callback.
+     * Keep hooks limited to recording diagnostics, not initiating native operations.
+     */
     onDiagnostic?: (event: NativeHostDiagnosticEvent) => void;
     /** Opt into absolute binary paths in identity and diagnostic records. */
     includeBinaryPath?: boolean;

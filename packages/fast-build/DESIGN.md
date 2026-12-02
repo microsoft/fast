@@ -42,10 +42,14 @@ resolution, loading, verification, initialization and the four render contexts.
 Pre-load identities remain pending until the applicable checks succeed; event
 snapshots never mutate. Events contain no request or exception data. Callback
 throws/rejections cannot replace results/errors, and a per-loader dispatch guard
-suppresses recursive notifications from a hook's nested operations. Disabled
-rendering keeps direct native calls without event/closure allocation or binary
-hashing. The facade does not recover from native signals or provide release
-debug symbols; metadata source revisions are not platform symbol identifiers.
+suppresses notification re-entry only during synchronous callback execution for
+that returned constructor and its programs. Async continuations run after the
+guard resets; another `loadNativeHost()` call creates an independent guard, even
+for a cached addon or reused callback. Hooks are intended only to record
+diagnostics, not initiate native operations. Disabled rendering keeps direct
+native calls without event/closure allocation or binary hashing. The facade does
+not recover from native signals or provide release debug symbols; metadata source
+revisions are not platform symbol identifiers.
 The repository package build builds WASM and the local addon. Rust-only/WASM
 compilation does not enable the `node-host` Cargo transport feature.
 
