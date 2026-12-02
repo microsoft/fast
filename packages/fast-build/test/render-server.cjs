@@ -1,7 +1,7 @@
 const compiler = require("../wasm/microsoft_fast_build.js");
 const { compileServerArtifact } = require("../server.js");
 const { loadNativeHost } = require("../native-host.mjs");
-const Program = loadNativeHost(process.env.FAST_NATIVE_ADDON);
+const Program = loadNativeHost({ addonPath: process.env.FAST_NATIVE_ADDON });
 
 function execute(entry, templates = "{}", state, strategy, markersV2, shadow, nested) {
     const program = new Program(

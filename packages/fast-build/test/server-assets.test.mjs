@@ -8,7 +8,7 @@ import { loadNativeHost } from "../native-host.mjs";
 import { compileServerArtifact, writeServerArtifact } from "../server.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const Program = loadNativeHost(process.env.FAST_NATIVE_ADDON);
+const Program = loadNativeHost({ addonPath: process.env.FAST_NATIVE_ADDON });
 const serverPath = fileURLToPath(new URL("../server.js", import.meta.url));
 const cliPath = path.resolve(__dirname, "../bin/fast.js");
 const inputs = { entry: "<p>{{title}}</p>", templates: {} };

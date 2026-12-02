@@ -13,7 +13,7 @@ import { fixture, outputStats, stateValidationFixture } from "./fixtures.mjs";
 
 const require = createRequire(import.meta.url);
 const { compileServerArtifact } = require("../../server.js");
-const Program = loadNativeHost(process.env.FAST_NATIVE_ADDON);
+const Program = loadNativeHost({ addonPath: process.env.FAST_NATIVE_ADDON });
 const baseline = JSON.parse(
     readFileSync(
         new URL(

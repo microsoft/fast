@@ -177,7 +177,7 @@ export async function readLifecycleInputs(
 
 async function importHost(addonPath) {
     const { loadNativeHost } = await import("../../native-host.mjs");
-    return loadNativeHost(addonPath);
+    return loadNativeHost({ addonPath });
 }
 
 function verifyOutput(output, request, mode) {

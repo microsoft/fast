@@ -20,13 +20,14 @@ const require = createRequire(import.meta.url);
 const wasm = require("@microsoft/fast-build/wasm/microsoft_fast_build.js");
 const { compileServerArtifact } = require("@microsoft/fast-build/server.js");
 const { loadNativeHost } = require("@microsoft/fast-build/native-host.mjs");
-const Program = loadNativeHost(
-    process.env.FAST_NATIVE_ADDON ??
+const Program = loadNativeHost({
+    addonPath:
+        process.env.FAST_NATIVE_ADDON ??
         resolve(
             __dirname,
             "../../crates/microsoft-fast-build/target/node-host/fast-build.node",
         ),
-);
+});
 
 /**
  * Parse `<f-template>` elements from an HTML string using the WASM module.
