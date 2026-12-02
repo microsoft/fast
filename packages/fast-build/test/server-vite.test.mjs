@@ -8,7 +8,7 @@ import { loadNativeHost } from "../native-host.mjs";
 import { compileServerArtifact } from "../server.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const NativeProgram = loadNativeHost(process.env.FAST_NATIVE_ADDON);
+const NativeProgram = loadNativeHost({ addonPath: process.env.FAST_NATIVE_ADDON });
 
 test("Vite emits relocatable native artifact data with transformed inputs", async t => {
     const { build } = await import("vite");

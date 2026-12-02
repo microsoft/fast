@@ -29,6 +29,23 @@ Resolution distinguishes OS, architecture and Linux libc, validates package/buil
 identity, and uses Node package resolution rather than the working directory.
 Unsupported hosts, missing packages and incompatible addons fail closed.
 Loading performs no network download, Cargo invocation or backend fallback.
+Literal package-resolution references select one resolved binary filename, which
+is also the filename passed to Node's loader. The returned constructor retains a
+frozen identity snapshot, separating package/sidecar metadata from checked native
+exports. Explicit addons retain constructor-only verification and do not inherit
+package or native-export identity. Paths are absent unless explicitly requested.
+The loader accepts one plain options object with optional `addonPath`,
+`onDiagnostic` and `includeBinaryPath` fields.
+
+Diagnostics are opt-in, synchronous fixed stage/status notifications around
+resolution, loading, verification, initialization and the four render contexts.
+Pre-load identities remain pending until the applicable checks succeed; event
+snapshots never mutate. Events contain no request or exception data. Callback
+throws/rejections cannot replace results/errors, and a per-loader dispatch guard
+suppresses recursive notifications from a hook's nested operations. Disabled
+rendering keeps direct native calls without event/closure allocation or binary
+hashing. The facade does not recover from native signals or provide release
+debug symbols; metadata source revisions are not platform symbol identifiers.
 The repository package build builds WASM and the local addon. Rust-only/WASM
 compilation does not enable the `node-host` Cargo transport feature.
 

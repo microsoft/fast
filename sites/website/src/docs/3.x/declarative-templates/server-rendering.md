@@ -85,9 +85,17 @@ Other targets are not qualified by this matrix. The addon uses Node-API 8;
 release qualification exercises Node 22.18.0, Node 24 and Node 26.
 See the [hosting guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/native-node-host.md)
 for exact package names, errors and explicit source provisioning from a matching
-reviewed revision. Existing `loadNativeHost("/absolute/path/fast-build.node")`
-overrides remain available. No runtime download, Cargo invocation or JavaScript/WASM
+reviewed revision. Use `loadNativeHost({ addonPath: "/absolute/path/fast-build.node" })`
+for explicit provisioning. No runtime download, Cargo invocation or JavaScript/WASM
 execution fallback occurs.
+
+The constructor exposes immutable `Program.identity` metadata. Loader options
+also support an opt-in synchronous `onDiagnostic` callback for
+resolve/load/verify/initialize/render breadcrumbs. Absolute binary paths require
+`includeBinaryPath: true`; no request state, HTML, artifacts or exception details
+are included. See the hosting guide's
+[crash investigation guidance](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/native-node-host.md#diagnostics-and-crash-investigation)
+for safe sinks, identity provenance and matching-symbol limitations.
 
 Retain the selected optional package, its metadata and `.node` file in server
 bundles/deployment traces and preserve package resolution from the facade.

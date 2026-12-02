@@ -865,7 +865,7 @@ async function runBuild(args) {
     }
     const addonPath = resolveOption(args, config, configDir, "native-addon") || process.env.FAST_NATIVE_ADDON;
     const { loadNativeHost } = require("../native-host.mjs");
-    const Program = loadNativeHost(addonPath);
+    const Program = loadNativeHost({ addonPath });
     const { compileServerArtifact, writeServerArtifact } = require("../server.js");
     let artifact;
     if (serverArtifact === undefined) {

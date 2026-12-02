@@ -255,7 +255,7 @@ execFileSync(process.execPath, [
 const artifact = readFileSync(`${dir}/artifact.json`);
 assert.equal(hash(artifact),
     "046ce6959f78e72adeaa6b4db5bc26b13f06260ca83effefd5315d7ac8756b26");
-const Program = loadNativeHost(resolve(process.env.BASELINE_ADDON));
+const Program = loadNativeHost({ addonPath: resolve(process.env.BASELINE_ADDON) });
 const program = new Program(artifact, { markersV2: false });
 const hashes = [
     "4978d318ae47964f26b7dd845174c0010825e5c9628cf1e403d3e3db71b65567",

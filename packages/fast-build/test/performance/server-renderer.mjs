@@ -111,7 +111,7 @@ async function worker() {
     const memoryBefore = process.memoryUsage();
     start = performance.now();
     const { loadNativeHost } = require("../../native-host.mjs");
-    const Program = loadNativeHost(addonPath);
+    const Program = loadNativeHost({ addonPath });
     const addonLoadMs = performance.now() - start;
     start = performance.now();
     const program = new Program(artifact, renderOptions);
