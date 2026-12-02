@@ -27,7 +27,7 @@ client conversion or change stylesheet delivery.
 ## Node request contract
 
 Call `loadNativeHost()` from `@microsoft/fast-build/native-host.mjs` to resolve the
-installed platform package. Pass `loadNativeHost(addonPath)` for an explicit custom
+installed platform package. Pass `loadNativeHost({ addonPath })` for an explicit custom
 addon. Construct a program with an artifact Buffer and optional `NativeHostOptions`.
 Use `renderEntryJson(state)`, `renderTemplateJson(state)`,
 `renderHostJson(name, state)` or `renderShadowJson(name, state)`.
@@ -48,6 +48,12 @@ Shared artifact/state backing stores and plain Uint8Arrays are rejected before
 native reads. Each program owns decoded immutable data; each request owns its
 transient state/output. Errors provide native codes, never partial Buffer output.
 See the [complete host/deployment contract](./native-node-host.md).
+
+The loader also accepts opt-in `onDiagnostic` and `includeBinaryPath` options.
+It exposes immutable constructor `identity` metadata and fixed synchronous
+resolve/load/verify/initialize/render events, without request or exception data.
+See [diagnostics and identity provenance](./native-node-host.md#diagnostics-and-crash-investigation)
+for candidate-versus-verified semantics and matching-symbol limitations.
 
 ### Stable semantic data
 

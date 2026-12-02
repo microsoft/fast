@@ -8,7 +8,7 @@ export function createNativeHostAdapter({
     name,
     options,
 }) {
-    const Program = loadNativeHost(addonPath);
+    const Program = loadNativeHost({ addonPath });
     const program = new Program(artifact, options);
     const method = `render${context}Json`;
     const render = state =>

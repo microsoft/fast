@@ -3,6 +3,11 @@
 Migration guides cover the current publish, not a permanent history of changes.
 For current APIs and behavior, see the [native artifact contract](./server-modules.md).
 
+## Unreleased
+
+- [Native-host loading options](./migration/native-host-options.md): replace
+  positional custom addon paths with the loader options object.
+
 ## 0.23.1
 
 No migrations are required for this publish. Native artifact schemas and public
