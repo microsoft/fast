@@ -227,13 +227,30 @@ test("selects only the exact host OS/architecture/libc package", () => {
         const result = probe(host);
         assert.equal(result.ok, true, JSON.stringify(result));
         assert.deepEqual(
-            [...new Set(result.requests)].sort(),
             [
-                `@microsoft/fast-build-${host.target}/native-build.json`,
-                `@microsoft/fast-build-${host.target}/package.json`,
-            ].sort(),
+                ...new Set(
+                    result.requests.map(request =>
+                        request.replace(/\/(?:package|native-build)\.json$/, ""),
+                    ),
+                ),
+            ],
+            [`@microsoft/fast-build-${host.target}`],
         );
     }
+});
+
+test("loads the binary selected by module hooks rather than the physical package entry", () => {
+    const result = probe({
+        manifest: { main: "unselected.node" },
+        includeBinaryPath: true,
+        diagnostics: true,
+        exercise: true,
+        addon: { checkBoundaries: true },
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.identity.binaryPath, resolve(result.binary));
+    assert.equal(result.identity.verification, "package-and-native");
+    assert.equal(result.events[2].identity.binaryPath, result.identity.binaryPath);
 });
 
 test("identifies Linux glibc from process mappings when reports are unavailable or inconclusive", () => {

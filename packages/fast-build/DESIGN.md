@@ -30,10 +30,12 @@ identity, and uses Node package resolution rather than the working directory.
 Unsupported hosts, missing packages and incompatible addons fail closed.
 Loading performs no network download, Cargo invocation or backend fallback.
 Literal package-resolution references select one resolved binary filename, which
-is also the filename passed to Node's loader. The returned constructor retains a
-frozen identity snapshot, separating package/sidecar metadata from checked native
-exports. Explicit addons retain constructor-only verification and do not inherit
-package or native-export identity. Paths are absent unless explicitly requested.
+is also the filename passed to Node's loader. Packaged addons use
+`import.meta.resolve` so synchronous module hooks apply on all supported Node
+versions. The returned constructor retains a frozen identity snapshot, separating
+package/sidecar metadata from checked native exports. Explicit addons retain
+constructor-only verification and do not inherit package or native-export
+identity. Paths are absent unless explicitly requested.
 The loader accepts one plain options object with optional `addonPath`,
 `onDiagnostic` and `includeBinaryPath` fields.
 

@@ -1,41 +1,43 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { types } from "node:util";
 
 const require = createRequire(import.meta.url);
 const nodeApi = 8;
 // Literal package references also let server deployment tracers retain native assets.
+// ESM resolution honors synchronous module hooks on Node 22 as well.
 const packages = {
     "darwin-arm64": {
         manifest: () => require("@microsoft/fast-build-darwin-arm64/package.json"),
         metadata: () => require("@microsoft/fast-build-darwin-arm64/native-build.json"),
-        resolve: () => require.resolve("@microsoft/fast-build-darwin-arm64"),
+        resolve: () => import.meta.resolve("@microsoft/fast-build-darwin-arm64"),
     },
     "darwin-x64": {
         manifest: () => require("@microsoft/fast-build-darwin-x64/package.json"),
         metadata: () => require("@microsoft/fast-build-darwin-x64/native-build.json"),
-        resolve: () => require.resolve("@microsoft/fast-build-darwin-x64"),
+        resolve: () => import.meta.resolve("@microsoft/fast-build-darwin-x64"),
     },
     "linux-arm64": {
         manifest: () => require("@microsoft/fast-build-linux-arm64/package.json"),
         metadata: () => require("@microsoft/fast-build-linux-arm64/native-build.json"),
-        resolve: () => require.resolve("@microsoft/fast-build-linux-arm64"),
+        resolve: () => import.meta.resolve("@microsoft/fast-build-linux-arm64"),
     },
     "linux-x64": {
         manifest: () => require("@microsoft/fast-build-linux-x64/package.json"),
         metadata: () => require("@microsoft/fast-build-linux-x64/native-build.json"),
-        resolve: () => require.resolve("@microsoft/fast-build-linux-x64"),
+        resolve: () => import.meta.resolve("@microsoft/fast-build-linux-x64"),
     },
     "win32-arm64": {
         manifest: () => require("@microsoft/fast-build-win32-arm64/package.json"),
         metadata: () => require("@microsoft/fast-build-win32-arm64/native-build.json"),
-        resolve: () => require.resolve("@microsoft/fast-build-win32-arm64"),
+        resolve: () => import.meta.resolve("@microsoft/fast-build-win32-arm64"),
     },
     "win32-x64": {
         manifest: () => require("@microsoft/fast-build-win32-x64/package.json"),
         metadata: () => require("@microsoft/fast-build-win32-x64/native-build.json"),
-        resolve: () => require.resolve("@microsoft/fast-build-win32-x64"),
+        resolve: () => import.meta.resolve("@microsoft/fast-build-win32-x64"),
     },
 };
 
@@ -165,7 +167,10 @@ function selectPackagedAddon() {
         );
     }
     const loadErrorMessage = `Could not load ${name}. Check the deployment OS, architecture, libc and shared libraries. ${repair}`;
-    const binaryPath = resolveNativeBinary(selected.resolve, loadErrorMessage);
+    const binaryPath = resolveNativeBinary(
+        () => fileURLToPath(selected.resolve()),
+        loadErrorMessage,
+    );
     const packageIdentity = {
         name,
         version,
