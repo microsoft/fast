@@ -71,11 +71,19 @@ decoding wire operations directly into the typed native execution plan without
 an intermediate JSON IR. Unreachable data is still validated before being discarded.
 
 Custom provisioning remains available with
-`loadNativeHost("/absolute/deployment/path/fast-build.node")`. The CLI accepts
+`loadNativeHost({ addonPath: "/absolute/deployment/path/fast-build.node" })`. The CLI accepts
 `--native-addon`, configured `native-addon`, or `FAST_NATIVE_ADDON` overrides.
 Loading never downloads a binary, invokes Cargo or falls back to JavaScript/WASM.
 Keep the selected optional package and its `.node` file in server deployments;
 this is not a browser or native-addon-free edge runtime.
+
+The returned constructor exposes immutable `Program.identity` metadata.
+Opt into synchronous stage/status breadcrumbs with
+`loadNativeHost({ onDiagnostic(event) { /* synchronous sink */ } })`.
+Absolute binary paths require `includeBinaryPath: true`; diagnostics never include
+request state, artifacts, HTML or exception details. See the hosting guide's
+[diagnostics and crash investigation](./docs/native-node-host.md#diagnostics-and-crash-investigation)
+section for identity provenance, safe logging and matching-symbol limitations.
 
 The four synchronous methods are `renderEntryJson(state)`,
 `renderTemplateJson(state)`, `renderHostJson(name, state)` and

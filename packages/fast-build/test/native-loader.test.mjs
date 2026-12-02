@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { loadNativeHost } from "../native-host.mjs";
 
 const directory = fileURLToPath(
     new URL(`.native-loader-${process.pid}/`, import.meta.url),
@@ -26,11 +27,16 @@ function probe(options = {}) {
     const root = join(directory, String(sequence++));
     mkdirSync(root);
     const name = `@microsoft/fast-build-${config.target}`;
+    const packageRoot = join(root, "node_modules", name);
+    mkdirSync(packageRoot, { recursive: true });
+    copyFileSync(new URL(loader), join(root, "native-host.mjs"));
+    writeFileSync(join(root, "package.json"), JSON.stringify({ version }));
     writeFileSync(
-        join(root, "package.json"),
+        join(packageRoot, "package.json"),
         JSON.stringify({
             name,
             version,
+            main: "../../../addon.cjs",
             fastBuild: { target: config.target, nodeApi: 8 },
             ...config.manifest,
         }),
@@ -62,6 +68,16 @@ function probe(options = {}) {
         join(root, "addon.cjs"),
         `
         const config = require("./addon.json");
+        function boundary(stage) {
+            if (config.checkBoundaries) {
+                const event = globalThis.probeEvents.at(-1);
+                if (event?.stage !== stage || event.status !== "start") {
+                    throw new Error("Missing pre-native breadcrumb for " + stage);
+                }
+            }
+            if (config.terminateAt === stage) process.exit(83);
+        }
+        boundary("load");
         if (config.loadError) {
             throw Object.assign(new Error(config.loadError.message), {
                 code: config.loadError.code,
@@ -69,19 +85,28 @@ function probe(options = {}) {
         }
         module.exports = {
             NativeProgram: config.missingMethods ? class {} : class NativeProgram {
-                renderEntryJson() {}
-                renderTemplateJson() {}
-                renderHostJson() {}
-                renderShadowJson() {}
+                constructor() {
+                    boundary("initialize");
+                    if (config.initializeError) throw new Error(config.initializeError);
+                }
+                renderEntryJson(state) {
+                    boundary("render");
+                    if (config.renderError) throw new Error(config.renderError);
+                    return Buffer.from(state);
+                }
+                renderTemplateJson(state) { return this.renderEntryJson(state); }
+                renderHostJson(name, state) { return this.renderEntryJson(state); }
+                renderShadowJson(name, state) { return this.renderEntryJson(state); }
             },
-            nativeHostInfo: () => config.info,
+            nativeHostInfo: () => { boundary("verify"); return config.info; },
         };
         if (config.missingInfo) delete module.exports.nativeHostInfo;
         if (config.missingProgram) delete module.exports.NativeProgram;
     `,
     );
-    return JSON.parse(
-        execFileSync(
+    let output;
+    try {
+        output = execFileSync(
             process.execPath,
             [
                 "--input-type=module",
@@ -105,6 +130,9 @@ function probe(options = {}) {
             path === "/proc/self/maps" ? (config.maps ?? "") : originalRead(path, ...args);
         syncBuiltinESMExports();
         const requests = [];
+        const events = [];
+        globalThis.probeEvents = events;
+        const checks = [];
         registerHooks({
             resolve(specifier, context, next) {
                 if (!specifier.startsWith("@microsoft/fast-build-")) return next(specifier, context);
@@ -112,24 +140,69 @@ function probe(options = {}) {
                 if (config.missing) {
                     throw Object.assign(new Error("Cannot find module " + specifier), { code: "MODULE_NOT_FOUND" });
                 }
-                const file = specifier.endsWith("/package.json") ? "package.json"
-                    : specifier.endsWith("/native-build.json") ? "native-build.json" : "addon.cjs";
-                return { url: pathToFileURL(root + "/" + file).href, shortCircuit: true };
+                const path = specifier.endsWith("/package.json")
+                    ? root + "/node_modules/@microsoft/fast-build-" + config.target + "/package.json"
+                    : specifier.endsWith("/native-build.json") ? root + "/native-build.json" : root + "/addon.cjs";
+                return { url: pathToFileURL(path).href, shortCircuit: true };
             },
         });
+        const capture = event => {
+            events.push(event);
+            checks.push(Object.isFrozen(event) &&
+                (!event.identity || (Object.isFrozen(event.identity) &&
+                    (!event.identity.package || Object.isFrozen(event.identity.package)) &&
+                    (!event.identity.native || (Object.isFrozen(event.identity.native) &&
+                        Object.isFrozen(event.identity.native.artifactSchemas))))));
+            if (config.addon?.terminateAt) {
+                fs.appendFileSync(root + "/events.jsonl", JSON.stringify(event) + "\\n");
+            }
+            if (config.hookThrows) throw new Error("private diagnostic sink failure");
+            if (config.hookRejects) return Promise.reject(new Error("private async sink failure"));
+        };
         try {
-            const { loadNativeHost } = await import(loader);
-            const Program = loadNativeHost(config.explicit ? root + "/addon.cjs" : undefined);
-            console.log(JSON.stringify({ ok: typeof Program === "function", requests }));
+            const { loadNativeHost } = await import(pathToFileURL(root + "/native-host.mjs"));
+            const options = {
+                addonPath: config.explicit ? root + "/addon.cjs" : undefined,
+                includeBinaryPath: config.includeBinaryPath,
+                onDiagnostic: config.diagnostics ? capture : undefined,
+            };
+            const Program = loadNativeHost(options);
+            const identity = Program.identity;
+            options.includeBinaryPath = !options.includeBinaryPath;
+            if (config.exercise) {
+                const program = new Program(Buffer.from("private artifact"));
+                const state = Buffer.from('{"privateState":"secret"}');
+                for (const context of ["Entry", "Template", "Host", "Shadow"]) {
+                    const args = context === "Entry" || context === "Template" ? [state] : ["private-component", state];
+                    if (!program["render" + context + "Json"](...args).equals(state)) throw new Error("Output changed");
+                }
+            }
+            await new Promise(resolve => setImmediate(resolve));
+            console.log(JSON.stringify({
+                ok: typeof Program === "function", requests, events, identity, checks,
+                immutable: Object.isFrozen(identity) &&
+                    Object.getOwnPropertyDescriptor(Program, "identity").writable === false,
+                binary: root + "/addon.cjs",
+            }));
         } catch (error) {
-            console.log(JSON.stringify({ code: error.code, message: error.message, cause: error.cause?.message, requests }));
+            console.log(JSON.stringify({ code: error.code, message: error.message, cause: error.cause?.message, requests, events, checks }));
         }
     `,
                 JSON.stringify({ config, root, loader }),
             ],
             { encoding: "utf8", cwd: resolve(directory), timeout: 10_000 },
-        ),
-    );
+        );
+    } catch (error) {
+        if (!config.addon?.terminateAt) throw error;
+        assert.equal(error.status, 83);
+        return {
+            events: readFileSync(join(root, "events.jsonl"), "utf8")
+                .trim()
+                .split("\n")
+                .map(line => JSON.parse(line)),
+        };
+    }
+    return JSON.parse(output);
 }
 
 test("selects only the exact host OS/architecture/libc package", () => {
@@ -156,7 +229,6 @@ test("selects only the exact host OS/architecture/libc package", () => {
         assert.deepEqual(
             [...new Set(result.requests)].sort(),
             [
-                `@microsoft/fast-build-${host.target}`,
                 `@microsoft/fast-build-${host.target}/native-build.json`,
                 `@microsoft/fast-build-${host.target}/package.json`,
             ].sort(),
@@ -184,7 +256,11 @@ test("identifies Linux glibc from process mappings when reports are unavailable 
                     maps: `70000000-70001000 r-xp 00000000 00:01 123 ${library}\n`,
                 });
                 assert.equal(result.ok, true, JSON.stringify(result));
-                assert.ok(result.requests.includes(`@microsoft/fast-build-${target}`));
+                assert.ok(
+                    result.requests.includes(
+                        `@microsoft/fast-build-${target}/package.json`,
+                    ),
+                );
             }
         }
     }
@@ -320,4 +396,186 @@ test("explicit paths bypass unsupported host detection and packaged identity req
     });
     assert.equal(result.ok, true);
     assert.deepEqual(result.requests, []);
+});
+
+test("diagnostics bracket native boundaries with immutable, provenance-labeled identity", () => {
+    const revision = "a".repeat(40);
+    const result = probe({
+        diagnostics: true,
+        exercise: true,
+        metadata: { sourceRevision: revision, privateMetadata: "secret" },
+        info: { artifactSchemas: [1, 2, "secret", { private: "secret" }] },
+        addon: { checkBoundaries: true },
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.deepEqual(
+        result.events.map(({ stage, status, operation }) => [stage, status, operation]),
+        [
+            ["resolve", "start", undefined],
+            ["resolve", "success", undefined],
+            ["load", "start", undefined],
+            ["load", "success", undefined],
+            ["verify", "start", undefined],
+            ["verify", "success", undefined],
+            ["initialize", "start", undefined],
+            ["initialize", "success", undefined],
+            ...["entry", "template", "host", "shadow"].flatMap(operation => [
+                ["render", "start", operation],
+                ["render", "success", operation],
+            ]),
+        ],
+    );
+    assert.equal(result.events[0].identity, undefined);
+    for (const event of result.events.slice(1, 5)) {
+        assert.equal(event.identity.verification, "pending");
+        assert.equal(event.identity.native, undefined);
+    }
+    assert.deepEqual(result.identity, {
+        source: "package",
+        verification: "package-and-native",
+        package: {
+            name: "@microsoft/fast-build-darwin-arm64",
+            version,
+            target: "darwin-arm64",
+            napiVersion: 8,
+            sourceRevision: revision,
+        },
+        native: {
+            version,
+            napiVersion: 8,
+            artifactFormat: "fast-server-native",
+            artifactSchemas: [1, 2],
+        },
+    });
+    assert.equal(result.immutable, true);
+    assert.ok(result.checks.every(Boolean));
+    assert.doesNotMatch(JSON.stringify(result.events), /private|secret|addon\.cjs/);
+});
+
+test("binary paths require explicit disclosure, and custom addons do not inherit package identity", () => {
+    for (const explicit of [false, true]) {
+        const result = probe({
+            diagnostics: true,
+            explicit,
+            includeBinaryPath: true,
+        });
+        assert.equal(result.ok, true, JSON.stringify(result));
+        assert.equal(result.identity.binaryPath, resolve(result.binary));
+        assert.equal(result.events[1].identity.binaryPath, result.identity.binaryPath);
+        if (explicit) {
+            assert.deepEqual(result.identity, {
+                source: "explicit",
+                verification: "constructor-only",
+                binaryPath: resolve(result.binary),
+            });
+        }
+    }
+    const unknownRevision = probe({
+        metadata: { sourceRevision: { private: "secret" } },
+    });
+    assert.equal(unknownRevision.ok, true);
+    assert.equal(unknownRevision.identity.package.sourceRevision, undefined);
+});
+
+test("disabled diagnostics and throwing or rejected sinks preserve successful operations", () => {
+    for (const diagnosticOptions of [
+        { diagnostics: false, hookThrows: true },
+        { diagnostics: true, hookThrows: true },
+        { diagnostics: true, hookRejects: true },
+    ]) {
+        const result = probe({ ...diagnosticOptions, exercise: true });
+        assert.equal(result.ok, true, JSON.stringify(result));
+        assert.equal(result.events.length, diagnosticOptions.diagnostics ? 16 : 0);
+    }
+});
+
+test("failures end only their current stage and never expose exception or request data", () => {
+    for (const [options, stage, code, message] of [
+        [{ missing: true }, "resolve", "native-package-missing"],
+        [
+            {
+                addon: {
+                    loadError: { message: "private loader cause", code: "PRIVATE_CODE" },
+                },
+            },
+            "load",
+            "native-load-failed",
+        ],
+        [{ info: { version: "private version" } }, "verify", "native-version-mismatch"],
+        [
+            { addon: { initializeError: "private initialization error" } },
+            "initialize",
+            undefined,
+            "private initialization error",
+        ],
+        [
+            { addon: { renderError: "private render error" } },
+            "render",
+            undefined,
+            "private render error",
+        ],
+    ]) {
+        for (const hookThrows of [false, true]) {
+            const result = probe({
+                ...options,
+                diagnostics: true,
+                exercise: true,
+                hookThrows,
+            });
+            assert.equal(result.code, code);
+            if (message) assert.equal(result.message, message);
+            assert.equal(result.events.at(-1).stage, stage);
+            assert.equal(result.events.at(-1).status, "error");
+            assert.doesNotMatch(
+                JSON.stringify(result.events),
+                /private|PRIVATE_CODE|secret|stack|cause|message/,
+            );
+        }
+    }
+});
+
+test("synchronous pre-native breadcrumbs survive abrupt child-process termination", () => {
+    for (const stage of ["load", "verify", "initialize", "render"]) {
+        const result = probe({
+            diagnostics: true,
+            exercise: true,
+            addon: { checkBoundaries: true, terminateAt: stage },
+        });
+        assert.equal(result.events.at(-1).stage, stage);
+        assert.equal(result.events.at(-1).status, "start");
+        assert.equal(
+            result.events.at(-1).identity.verification,
+            stage === "load" || stage === "verify" ? "pending" : "package-and-native",
+        );
+    }
+});
+
+test("host-loading options reject legacy arguments and accessors without invoking user code", () => {
+    let called = false;
+    for (const options of [
+        "/legacy/addon.node",
+        null,
+        [],
+        { includeBinaryPath: 1 },
+        { onDiagnostic: true },
+        { unknown: true },
+        new Proxy(
+            {},
+            {
+                ownKeys: () => {
+                    called = true;
+                    return [];
+                },
+            },
+        ),
+        {
+            get onDiagnostic() {
+                called = true;
+                return () => {};
+            },
+        },
+    ]) {
+        assert.throws(() => loadNativeHost(options), { code: "invalid-options" });
+    }
+    assert.equal(called, false);
 });

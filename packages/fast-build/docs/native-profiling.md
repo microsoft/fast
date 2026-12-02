@@ -145,6 +145,12 @@ V8 CPU profiles identify JavaScript and facade overhead but do not resolve Rust
 call stacks. Native stacks require an OS sampler and a symbolized addon.
 For a separate diagnostic build, retain release debug information:
 
+This creates a different diagnostic binary, not matching symbols for an arbitrary
+published addon or an existing crash core. Capture a new reproduction with it and
+retain that exact addon and its symbols together. See
+[crash investigation and release-symbol availability](./native-node-host.md#matching-release-symbols)
+before interpreting or sharing native stacks.
+
 ```sh
 CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 \
   CARGO_PROFILE_RELEASE_DEBUG=1 CARGO_PROFILE_RELEASE_STRIP=none \

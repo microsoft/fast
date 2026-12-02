@@ -19,7 +19,7 @@ const contextBaseline = JSON.parse(
     ),
 );
 const hash = value => createHash("sha256").update(value).digest("hex");
-const NativeProgram = loadNativeHost(process.env.FAST_NATIVE_ADDON);
+const NativeProgram = loadNativeHost({ addonPath: process.env.FAST_NATIVE_ADDON });
 function renderFixture(artifact, context, state = {}, options, name, json = false) {
     const program = new NativeProgram(artifact, options);
     const input = Buffer.from(json ? state : JSON.stringify(state), "utf8");

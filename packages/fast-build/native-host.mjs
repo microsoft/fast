@@ -10,32 +10,32 @@ const packages = {
     "darwin-arm64": {
         manifest: () => require("@microsoft/fast-build-darwin-arm64/package.json"),
         metadata: () => require("@microsoft/fast-build-darwin-arm64/native-build.json"),
-        load: () => require("@microsoft/fast-build-darwin-arm64"),
+        resolve: () => require.resolve("@microsoft/fast-build-darwin-arm64"),
     },
     "darwin-x64": {
         manifest: () => require("@microsoft/fast-build-darwin-x64/package.json"),
         metadata: () => require("@microsoft/fast-build-darwin-x64/native-build.json"),
-        load: () => require("@microsoft/fast-build-darwin-x64"),
+        resolve: () => require.resolve("@microsoft/fast-build-darwin-x64"),
     },
     "linux-arm64": {
         manifest: () => require("@microsoft/fast-build-linux-arm64/package.json"),
         metadata: () => require("@microsoft/fast-build-linux-arm64/native-build.json"),
-        load: () => require("@microsoft/fast-build-linux-arm64"),
+        resolve: () => require.resolve("@microsoft/fast-build-linux-arm64"),
     },
     "linux-x64": {
         manifest: () => require("@microsoft/fast-build-linux-x64/package.json"),
         metadata: () => require("@microsoft/fast-build-linux-x64/native-build.json"),
-        load: () => require("@microsoft/fast-build-linux-x64"),
+        resolve: () => require.resolve("@microsoft/fast-build-linux-x64"),
     },
     "win32-arm64": {
         manifest: () => require("@microsoft/fast-build-win32-arm64/package.json"),
         metadata: () => require("@microsoft/fast-build-win32-arm64/native-build.json"),
-        load: () => require("@microsoft/fast-build-win32-arm64"),
+        resolve: () => require.resolve("@microsoft/fast-build-win32-arm64"),
     },
     "win32-x64": {
         manifest: () => require("@microsoft/fast-build-win32-x64/package.json"),
         metadata: () => require("@microsoft/fast-build-win32-x64/native-build.json"),
-        load: () => require("@microsoft/fast-build-win32-x64"),
+        resolve: () => require.resolve("@microsoft/fast-build-win32-x64"),
     },
 };
 
@@ -90,7 +90,15 @@ function hostTarget() {
     throw unsupported("");
 }
 
-function loadPackagedAddon() {
+function resolveNativeBinary(resolver, message) {
+    try {
+        return resolver();
+    } catch (cause) {
+        throw failure("native-load-failed", message, cause);
+    }
+}
+
+function selectPackagedAddon() {
     const target = hostTarget();
     const selected = packages[target];
     const name = `@microsoft/fast-build-${target}`;
@@ -156,16 +164,32 @@ function loadPackagedAddon() {
             `${name} requires Node-API ${nodeApi}; this Node provides ${process.versions.napi ?? "none"}. Use a supported Node version and matching native package. ${repair}`,
         );
     }
-    let addon;
-    try {
-        addon = selected.load();
-    } catch (cause) {
-        throw failure(
-            "native-load-failed",
-            `Could not load ${name}. Check the deployment OS, architecture, libc and shared libraries. ${repair}`,
-            cause,
-        );
+    const loadErrorMessage = `Could not load ${name}. Check the deployment OS, architecture, libc and shared libraries. ${repair}`;
+    const binaryPath = resolveNativeBinary(selected.resolve, loadErrorMessage);
+    const packageIdentity = {
+        name,
+        version,
+        target,
+        napiVersion: nodeApi,
+    };
+    if (
+        typeof metadata.sourceRevision === "string" &&
+        /^[a-f\d]{40,64}$/i.test(metadata.sourceRevision)
+    ) {
+        packageIdentity.sourceRevision = metadata.sourceRevision;
     }
+    return {
+        source: "package",
+        binaryPath,
+        package: Object.freeze(packageIdentity),
+        loadErrorMessage,
+        name,
+        version,
+        repair,
+    };
+}
+
+function verifyPackagedAddon(addon, { name, version, repair }) {
     let info;
     try {
         info = addon.nativeHostInfo();
@@ -200,7 +224,14 @@ function loadPackagedAddon() {
             `Incompatible FAST native host API in ${name}. ${repair}`,
         );
     }
-    return addon;
+    return Object.freeze({
+        version: info.version,
+        napiVersion: info.napiVersion,
+        artifactFormat: info.artifactFormat,
+        artifactSchemas: Object.freeze(
+            info.artifactSchemas.filter(v => Number.isSafeInteger(v) && v > 0),
+        ),
+    });
 }
 
 const bufferBackingStore = Object.getOwnPropertyDescriptor(
@@ -296,56 +327,198 @@ function optionsJson(options = {}) {
     return `{${fields.join(",")}}`;
 }
 
-/** Load the installed host package, or an explicit addon. Never download or build. */
-export function loadNativeHost(addonPath) {
+function loadingOptions(options) {
+    if (
+        options === null ||
+        typeof options !== "object" ||
+        types.isProxy(options) ||
+        ![null, Object.prototype].includes(Object.getPrototypeOf(options))
+    ) {
+        throw invalidOptions("Expected a plain native host-loading options object.");
+    }
+    const result = {};
+    for (const name of Reflect.ownKeys(options)) {
+        const descriptor = Object.getOwnPropertyDescriptor(options, name);
+        if (
+            !descriptor.enumerable ||
+            !Object.hasOwn(descriptor, "value") ||
+            !["addonPath", "onDiagnostic", "includeBinaryPath"].includes(name)
+        ) {
+            throw invalidOptions("Invalid native host-loading option.");
+        }
+        result[name] = descriptor.value;
+    }
+    const { addonPath, onDiagnostic, includeBinaryPath } = result;
     if (
         addonPath !== undefined &&
         (typeof addonPath !== "string" || addonPath.length === 0)
     ) {
         throw new TypeError("Expected a nonempty native addon path, or no argument.");
     }
-    let addon;
-    if (addonPath === undefined) {
-        addon = loadPackagedAddon();
-    } else {
+    if (onDiagnostic !== undefined && typeof onDiagnostic !== "function") {
+        throw invalidOptions("Expected a diagnostic callback.");
+    }
+    if (includeBinaryPath !== undefined && typeof includeBinaryPath !== "boolean") {
+        throw invalidOptions("Expected a boolean includeBinaryPath option.");
+    }
+    return result;
+}
+
+function observe(notify, stage, execute, operation) {
+    notify(stage, "start", operation);
+    try {
+        const result = execute();
+        notify(stage, "success", operation);
+        return result;
+    } catch (error) {
+        notify(stage, "error", operation);
+        throw error;
+    }
+}
+
+/** Load the installed host package, or an explicit addon. Never download or build. */
+export function loadNativeHost(options = {}) {
+    const { addonPath, onDiagnostic, includeBinaryPath } = loadingOptions(options);
+    let identity;
+    let notifying = false;
+    const notify = onDiagnostic
+        ? (stage, status, operation) => {
+              if (notifying) return;
+              notifying = true;
+              try {
+                  const result = onDiagnostic(
+                      Object.freeze({ stage, status, operation, identity }),
+                  );
+                  if (types.isPromise(result)) {
+                      Promise.prototype.then.call(result, undefined, () => {});
+                  }
+              } catch {
+                  // Diagnostics must not replace the operation's result or exception.
+              } finally {
+                  notifying = false;
+              }
+          }
+        : undefined;
+    const select = () => {
+        let selected;
+        if (addonPath === undefined) {
+            selected = selectPackagedAddon();
+        } else {
+            const candidate = resolve(addonPath);
+            const loadErrorMessage = `Could not load FAST native addon at "${candidate}". Check that the addon exists and matches this Node host.`;
+            selected = {
+                source: "explicit",
+                binaryPath: resolveNativeBinary(
+                    () => require.resolve(candidate),
+                    loadErrorMessage,
+                ),
+                loadErrorMessage,
+            };
+        }
+        identity = Object.freeze({
+            source: selected.source,
+            verification: "pending",
+            ...(selected.package ? { package: selected.package } : {}),
+            ...(includeBinaryPath ? { binaryPath: selected.binaryPath } : {}),
+        });
+        return selected;
+    };
+    const selected = notify ? observe(notify, "resolve", select) : select();
+    const load = () => {
         try {
-            addon = require(resolve(addonPath));
+            return require(selected.binaryPath);
         } catch (cause) {
+            throw failure("native-load-failed", selected.loadErrorMessage, cause);
+        }
+    };
+    const addon = notify ? observe(notify, "load", load) : load();
+    const verify = () => {
+        const native =
+            selected.source === "package"
+                ? verifyPackagedAddon(addon, selected)
+                : undefined;
+        if (typeof addon?.NativeProgram !== "function") {
             throw failure(
-                "native-load-failed",
-                `Could not load FAST native addon at "${resolve(addonPath)}". Check that the addon exists and matches this Node host.`,
-                cause,
+                "native-incompatible",
+                "Expected a FAST node-host addon exporting NativeProgram. Reinstall the matching native package or provision a compatible source-built addon.",
             );
         }
-    }
-    if (typeof addon?.NativeProgram !== "function") {
-        throw failure(
-            "native-incompatible",
-            "Expected a FAST node-host addon exporting NativeProgram. Reinstall the matching native package or provision a compatible source-built addon.",
-        );
-    }
-    return class NativeProgram {
+        identity = Object.freeze({
+            ...identity,
+            verification: native ? "package-and-native" : "constructor-only",
+            ...(native ? { native } : {}),
+        });
+    };
+    if (notify) observe(notify, "verify", verify);
+    else verify();
+    class NativeProgram {
         #program;
 
         constructor(artifact, options) {
-            this.#program = new addon.NativeProgram(
-                inputBuffer(artifact, "invalid-artifact"),
-                optionsJson(options),
-            );
+            if (notify) {
+                this.#program = observe(
+                    notify,
+                    "initialize",
+                    () =>
+                        new addon.NativeProgram(
+                            inputBuffer(artifact, "invalid-artifact"),
+                            optionsJson(options),
+                        ),
+                );
+            } else {
+                this.#program = new addon.NativeProgram(
+                    inputBuffer(artifact, "invalid-artifact"),
+                    optionsJson(options),
+                );
+            }
         }
 
         renderEntryJson(state, ...extra) {
             if (extra.length) throw invalidOptions("Configure options at construction.");
+            if (notify) {
+                return observe(
+                    notify,
+                    "render",
+                    () =>
+                        this.#program.renderEntryJson(
+                            inputBuffer(state, "invalid-state"),
+                        ),
+                    "entry",
+                );
+            }
             return this.#program.renderEntryJson(inputBuffer(state, "invalid-state"));
         }
 
         renderTemplateJson(state, ...extra) {
             if (extra.length) throw invalidOptions("Configure options at construction.");
+            if (notify) {
+                return observe(
+                    notify,
+                    "render",
+                    () =>
+                        this.#program.renderTemplateJson(
+                            inputBuffer(state, "invalid-state"),
+                        ),
+                    "template",
+                );
+            }
             return this.#program.renderTemplateJson(inputBuffer(state, "invalid-state"));
         }
 
         renderHostJson(name, state, ...extra) {
             if (extra.length) throw invalidOptions("Configure options at construction.");
+            if (notify) {
+                return observe(
+                    notify,
+                    "render",
+                    () =>
+                        this.#program.renderHostJson(
+                            name,
+                            inputBuffer(state, "invalid-state"),
+                        ),
+                    "host",
+                );
+            }
             return this.#program.renderHostJson(
                 name,
                 inputBuffer(state, "invalid-state"),
@@ -354,10 +527,27 @@ export function loadNativeHost(addonPath) {
 
         renderShadowJson(name, state, ...extra) {
             if (extra.length) throw invalidOptions("Configure options at construction.");
+            if (notify) {
+                return observe(
+                    notify,
+                    "render",
+                    () =>
+                        this.#program.renderShadowJson(
+                            name,
+                            inputBuffer(state, "invalid-state"),
+                        ),
+                    "shadow",
+                );
+            }
             return this.#program.renderShadowJson(
                 name,
                 inputBuffer(state, "invalid-state"),
             );
         }
-    };
+    }
+    Object.defineProperty(NativeProgram, "identity", {
+        value: identity,
+        enumerable: true,
+    });
+    return NativeProgram;
 }

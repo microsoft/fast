@@ -190,8 +190,26 @@ test("packed compiler/native packages render and relocate with no source build o
         const renderScript = `
             import assert from "node:assert/strict";
             import { readFileSync } from "node:fs";
+            import { createRequire } from "node:module";
             const { loadNativeHost } = await import("@microsoft/fast-build/native-host.mjs");
-            const Program = loadNativeHost();
+            const events = [];
+            const hostOptions = { includeBinaryPath: true, onDiagnostic: event => events.push(event) };
+            const Program = loadNativeHost(hostOptions);
+            const selected = createRequire(import.meta.resolve("@microsoft/fast-build/native-host.mjs"))
+                .resolve(${JSON.stringify(nativeManifest.name)});
+            assert.equal(Program.identity.binaryPath, selected);
+            assert.equal(events[2].stage, "load");
+            assert.equal(events[2].status, "start");
+            assert.equal(events[2].identity.verification, "pending");
+            if (Program.identity.source === "package") {
+                assert.equal(Program.identity.verification, "package-and-native");
+                assert.equal(Program.identity.package.version, ${JSON.stringify(nativeManifest.version)});
+                assert.equal(Program.identity.native.version, Program.identity.package.version);
+            } else {
+                assert.equal(Program.identity.verification, "constructor-only");
+                assert.equal(Program.identity.package, undefined);
+                assert.equal(Program.identity.native, undefined);
+            }
             const p = new Program(readFileSync("artifact.json"));
             assert.equal(p.renderEntryJson(Buffer.from('{"message":"<&"}')).toString(), "<p>&lt;&amp;</p>");
             assert.throws(() => new Program(Buffer.from(JSON.stringify({
@@ -203,9 +221,9 @@ test("packed compiler/native packages render and relocate with no source build o
         assert.equal(
             node(
                 renderScript.replace(
-                    "const Program = loadNativeHost();",
+                    "const Program = loadNativeHost(hostOptions);",
                     `Object.defineProperty(process, "platform", { value: "unsupported" });
-                    const Program = loadNativeHost(${JSON.stringify(`./node_modules/${nativeManifest.name}/fast-build.node`)});`,
+                    const Program = loadNativeHost({ ...hostOptions, addonPath: ${JSON.stringify(`./node_modules/${nativeManifest.name}/fast-build.node`)} });`,
                 ),
                 consumer,
                 runtimeEnv,

@@ -32,8 +32,8 @@ const bytes = program.renderEntryJson(state);
 const html = bytes.toString("utf8"); // Explicit string-consumer conversion.
 ```
 
-For custom provisioning, the existing explicit form remains:
-`loadNativeHost("/absolute/deployment/path/fast-build.node")`.
+For custom provisioning, pass an explicit addon path:
+`loadNativeHost({ addonPath: "/absolute/deployment/path/fast-build.node" })`.
 The CLI uses automatic loading when no override is given. CLI `--native-addon`
 overrides configured `native-addon`, with `FAST_NATIVE_ADDON` as the environment
 override when neither is configured. The loader itself does not read that variable.
@@ -175,6 +175,127 @@ Unknown fields, accessors, proxies, malformed Unicode and invalid field types ar
 rejected without invoking getters or `toJSON`; budgets must be nonnegative safe
 integers. Omitted or `undefined` fields select defaults. Use separate program
 instances when requests require different policies.
+
+## Diagnostics and crash investigation
+
+`loadNativeHost({ addonPath?, onDiagnostic?, includeBinaryPath? })` accepts one
+plain options object. Omit it for normal automatic loading. Loading options are
+copied once and reject unknown fields, accessors and proxies without invoking
+application getters. Diagnostics are disabled by default; the ordinary rendering
+path does not construct events, hash binaries or collect process reports for
+diagnostics.
+
+The returned constructor's read-only `Program.identity` is an immutable snapshot:
+
+- `source` is `"package"` or `"explicit"`.
+- `verification` is `"pending"` in pre-verification events, `"package-and-native"`
+  after packaged identity/API checks, or `"constructor-only"` for explicit addons.
+- `package`, when present, contains the selected package's `name`, `version`,
+  `target`, `napiVersion` and optional hexadecimal `sourceRevision`. These are
+  package/sidecar metadata, not an independently verified binary fingerprint.
+- `native`, when present, contains the checked export's `version`, `napiVersion`,
+  `artifactFormat` and numeric `artifactSchemas`. It does not attest the binary's
+  source revision, integrity or symbol identity.
+- `binaryPath` is included only with `includeBinaryPath: true`. It is the resolved
+  filename passed to Node's loader, not the facade filename or a second
+  application's guess at platform selection.
+
+Explicit addons retain their existing policy: no platform/package discovery or
+native-info probing, only the exported program-constructor check. Their package,
+source revision and native-export identity remain unknown. Do not infer the
+custom binary's version from the facade's version.
+
+```js
+import { writeSync } from "node:fs";
+import { loadNativeHost } from "@microsoft/fast-build/native-host.mjs";
+
+const Program = loadNativeHost({
+    onDiagnostic({ stage, status, operation, identity }) {
+        const record = {
+            stage, status, operation,
+            verification: identity?.verification,
+            package: identity?.package?.name,
+            version: identity?.native?.version,
+        };
+        writeSync(2, `${JSON.stringify(record)}\n`);
+    },
+});
+const identity = Program.identity;
+```
+
+Events have fixed `stage` values `"resolve"`, `"load"`, `"verify"`, `"initialize"`
+and `"render"`, and `status` values `"start"`, `"success"` and `"error"`. Render
+events additionally identify the fixed `operation`: `"entry"`, `"template"`,
+`"host"` or `"shadow"`, never a component name. Resolution brackets package
+selection and metadata checks; loading brackets `require` of the selected file;
+verification brackets the applicable identity/API checks. Initialization and
+rendering bracket the facade's corresponding native operations. A cached addon
+still has load/verify events: success does not mean the OS mapped a new copy.
+
+Events and their identity snapshots are frozen, including nested metadata.
+`resolve:start` has no identity yet. After resolution, an identity with
+`verification: "pending"` identifies a selected candidate, not a successfully
+loaded or verified host. Only `load:success` establishes that loading returned,
+and only `verify:success` establishes that the applicable checks passed.
+Construction/rendering reuse the verified snapshot.
+
+FAST never prints diagnostics automatically. Events contain no state, HTML,
+artifacts, environment contents or exception messages/stacks/causes. Binary paths
+require explicit opt-in and may identify private directories; redact or
+fingerprint them before sharing records. Requesting paths also includes them in
+event identities, so do not blindly serialize whole events when paths are enabled.
+
+Callbacks run synchronously. Use a synchronous sink such as `writeSync` for the
+last breadcrumb before entering native code; asynchronous logging may not finish.
+Callback exceptions and returned Promise rejections are ignored, never replacing
+an operation's return value or original exception. Notification re-entry is
+suppressed only while a callback is synchronously executing, and only within the
+same `loadNativeHost()` call (its returned constructor and programs). An async
+continuation runs after that guard resets; another `loadNativeHost()` call creates
+a separate guard, even when the addon is cached or the callback is reused.
+Keep hooks limited to recording diagnostics rather than initiating native
+operations or loading hosts. Their own work can affect application timing.
+
+A fatal signal/access violation is not a recoverable JavaScript exception.
+There is no signal recovery, alternate renderer, download or build fallback.
+If the last record is `render:start`, no terminal event was observed; it does not
+prove which code crashed or that FAST caused it. Reproduce under the actual
+application's startup/first-request, bundler and deployment layout, not only an
+isolated loader probe.
+
+### Matching release symbols
+
+The current native package/release pipeline distributes the addon and build
+metadata, but does **not** publish dedicated matching dSYM, ELF debug or PDB
+bundles. The facade therefore does not currently supply a platform binary
+build-ID/UUID or a matching-symbol download location. A package version, source
+revision or release tarball checksum alone cannot identify matching symbols.
+
+If investigating an official binary, retain that exact addon privately and
+identify the release/target using `Program.identity`. Obtain symbols produced by
+that exact binary build from the publisher, if available, and verify the
+platform's symbol match before interpreting a stack:
+
+- macOS: compare the addon's and dSYM's UUIDs with `dwarfdump --uuid`.
+- Linux: inspect ELF build IDs with `readelf -n` when present; use the matching
+  debug file/build ID or GNU debug-link association, not just a filename.
+- Windows: use debugger/module information to match the PDB's GUID/signature and
+  age against the binary's CodeView record. A matching PDB filename is insufficient.
+
+If matching release symbols are unavailable, follow the
+[symbol-enabled profiling build](./native-profiling.md#capture-native-rust-stacks)
+instructions, qualify that build in the real application, and capture a **new**
+failure. Retain the addon, Cargo receipt and its exact matching symbols together.
+An arbitrary rebuild, even from the same commit, cannot safely symbolize an old
+core or dump. A binary SHA-256 can identify retained bytes but does not replace
+platform symbol matching.
+
+Prefer a locally captured, reviewed native backtrace from an approved OS
+debugger/sampler. Share only necessary module/function/offset information and
+sanitized source locations. Inspect for arguments, private paths, URLs and
+application data before sharing. **Do not upload raw cores, minidumps or Node
+process diagnostic reports**: they can contain credentials, request data, memory,
+environment contents and other unrelated application information.
 
 ## Errors, limits and lifetimes
 

@@ -41,7 +41,7 @@ assert.equal(
     "Build the fixture from matching current crate/package sources",
 );
 const artifact = Buffer.from(fixture.artifact);
-const NativeProgram = loadNativeHost(addon);
+const NativeProgram = loadNativeHost({ addonPath: addon });
 const state = { label: "<&\"'😀", items: ["α", null, -0, { x: 1 }] };
 const json = JSON.stringify(state);
 const input = Buffer.from(json);
@@ -116,6 +116,55 @@ test("consolidated semantic schema 2 hosting preserves frozen bytes in all four 
             );
         }
     }
+});
+
+test("diagnostics preserve native bytes and errors, and suppress recursive notifications", async () => {
+    const events = [];
+    const nestedOutputs = [];
+    let program;
+    const Program = loadNativeHost({
+        addonPath: addon,
+        onDiagnostic(event) {
+            events.push(event);
+            if (program && event.stage === "render" && event.status === "start") {
+                nestedOutputs.push(program.renderEntryJson(input));
+            }
+            return Promise.reject(new Error("Diagnostic sink unavailable"));
+        },
+    });
+    const expected = new NativeProgram(artifact).renderEntryJson(input);
+    program = new Program(artifact);
+    for (const context of contexts) {
+        assert.deepEqual(
+            render(program, context, input),
+            Buffer.from(expectedRender(context, state)),
+        );
+        assert.throws(() => render(program, context, Buffer.from("{")), {
+            code: "invalid-state",
+        });
+        assert.deepEqual(
+            render(program, context, input),
+            Buffer.from(expectedRender(context, state)),
+        );
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(nestedOutputs.length, 12);
+    for (const output of nestedOutputs) assert.deepEqual(output, expected);
+    assert.deepEqual(
+        events.filter(event => event.stage === "render").map(event => event.status),
+        contexts.flatMap(() => [
+            "start",
+            "success",
+            "start",
+            "error",
+            "start",
+            "success",
+        ]),
+    );
+    assert.deepEqual(Program.identity, {
+        source: "explicit",
+        verification: "constructor-only",
+    });
 });
 
 test("rejects full malformed JSON/UTF8/Unicode/numeric graphs with recovery", () => {
@@ -289,7 +338,7 @@ test("constructor options are strict and request budgets reset after every call"
 
 test("artifact rejection is explicit and caller bytes are not retained", () => {
     assert.throws(
-        () => loadNativeHost(`${addon}.missing`),
+        () => loadNativeHost({ addonPath: `${addon}.missing` }),
         error => {
             assert.equal(error.code, "native-load-failed");
             assert.equal(error.cause.code, "MODULE_NOT_FOUND");
@@ -414,7 +463,7 @@ test("owned output survives program collection, forced GC and independent worker
         });
         (async () => {
             const { loadNativeHost } = await import(workerData.module);
-            const Program = loadNativeHost(workerData.addon);
+            const Program = loadNativeHost({ addonPath: workerData.addon });
             const p = new Program(Buffer.from(workerData.artifact));
             const input = Buffer.from(workerData.json);
             for (let i = 0; i < 32; i++) p.renderEntryJson(input);
