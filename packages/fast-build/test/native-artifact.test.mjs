@@ -4,11 +4,264 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
 import { loadNativeHost } from "../native-host.mjs";
 import { compileServerArtifact } from "../server.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const NativeProgram = loadNativeHost(process.env.FAST_NATIVE_ADDON);
+
+test("request style fixtures produce working shadow styles under a nonce CSP", async () => {
+    const require = (await import("node:module")).createRequire(import.meta.url);
+    const { parse_f_templates } = require("../wasm/microsoft_fast_build.js");
+    const fixture = new URL("./fixtures/request-styles/", import.meta.url);
+    const templates = Object.fromEntries(
+        JSON.parse(
+            parse_f_templates(
+                fs.readFileSync(new URL("templates.html", fixture), "utf8"),
+            ),
+        ).map(({ name, ...definition }) => [name, definition]),
+    );
+    const artifact = Buffer.from(
+        compileServerArtifact(
+            fs.readFileSync(new URL("entry.html", fixture), "utf8"),
+            templates,
+        ),
+    );
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await page.route("http://fast.test/theme.css?theme=light&v=1", route =>
+            route.fulfill({
+                contentType: "text/css",
+                body: ".external { color: rgb(0, 128, 0); }",
+            }),
+        );
+        for (const markersV2 of [false, true]) {
+            const program = new NativeProgram(artifact, { markersV2 });
+            for (const styleNonce of ["cmVxdWVzdC1zdHlsZXM=", undefined]) {
+                const html = program
+                    .renderEntryJson(Buffer.from('{"label":"Styled on the server"}'), {
+                        style: { nonce: styleNonce },
+                    })
+                    .toString("utf8");
+                await page.route("http://fast.test/", route =>
+                    route.fulfill({
+                        contentType: "text/html",
+                        headers: {
+                            "Content-Security-Policy":
+                                "style-src 'self' 'nonce-cmVxdWVzdC1zdHlsZXM='",
+                        },
+                        body: html,
+                    }),
+                );
+                await page.goto("http://fast.test/");
+                await page.waitForFunction(
+                    () =>
+                        getComputedStyle(
+                            document
+                                .querySelector("request-style-card")
+                                .shadowRoot.querySelector(".external"),
+                        ).color === "rgb(0, 128, 0)",
+                );
+                const result = await page.evaluate(() => {
+                    const shadow =
+                        document.querySelector("request-style-card").shadowRoot;
+                    return {
+                        label: shadow.querySelector(".inline").textContent,
+                        inline: getComputedStyle(shadow.querySelector(".inline")).color,
+                        external: getComputedStyle(shadow.querySelector(".external"))
+                            .color,
+                        blocked: getComputedStyle(shadow.querySelector(".blocked")).color,
+                        nonce: shadow.querySelector("style").nonce,
+                        authoredNonce: shadow.querySelectorAll("style")[1].nonce,
+                        href: shadow.querySelector("link").getAttribute("href"),
+                    };
+                });
+                assert.deepEqual(result, {
+                    label: "Styled on the server",
+                    inline: styleNonce ? "rgb(0, 0, 255)" : "rgb(0, 0, 0)",
+                    external: "rgb(0, 128, 0)",
+                    blocked: "rgb(0, 0, 0)",
+                    nonce: styleNonce ?? "",
+                    authoredNonce: "YXV0aG9yZWQtc3R5bGVz",
+                    href: "/theme.css?theme=light&v=1",
+                });
+                await page.unroute("http://fast.test/");
+            }
+        }
+    } finally {
+        await browser.close();
+    }
+});
+
+test("strict CSP preserves composed fallbacks through hydration and client styling", async () => {
+    const require = (await import("node:module")).createRequire(import.meta.url);
+    const wasm = require("../wasm/microsoft_fast_build.js");
+    const fixture = new URL("./fixtures/request-styles/", import.meta.url);
+    const nonce = "cmVxdWVzdC1zdHlsZXM=";
+    const css = ".styled { color: rgb(0, 0, 255); }";
+    const definitions = [
+        '<f-template name="nonce-parent"><template><p class="styled">{{label}}</p><nonce-child></nonce-child></template></f-template>',
+        '<f-template name="nonce-child"><template><p class="styled">Server child</p></template></f-template>',
+    ];
+    const templates = {};
+    for (const source of definitions) {
+        const composed = wasm.compose_f_template_styles_with_options(source, {
+            kind: "inline",
+            css,
+            styleId: "nonce-v1",
+        });
+        try {
+            const [{ name, ...definition }] = JSON.parse(
+                wasm.parse_f_templates(composed.html),
+            );
+            templates[name] = definition;
+        } finally {
+            composed.free();
+        }
+    }
+    const artifact = Buffer.from(
+        compileServerArtifact(
+            '<!doctype html><html><head><meta charset="utf-8"></head><body><nonce-parent></nonce-parent><script type="module" src="/bootstrap.js"></script></body></html>',
+            templates,
+        ),
+    );
+    assert.equal(artifact.includes(nonce), false);
+    const browser = await chromium.launch();
+    try {
+        for (const markersV2 of [false, true]) {
+            const program = new NativeProgram(artifact, { markersV2 });
+            const output = program
+                .renderEntryJson(Buffer.from('{"label":"Server parent"}'), {
+                    style: { nonce },
+                })
+                .toString("utf8");
+            for (const delivery of ["adopted", "nonce-elements", "failed", "no-js"]) {
+                const context = await browser.newContext({
+                    javaScriptEnabled: delivery !== "no-js",
+                });
+                try {
+                    const page = await context.newPage();
+                    const violations = [];
+                    const pageErrors = [];
+                    page.on("pageerror", error => pageErrors.push(error.stack));
+                    page.on("console", message => {
+                        if (
+                            /violates.*(?:Content Security Policy|directive)/i.test(
+                                message.text(),
+                            )
+                        ) {
+                            violations.push(message.text());
+                        }
+                    });
+                    await page.route("http://fast.test/**", route => {
+                        const pathname = new URL(route.request().url()).pathname;
+                        if (pathname === "/") {
+                            return route.fulfill({
+                                contentType: "text/html",
+                                headers: {
+                                    "Content-Security-Policy": `default-src 'none'; script-src 'self'; style-src 'nonce-${nonce}'; base-uri 'none'`,
+                                },
+                                body: output,
+                            });
+                        }
+                        if (pathname === "/bootstrap.js") {
+                            return route.fulfill({
+                                contentType: "text/javascript",
+                                body: `try { const { start } = await import("/lifecycle.mjs"); await start(${JSON.stringify(nonce)}, ${JSON.stringify(delivery)}, ${markersV2}); } catch (error) { window.styleTestError = error.stack; }`,
+                            });
+                        }
+                        if (pathname === "/lifecycle.mjs") {
+                            return route.fulfill({
+                                contentType: "text/javascript",
+                                body: fs.readFileSync(new URL("lifecycle.mjs", fixture)),
+                            });
+                        }
+                        if (pathname.startsWith("/runtime/")) {
+                            return route.fulfill({
+                                contentType: "text/javascript",
+                                body: fs.readFileSync(
+                                    new URL(
+                                        `../../fast-element/dist/esm/${pathname.slice("/runtime/".length)}`,
+                                        import.meta.url,
+                                    ),
+                                ),
+                            });
+                        }
+                        return route.abort();
+                    });
+                    await page.goto("http://fast.test/");
+                    if (delivery === "no-js") {
+                        assert.deepEqual(
+                            await page.evaluate(() => {
+                                const parent = document.querySelector("nonce-parent");
+                                const child =
+                                    parent.shadowRoot.querySelector("nonce-child");
+                                return [parent, child].map(host => {
+                                    const style = host.shadowRoot.querySelector(
+                                        '[data-fast-ssr-style="nonce-v1"]',
+                                    );
+                                    return {
+                                        nonce: style.nonce,
+                                        color: getComputedStyle(
+                                            host.shadowRoot.querySelector(".styled"),
+                                        ).color,
+                                        upgraded: Boolean(host.$fastController),
+                                    };
+                                });
+                            }),
+                            [0, 1].map(() => ({
+                                nonce,
+                                color: "rgb(0, 0, 255)",
+                                upgraded: false,
+                            })),
+                        );
+                    } else {
+                        await page
+                            .waitForFunction(
+                                () => window.styleTestResult || window.styleTestError,
+                            )
+                            .catch(error =>
+                                assert.fail(
+                                    `${delivery}, markersV2=${markersV2}: ${pageErrors.join("\n") || error.message}`,
+                                ),
+                            );
+                        assert.equal(
+                            await page.evaluate(() => window.styleTestError),
+                            undefined,
+                        );
+                        const result = await page.evaluate(() => window.styleTestResult);
+                        const failed = delivery === "failed";
+                        assert.deepEqual(result, {
+                            hydrated: [true, true],
+                            reused: [true, true],
+                            fallbackBeforeHandoff: [1, 1],
+                            remainingFallbacks: failed ? [1, 1] : [0, 0],
+                            attachmentFailed: [failed, failed],
+                            colors: ["rgb(0, 0, 255)", "rgb(0, 0, 255)"],
+                            clientHydrated: [false, false],
+                            clientColors: failed
+                                ? ["rgb(0, 0, 0)", "rgb(0, 0, 0)"]
+                                : ["rgb(0, 0, 255)", "rgb(0, 0, 255)"],
+                            clientNonces:
+                                delivery === "nonce-elements"
+                                    ? [nonce, nonce]
+                                    : [null, null],
+                            updatedLabel: "Updated after hydration",
+                        });
+                    }
+                    assert.deepEqual(violations, []);
+                    assert.deepEqual(pageErrors, []);
+                } finally {
+                    await context.close();
+                }
+            }
+        }
+    } finally {
+        await browser.close();
+    }
+});
 
 let executable;
 
@@ -49,7 +302,7 @@ test("Node-compiled executable artifacts deploy to a source-free native Rust hos
     assert.ok(bytes instanceof Uint8Array);
     const ir = JSON.parse(Buffer.from(bytes).toString("utf8"));
     assert.equal(ir.format, "fast-server-native");
-    assert.equal(ir.version, 2);
+    assert.equal(ir.version, 3);
     assert.deepEqual(Object.keys(ir).sort(), ["format", "inputs", "program", "version"]);
     assert.ok(Array.isArray(ir.program.entry));
     assert.equal(typeof ir.program.templates, "object");

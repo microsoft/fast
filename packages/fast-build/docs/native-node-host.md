@@ -161,7 +161,10 @@ Deploy that addon explicitly with matching compiler/runtime dependencies.
 `renderEntryJson(state)`, `renderTemplateJson(state)`,
 `renderHostJson(name, state)` and `renderShadowJson(name, state)` synchronously
 accept unshared Buffers containing strict UTF-8 JSON and return owned UTF-8 Buffers.
-Strings, objects and per-request options are not accepted.
+Strings and objects are not accepted as state. Each method accepts an optional
+final `NativeRequestOptions` argument containing `style?: { nonce?: string }`.
+These values are separate
+from component state and are never retained by the program.
 Rust directly parses and validates the complete JSON request, including unused
 values, without a serde value-tree re-conversion, hashing or snapshot copy.
 The request dependency graph contains no compiler or WASM.
@@ -176,14 +179,37 @@ rejected without invoking getters or `toJSON`; budgets must be nonnegative safe
 integers. Omitted or `undefined` fields select defaults. Use separate program
 instances when requests require different policies.
 
+Request options and their nested style context must be plain own-data-property
+objects; accessors, proxies, symbols and invalid value types fail without
+executing application getters or serializers. Request style fields are not
+accepted in constructor options. Omitted request options supply no nonce.
+
+Compile ordinary `<style>` elements, then render with:
+
+```js
+const html = program.renderEntryJson(state, {
+    style: { nonce: responseNonce },
+});
+```
+
+`style.nonce` fills missing nonces on compiled style elements without a custom
+marker. Existing emitted nonces are preserved; omitted nonce bindings can use the
+request fallback. Omitted `style.nonce` leaves nonce attributes unchanged.
+Invalid used request values produce
+`invalid-options`; later requests remain usable.
+Nonce escaping and semantic validation run in Rust during HTML generation.
+For accepted values, markup restrictions and CSP/client responsibilities, see
+[request-scoped styles](../README.md#request-scoped-styles).
+
 ## Errors, limits and lifetimes
 
-`fast-server-native` semantic schemas 1 and 2 remain independent of compiler
+`fast-server-native` semantic schemas 1, 2 and 3 remain independent of compiler
 fingerprints. The compiled `program` uses named operation objects, a required `entry`,
 named `templates` and component-name references to complete DSD templates, with
 optional `host-attributes` metadata. The native loader retains its private indexed
-execution layout. The compiler emits schema 2 with authored `inputs` and a compiled
-`program`. Loading discards build metadata before preparing runtime operations;
+execution layout. The compiler emits schema 3 with authored `inputs` and a compiled
+`program`. Schemas 2 and 3 include build inputs; schema 1 remains accepted. Loading
+discards build metadata before preparing runtime operations;
 request methods do not retain or examine it. Schema-1 programs remain accepted.
 Malformed/unsupported artifacts are rejected, with no compilation fallback.
 State validates fully even when unused; native nesting/node limits remain 64 and

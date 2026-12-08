@@ -126,6 +126,46 @@ are preserved. Native browser parsing requires Chrome/Edge 111+, Firefox 123+ or
 Safari/iOS 16.4+. Navigation parsing creates shadow roots; `innerHTML` does not.
 See the [migration index](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/migration.md).
 
+### Request-scoped style attributes
+
+Use ordinary style elements:
+
+```html
+<style>:host { display: block; }</style>
+```
+
+Pass the trusted application request nonce separately from component state:
+
+```js
+const bytes = program.renderEntryJson(state, {
+    style: { nonce: responseNonce },
+});
+```
+
+All four render methods accept this optional final request-options argument.
+With `style.nonce`, the renderer fills missing nonces on compiled `<style>`
+elements, without requiring a custom marker. Existing authored nonces are
+preserved, including bound nonces; a binding that omits its nonce can use the
+request fallback. Omitting `style.nonce` leaves nonce attributes unchanged.
+The renderer emits escaped values during HTML generation, not by rewriting
+finished HTML. Nested components and composed adopted-mode SSR fallback styles
+receive the same nonce. Invalid used values fail without partial output or affecting subsequent
+requests. Hydration binding counts stay unchanged.
+
+Applications generate a fresh nonce and set the matching CSP header; preserved
+authored nonces must also be authorized by that policy. These server options do
+not configure client-created styles or perform stylesheet adoption/removal.
+For adopted delivery, retain the identified authorized SSR fallback until replacement
+styling attaches successfully and `$fastController.isHydrated` resolves; retain it
+if JavaScript is disabled or attachment fails. Client-only instances need constructed
+stylesheets, permitted static external links, or an application style strategy that
+sets the trusted document nonce before inserting style elements. The default
+style-element strategy does not do this automatically.
+Runtime stylesheet URL resolution remains a separate follow-up under `style`.
+See the
+[complete style contract](https://github.com/microsoft/fast/blob/main/packages/fast-build/README.md#request-scoped-styles)
+and [artifact migration index](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/migration.md).
+
 ## The Rendering Contract
 
 A server-side renderer must produce HTML that follows these conventions so the client-side FAST runtime can hydrate it:

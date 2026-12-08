@@ -5,9 +5,10 @@ For current APIs and behavior, see the [native artifact contract](./server-modul
 
 ## 0.23.1
 
-No migrations are required for this publish. Native artifact schemas and public
-APIs remain unchanged; see the [native hosting guide](./native-node-host.md)
-for deployment requirements.
+- [Request-scoped styles and schema-3 artifact deployment](./migration/request-scoped-styles.md)
+
+Existing schema-1 and schema-2 artifacts remain supported. See the
+[native hosting guide](./native-node-host.md) for deployment requirements.
 
 ## Release preparation
 

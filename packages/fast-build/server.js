@@ -178,7 +178,7 @@ function readArtifact(bytes) {
         if (
             !hasKeys(artifact, ["format", "version", "inputs", "program"]) ||
             artifact.format !== "fast-server-native" ||
-            artifact.version !== 2 ||
+            ![2, 3].includes(artifact.version) ||
             !hasKeys(artifact.program, ["entry", "templates", "components"]) ||
             !Array.isArray(artifact.program.entry) ||
             !isRecord(artifact.program.templates) ||

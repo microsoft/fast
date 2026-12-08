@@ -1,5 +1,7 @@
 //! Compiler-owned executable representation. No source ranges or authored bodies
 //! survive lowering: both backends consume these same operations and operands.
+mod styles;
+
 use crate::attribute::{
     data_attr_to_dataset_key, is_boolean_attribute, kebab_to_camel, parse_element_attribute_parts,
     single_attribute_binding,
@@ -198,15 +200,19 @@ fn resolved_tag(raw: &str, strip: bool) -> Vec<Value> {
     parts
 }
 
-fn tag(source: &str, tag: &Tag) -> Value {
-    let raw = &source[tag.range.clone()];
-    let ending = if raw.trim_end().ends_with("/>") {
+fn tag_ending(raw: &str) -> &str {
+    if raw.trim_end().ends_with("/>") {
         " />"
     } else if raw.trim_end().ends_with('>') {
         ">"
     } else {
         ""
-    };
+    }
+}
+
+fn tag(source: &str, tag: &Tag) -> Value {
+    let raw = &source[tag.range.clone()];
+    let ending = tag_ending(raw);
     let plain = if tag.double_bindings == 0 {
         vec![literal(raw)]
     } else {
@@ -226,7 +232,7 @@ struct Lowerer<'a> {
     locator: &'a Locator,
     bodies: Vec<Value>,
     body_keys: HashMap<u64, Vec<usize>>,
-    elements: HashMap<String, usize>,
+    elements: [HashMap<String, usize>; 2],
 }
 
 impl Lowerer<'_> {
@@ -245,12 +251,23 @@ impl Lowerer<'_> {
         id
     }
 
-    fn body(&mut self, source: &str, body: &Body, depth: usize) -> Result<usize, RenderError> {
-        self.plan(&source[body.range.clone()], depth)
+    fn body(
+        &mut self,
+        source: &str,
+        body: &Body,
+        depth: usize,
+        styles_enabled: bool,
+    ) -> Result<usize, RenderError> {
+        self.plan(&source[body.range.clone()], depth, styles_enabled)
             .map_err(|e| e.rebase(source, body.range.start))
     }
 
-    fn plan(&mut self, source: &str, depth: usize) -> Result<usize, RenderError> {
+    fn plan(
+        &mut self,
+        source: &str,
+        depth: usize,
+        styles_enabled: bool,
+    ) -> Result<usize, RenderError> {
         if depth > 128 {
             return Err(RenderError::InvalidTemplateMetadata {
                 message: "server compilation exceeds 128 structural levels".into(),
@@ -258,12 +275,15 @@ impl Lowerer<'_> {
             .at(source, 0));
         }
         let mut ops = Vec::new();
+        let styles = styles::Context::new(source, styles_enabled);
         for instruction in InstructionCursor::new(source, Some(self.locator)) {
             let op = match instruction {
                 Instruction::Literal(range) => literal(&source[range]),
                 Instruction::Tag(t) => {
                     let raw = &source[t.range.clone()];
-                    if t.total_bindings == 0 && raw == t.stripped {
+                    if let Some(tag) = styles.lower_tag(&t) {
+                        json!(["tag", tag])
+                    } else if t.total_bindings == 0 && raw == t.stripped {
                         literal(raw)
                     } else {
                         json!(["tag", tag(source, &t)])
@@ -274,11 +294,21 @@ impl Lowerer<'_> {
                     escaped,
                 } => json!(["binding", path(&source[expression]), escaped]),
                 Instruction::When(when) => {
-                    let body = self.body(source, &when.body, depth + 1)?;
+                    let body = self.body(
+                        source,
+                        &when.body,
+                        depth + 1,
+                        styles.enabled_at(when.body.range.start),
+                    )?;
                     json!(["when", condition(&when.expression), body])
                 }
                 Instruction::Repeat(repeat) => {
-                    let body = self.body(source, &repeat.body, depth + 1)?;
+                    let body = self.body(
+                        source,
+                        &repeat.body,
+                        depth + 1,
+                        styles.enabled_at(repeat.body.range.start),
+                    )?;
                     json!([
                         "repeat",
                         path(&repeat.variable),
@@ -289,12 +319,21 @@ impl Lowerer<'_> {
                 }
                 Instruction::Element(element) => {
                     let authored = &source[element.at..element.after];
-                    let element_id = if let Some(id) = self.elements.get(authored) {
+                    let enabled = styles.enabled_at(element.at);
+                    let cache = usize::from(enabled);
+                    let element_id = if let Some(id) = self.elements[cache].get(authored) {
                         *id
                     } else {
-                        let op = self.element(source, &element, depth + 1)?;
+                        let children = element.children.as_ref().ok_or_else(|| {
+                            RenderError::UnclosedDirective {
+                                tag: element.name.clone(),
+                                context: template_context(source, element.at),
+                            }
+                        })?;
+                        let body = self.body(source, children, depth + 1, enabled)?;
+                        let op = self.element(source, &element, children, body);
                         let element_id = self.intern(vec![op]);
-                        self.elements.insert(authored.into(), element_id);
+                        self.elements[cache].insert(authored.into(), element_id);
                         element_id
                     };
                     json!(["call", element_id])
@@ -329,15 +368,7 @@ impl Lowerer<'_> {
         Ok(self.intern(ops))
     }
 
-    fn element(&mut self, source: &str, el: &Element, depth: usize) -> Result<Value, RenderError> {
-        let children = el
-            .children
-            .as_ref()
-            .ok_or_else(|| RenderError::UnclosedDirective {
-                tag: el.name.clone(),
-                context: template_context(source, el.at),
-            })?;
-        let body = self.body(source, children, depth)?;
+    fn element(&self, source: &str, el: &Element, children: &Body, body: usize) -> Value {
         let mut props = Vec::new();
         for (name, val) in &el.attrs {
             if name.starts_with('@')
@@ -417,11 +448,11 @@ impl Lowerer<'_> {
         for attr in attributes(&el.base, true, 1) {
             append(&mut entry, attr);
         }
-        Ok(json!(["element", {
+        json!(["element", {
             "name":el.name, "body":body, "closing":&source[children.range.end..el.after],
             "opening":tag(source, &el.opening), "props":props, "entry":entry, "normal":normal,
             "count":el.binding_count, "defaults":defaults
-        }]))
+        }])
     }
 }
 
@@ -430,21 +461,23 @@ pub(crate) fn lower(entry: &str, locator: &Locator) -> Result<Value, RenderError
         locator,
         bodies: Vec::new(),
         body_keys: HashMap::new(),
-        elements: HashMap::new(),
+        elements: Default::default(),
     };
     let source = crate::code_escape::escape_code_sample_elements(entry);
-    let entry_id = compiler.plan(&source, 0).map_err(|e| e.authored(entry))?;
+    let entry_id = compiler
+        .plan(&source, 0, true)
+        .map_err(|e| e.authored(entry))?;
     let mut names = locator.template_names().collect::<Vec<_>>();
     names.sort_unstable();
     let mut components = serde_json::Map::new();
     for name in names {
         let shadow = compiler
-            .plan(locator.get_template(name).unwrap(), 0)
+            .plan(locator.get_template(name).unwrap(), 0, true)
             .map_err(|e| {
                 e.authored(locator.authored_template(name).unwrap())
                     .in_template(name)
             })?;
-        let host = compiler.plan(&format!("<{name}></{name}>"), 0)?;
+        let host = compiler.plan(&format!("<{name}></{name}>"), 0, true)?;
         components.insert(name.into(), json!({"shadow":shadow,"host":host,"tag":format!("<template{}>", locator.shadowroot_markup(name))}));
     }
     Ok(json!({
