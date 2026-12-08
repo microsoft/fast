@@ -1,8 +1,16 @@
 # Change Log - @microsoft/fast-test-harness
 
-<!-- This log was last generated on Mon, 30 Nov 2026 21:44:27 GMT and should not be manually modified. -->
+<!-- This log was last generated on Tue, 08 Dec 2026 23:44:02 GMT and should not be manually modified. -->
 
 <!-- Start content -->
+
+## 0.8.2
+
+Tue, 08 Dec 2026 23:44:02 GMT
+
+### Patches
+
+- Update FAST Build compatibility to version 0.24.0 for SSR fixtures and authored-source generation. (7559015+janechu@users.noreply.github.com)
 
 ## 0.8.1
 
