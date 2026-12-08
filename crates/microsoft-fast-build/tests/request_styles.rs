@@ -705,6 +705,98 @@ fn unmarked_markup_and_marker_lookalikes_are_unchanged() {
     );
 }
 
+#[test]
+fn raw_text_elements_exclude_style_lookalikes_until_the_matching_end_tag() {
+    let locator = common::make_locator(&[]);
+    for name in ["iframe", "xmp", "noembed", "noframes"] {
+        let upper = name.to_ascii_uppercase();
+        for (raw, closed) in [
+            (format!("<{name}><style>literal</style></{name}>"), true),
+            (
+                format!(
+                    "<{upper} data-note='>'><STYLE>literal</STYLE></{name}x><style>also literal</style></{upper}>"
+                ),
+                true,
+            ),
+            (format!("<{name}/><style>literal</style></{name}>"), true),
+            (format!("<{name}><style>literal</style>"), false),
+        ] {
+            let artifact = compile(&raw, &locator);
+            let followed = compile(&format!("{raw}<style>real</style>"), &locator);
+            for markers_v2 in [false, true] {
+                for nonce in [None, Some("request-nonce"), Some("\ninvalid but unused")] {
+                    let options = NativeRenderOptions {
+                        markers_v2,
+                        style: NativeStyleOptions {
+                            nonce: nonce.map(str::to_owned),
+                        },
+                        ..Default::default()
+                    };
+                    assert_eq!(
+                        artifact.render_entry_json("{}", &options).unwrap(),
+                        raw,
+                        "{raw}"
+                    );
+                }
+                let options = NativeRenderOptions {
+                    markers_v2,
+                    ..options()
+                };
+                assert_eq!(
+                    followed.render_entry_json("{}", &options).unwrap(),
+                    format!(
+                        "{raw}{}",
+                        if closed {
+                            r#"<style nonce="request-nonce">real</style>"#
+                        } else {
+                            "<style>real</style>"
+                        },
+                    ),
+                    "{raw}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn raw_text_plaintext_consumes_the_remainder_even_after_an_apparent_end_tag() {
+    for raw in [
+        "<plaintext><style>literal</style></plaintext><style>still literal</style>",
+        "<PlAiNtExT/><STYLE>literal</STYLE></PLAINTEXT><style>still literal</style>",
+    ] {
+        let artifact = compile(raw, &common::make_locator(&[]));
+        let preceded = compile(
+            &format!("<style>real</style>{raw}"),
+            &common::make_locator(&[]),
+        );
+        for markers_v2 in [false, true] {
+            for nonce in [None, Some("request-nonce"), Some("\ninvalid but unused")] {
+                let options = NativeRenderOptions {
+                    markers_v2,
+                    style: NativeStyleOptions {
+                        nonce: nonce.map(str::to_owned),
+                    },
+                    ..Default::default()
+                };
+                assert_eq!(artifact.render_entry_json("{}", &options).unwrap(), raw);
+            }
+            assert_eq!(
+                preceded
+                    .render_entry_json(
+                        "{}",
+                        &NativeRenderOptions {
+                            markers_v2,
+                            ..options()
+                        },
+                    )
+                    .unwrap(),
+                format!(r#"<style nonce="request-nonce">real</style>{raw}"#),
+            );
+        }
+    }
+}
+
 fn envelope(program: &Value, schema: u64) -> Vec<u8> {
     let mut result = if schema == 1 {
         program.clone()

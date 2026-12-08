@@ -73,6 +73,10 @@ Build-time composition in `f_template.rs` injects CSS before compilation or
 conversion; it does not supply request nonces. Converter output and DSD metadata
 need no nonce-specific resolution path. The per-render style context explicitly
 opts into nonce emission without adding a separate compiler configuration.
+The style hook excludes comments, code samples, raw-text and RCDATA content,
+including `iframe`, `xmp`, `noembed` and `noframes`. `plaintext` excludes the entire
+remaining source, including apparent closing tags. These exclusions affect only
+nonce lowering, not the shared scanner's existing binding behavior.
 
 Style elements lower to schema-3 request-attribute
 operations. Style tags retain optional nonce emission rather than coalescing into

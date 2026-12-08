@@ -115,10 +115,16 @@ fn inert_ranges(source: &str) -> Vec<Range<usize>> {
             ranges.push(at..end);
         }
         pos = end;
+        if source.as_bytes().get(at + 1) != Some(&b'/') && name.eq_ignore_ascii_case("plaintext") {
+            ranges.push(end..source.len());
+            break;
+        }
         if source.as_bytes().get(at + 1) != Some(&b'/')
-            && ["script", "style", "textarea", "title"]
-                .iter()
-                .any(|tag| name.eq_ignore_ascii_case(tag))
+            && [
+                "script", "style", "textarea", "title", "iframe", "xmp", "noembed", "noframes",
+            ]
+            .iter()
+            .any(|tag| name.eq_ignore_ascii_case(tag))
         {
             let mut close = end;
             pos = source.len();
