@@ -1,8 +1,16 @@
 # Change Log - @microsoft/fast-build
 
-<!-- This log was last generated on Mon, 30 Nov 2026 21:44:27 GMT and should not be manually modified. -->
+<!-- This log was last generated on Tue, 08 Dec 2026 23:41:36 GMT and should not be manually modified. -->
 
 <!-- Start content -->
+
+## 0.24.0
+
+Tue, 08 Dec 2026 23:41:36 GMT
+
+### Minor changes
+
+- Add per-render style context for request-scoped nonces throughout compiled native rendering. (7559015+janechu@users.noreply.github.com)
 
 ## 0.23.1
 
