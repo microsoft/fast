@@ -13,7 +13,7 @@ operation-specific requirements do not create another discovery schema.
 `server.js` exposes build-time `compileServerArtifact` and
 `writeServerArtifact`. Compiler WASM delegates HTML parsing, metadata validation,
 expression lowering and artifact serialization to Rust. The resulting UTF-8 JSON
-is `fast-server-native` semantic schema 2, normally persisted as `server.artifact.json`.
+is `fast-server-native` semantic schema 3, normally persisted as `server.artifact.json`.
 It contains literal writes, named templates, typed operands and symbolic component
 references, not source to evaluate. There is one compiler and one native executor.
 
@@ -38,6 +38,10 @@ Constructor options are validated without invoking accessors and copied once.
 The immutable program retains decoded native operations and fixed render policy.
 Each request directly parses owned JSON state, validates the complete graph,
 executes with fresh scopes/budgets, and returns independently owned UTF-8 bytes.
+An optional final `NativeRequestOptions` argument carries only `styleNonce` and
+`stylesheetUrls`. The facade validates own data properties without application
+getters/serializers; the addon creates per-call native options without retaining
+request values on the program. Constructor policy stays fixed.
 Unique-key JSON requests accumulate bounded depth/value counts on the active
 parser stack and check them after complete parsing instead of traversing again.
 Any duplicate decoded key selects final retained-tree validation, preserving
@@ -75,6 +79,19 @@ hydration cannot change their bytes. Dynamic attributes, host defaults, DSD
 selection and hydration counts retain executable boundaries. The standard
 DSD serializer selects nonempty authored `shadowrootmode`, defaulting to
 `"open"`; other forwarded attributes retain their serialization.
+
+Compiled style opening tags retain optional nonce operations even without state
+bindings. A request nonce fills only missing nonce attributes; emitted authored
+nonces remain unchanged. When a bound nonce is omitted, the request nonce can
+supply the fallback. Without a request nonce, existing serialization is preserved.
+Explicit `data-fast-stylesheet` markers keep targeted link opening tags structured.
+Schema-3 attribute operations resolve the nonce or keyed URL through the shared
+Rust executor without adding hydration bindings. Stylesheet markers are consumed;
+compilation rejects conflicting hrefs, duplicate markers and invalid placement.
+Missing required URLs or invalid used request values fail with `invalid-options`. Attribute escaping
+and output limits use the existing bounded writer; literal HTML is never reparsed.
+Request URLs permit relative and HTTP(S) forms, rejecting controls, backslashes,
+empty values and surrounding whitespace. Applications own origin/path policy.
 
 Request paths preserve lexical alias precedence, own-null masking, array lookup,
 dataset replacement and parent fallback. Shadows/defaults reset repeat scope;

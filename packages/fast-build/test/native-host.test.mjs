@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { Worker } from "node:worker_threads";
 import { loadNativeHost } from "../native-host.mjs";
+import { compileServerArtifact } from "../server.js";
 import { createNativeHostAdapter } from "./performance/native-host-adapter.mjs";
 
 const addon = process.env.FAST_NATIVE_ADDON;
@@ -46,10 +47,10 @@ const state = { label: "<&\"'😀", items: ["α", null, -0, { x: 1 }] };
 const json = JSON.stringify(state);
 const input = Buffer.from(json);
 
-function render(program, context, input) {
+function render(program, context, input, requestOptions) {
     return context === "Entry" || context === "Template"
-        ? program[`render${context}Json`](input)
-        : program[`render${context}Json`]("test-card", input);
+        ? program[`render${context}Json`](input, requestOptions)
+        : program[`render${context}Json`]("test-card", input, requestOptions);
 }
 function expectedRender(context, input, options = {}) {
     assert.deepEqual(input, state);
@@ -68,7 +69,7 @@ test("native addon identifies its compiler release and Node/artifact API", () =>
         version: fixture.crateVersion,
         napiVersion: 8,
         artifactFormat: "fast-server-native",
-        artifactSchemas: [1, 2],
+        artifactSchemas: [1, 2, 3],
     });
 });
 
@@ -88,11 +89,11 @@ test("published entrypoint and untimed boundary adapters expose the tested facad
     }
 });
 
-test("consolidated semantic schema 2 hosting preserves frozen bytes in all four contexts", () => {
+test("current schema-3 and backward-compatible schema-2 hosting preserve frozen bytes in all four contexts", () => {
     const program = new NativeProgram(artifact);
     const plan = JSON.parse(fixture.artifact);
     assert.equal(plan.format, "fast-server-native");
-    assert.equal(plan.version, 2);
+    assert.equal(plan.version, 3);
     assert.ok(Array.isArray(plan.program.entry));
     assert.ok(
         Array.isArray(plan.program.templates[plan.program.components["test-card"]]),
@@ -104,6 +105,14 @@ test("consolidated semantic schema 2 hosting preserves frozen bytes in all four 
                 : `<test-card>${frozenShadow}</test-card>`;
         assert.deepEqual(render(program, context, input), Buffer.from(frozen));
         assert.equal(expectedRender(context, state), frozen);
+        assert.deepEqual(
+            render(
+                new NativeProgram(Buffer.from(JSON.stringify({ ...plan, version: 2 }))),
+                context,
+                input,
+            ),
+            Buffer.from(frozen),
+        );
         for (const options of [
             {},
             { markersV2: true },
@@ -242,6 +251,8 @@ test("constructor options are strict and request budgets reset after every call"
         { dsd: Array(1) },
         { dsd: Object.assign([], { extra: true }) },
         { attributeNameStrategy: "bad" },
+        { styleNonce: "request-only" },
+        { stylesheetUrls: { theme: "/request-only.css" } },
     ]) {
         assert.throws(() => new NativeProgram(artifact, options), {
             code: "invalid-options",
@@ -285,6 +296,348 @@ test("constructor options are strict and request budgets reset after every call"
     assert.throws(() => program.renderHostJson("missing", input), {
         code: "missing-template",
     });
+});
+
+test("request option shapes reject user code and preserve validation order", () => {
+    let calls = 0;
+    const trap = () => {
+        calls++;
+        throw new Error("User code must not run.");
+    };
+    const proxy = new Proxy({}, { ownKeys: trap, getPrototypeOf: trap, get: trap });
+    const accessor = Object.defineProperty({}, "theme", {
+        enumerable: true,
+        get: trap,
+    });
+    const invalid = [
+        null,
+        [],
+        "{}",
+        new Date(),
+        proxy,
+        {
+            get styleNonce() {
+                return trap();
+            },
+        },
+        { [Symbol("field")]: "" },
+        Object.defineProperty({}, "styleNonce", { value: "hidden" }),
+        { toJSON: trap },
+        { markersV2: true },
+        { maxOutputBytes: 1 },
+        { styleNonce: null },
+        { styleNonce: 1 },
+        { styleNonce: "\ud800" },
+        { stylesheetUrls: null },
+        { stylesheetUrls: [] },
+        { stylesheetUrls: new Map() },
+        { stylesheetUrls: proxy },
+        { stylesheetUrls: accessor },
+        { stylesheetUrls: Object.create({ theme: "/inherited.css" }) },
+        { stylesheetUrls: { [Symbol("theme")]: "/theme.css" } },
+        { stylesheetUrls: Object.defineProperty({}, "theme", { value: "/hidden.css" }) },
+        { stylesheetUrls: { theme: undefined } },
+        { stylesheetUrls: { theme: 1 } },
+        { stylesheetUrls: { theme: "\ud800" } },
+        { stylesheetUrls: { "\ud800": "/theme.css" } },
+        { stylesheetUrls: { toJSON: trap } },
+    ];
+    const program = new NativeProgram(artifact);
+    for (const context of contexts) {
+        for (const request of invalid) {
+            assert.throws(() => render(program, context, input, request), {
+                code: "invalid-options",
+            });
+            assert.throws(() => render(program, context, "invalid-state", request), {
+                code: "invalid-options",
+            });
+        }
+        for (const request of [
+            undefined,
+            {},
+            Object.create(null),
+            { styleNonce: undefined, stylesheetUrls: undefined },
+            { stylesheetUrls: Object.create(null) },
+            { styleNonce: "", stylesheetUrls: { theme: "javascript:unused" } },
+        ]) {
+            assert.deepEqual(
+                render(program, context, input, request),
+                Buffer.from(expectedRender(context, state)),
+            );
+        }
+    }
+    assert.throws(() => program.renderEntryJson(input, {}, {}), {
+        code: "invalid-options",
+    });
+    assert.equal(calls, 0);
+});
+
+test("raw addon strictly parses per-call JSON without modifying constructor policy", () => {
+    const RawProgram = createRequire(import.meta.url)(addon).NativeProgram;
+    const program = new RawProgram(artifact, "{}");
+    for (const request of [
+        "",
+        "{",
+        "null",
+        "[]",
+        " \n[]",
+        '["nonce",{}]',
+        '"{}"',
+        "false",
+        "0",
+        '{"unknown":1}',
+        '{"markersV2":true}',
+        '{"maxSteps":0}',
+        '{"styleNonce":null}',
+        '{"styleNonce":1}',
+        '{"styleNonce":"\\ud800"}',
+        '{"stylesheetUrls":null}',
+        '{"stylesheetUrls":[]}',
+        '{"stylesheetUrls":{"theme":null}}',
+        '{"stylesheetUrls":{"theme":1}}',
+        '{"stylesheetUrls":{"theme":"\\ud800"}}',
+    ]) {
+        for (const context of contexts) {
+            assert.throws(
+                () => render(program, context, input, request),
+                { code: "invalid-options" },
+                `${context}: request ${request}`,
+            );
+            assert.deepEqual(
+                render(program, context, input),
+                Buffer.from(expectedRender(context, state)),
+            );
+        }
+    }
+    for (const request of [
+        "{}",
+        " \n\t{}\r",
+        '{"styleNonce":"unused","stylesheetUrls":{"__proto__":"/own.css"}}',
+        '{"styleNonce":"","stylesheetUrls":{"theme":"javascript:unused"}}',
+    ]) {
+        for (const context of contexts) {
+            assert.deepEqual(
+                render(program, context, input, request),
+                Buffer.from(expectedRender(context, state)),
+            );
+        }
+    }
+    for (const options of [
+        '{"styleNonce":"constructor-disallowed"}',
+        '{"stylesheetUrls":{"theme":"/constructor-disallowed.css"}}',
+    ]) {
+        assert.throws(() => new RawProgram(artifact, options), {
+            code: "invalid-options",
+        });
+    }
+});
+
+test("compiled style nonces and keyed URLs are request-local across all four methods and marker modes", {
+    skip: !existsSync(new URL("../wasm/microsoft_fast_build.js", import.meta.url)),
+}, () => {
+    const content =
+        "<style>:host{color:red}</style>" +
+        '<link rel="stylesheet" data-fast-stylesheet="theme">' +
+        '<link rel="stylesheet" data-fast-stylesheet="__proto__">' +
+        '<style nonce="fixed">p{color:blue}</style>' +
+        '<link rel="stylesheet" href="/fixed.css"><p>{{label}}</p>';
+    const bytes = Buffer.from(
+        compileServerArtifact("<test-card></test-card>", { "test-card": content }),
+    );
+    const state = Buffer.from(
+        JSON.stringify({
+            label: "component state",
+            styleNonce: "not-request-data",
+            stylesheetUrls: { theme: "/not-request-data.css" },
+        }),
+    );
+    const first = Object.freeze({
+        styleNonce: `first"'&<>`,
+        stylesheetUrls: Object.freeze(
+            Object.assign(Object.create(null), {
+                theme: `/theme.css?q="'&<>`,
+                ["__proto__"]: "/own.css",
+            }),
+        ),
+    });
+    const second = {
+        styleNonce: "second",
+        stylesheetUrls: JSON.parse('{"theme":"/second.css","__proto__":"/next.css"}'),
+    };
+    for (const markersV2 of [false, true]) {
+        const options = Object.freeze({ markersV2 });
+        const program = new NativeProgram(bytes, options);
+        for (const context of contexts) {
+            for (const missing of [
+                undefined,
+                {},
+                { styleNonce: "only-nonce" },
+                { styleNonce: "no-own-key", stylesheetUrls: { theme: "/theme.css" } },
+                { ...first, styleNonce: "" },
+                { ...first, styleNonce: "invalid\nnonce" },
+                {
+                    ...first,
+                    stylesheetUrls: {
+                        ...first.stylesheetUrls,
+                        theme: "javascript:invalid",
+                    },
+                },
+                {
+                    ...first,
+                    stylesheetUrls: { ...first.stylesheetUrls, theme: " /theme.css" },
+                },
+            ]) {
+                assert.throws(() => render(program, context, state, missing), {
+                    code: "invalid-options",
+                });
+            }
+            const output = render(program, context, state, first);
+            const html = output.toString();
+            assert.ok(html.includes('nonce="first&quot;&#39;&amp;&lt;&gt;"'), html);
+            assert.ok(
+                html.includes('href="/theme.css?q=&quot;&#39;&amp;&lt;&gt;"'),
+                html,
+            );
+            assert.ok(html.includes('href="/own.css"'), html);
+            assert.ok(html.includes('<style nonce="fixed">p{color:blue}</style>'), html);
+            assert.ok(html.includes('<link rel="stylesheet" href="/fixed.css">'), html);
+            assert.ok(!html.includes("data-fast-style"), html);
+            const next = render(program, context, state, second).toString();
+            assert.ok(next.includes('nonce="second"'), next);
+            assert.ok(next.includes('href="/second.css"'), next);
+            assert.ok(next.includes('href="/next.css"'), next);
+            assert.ok(!next.includes("first"), next);
+            assert.deepEqual(render(program, context, state, first), output);
+            const withoutNonce = render(program, context, state, {
+                stylesheetUrls: first.stylesheetUrls,
+            }).toString();
+            assert.ok(
+                withoutNonce.includes("<style>:host{color:red}</style>"),
+                withoutNonce,
+            );
+            assert.ok(
+                withoutNonce.includes('<style nonce="fixed">p{color:blue}</style>'),
+                withoutNonce,
+            );
+            assert.ok(
+                withoutNonce.includes('href="/theme.css?q=&quot;&#39;&amp;&lt;&gt;"'),
+                withoutNonce,
+            );
+            assert.ok(withoutNonce.includes('href="/own.css"'), withoutNonce);
+            assert.ok(!withoutNonce.includes("first"), withoutNonce);
+            assert.ok(!withoutNonce.includes("not-request-data"), withoutNonce);
+            assert.throws(() => render(program, context, state), {
+                code: "invalid-options",
+            });
+            const bounded = new NativeProgram(bytes, {
+                markersV2,
+                maxOutputBytes: output.length,
+            });
+            assert.deepEqual(render(bounded, context, state, first), output);
+            assert.throws(
+                () =>
+                    render(bounded, context, state, {
+                        ...first,
+                        styleNonce: "x".repeat(output.length + 1),
+                    }),
+                { code: "render-limit" },
+            );
+            assert.deepEqual(render(bounded, context, state, first), output);
+        }
+    }
+    const RawProgram = createRequire(import.meta.url)(addon).NativeProgram;
+    const raw = new RawProgram(bytes, "{}");
+    for (const context of contexts) {
+        assert.deepEqual(
+            render(raw, context, state, JSON.stringify(second)),
+            render(new NativeProgram(bytes), context, state, second),
+        );
+        assert.throws(() => render(raw, context, state), { code: "invalid-options" });
+    }
+});
+
+test("authored dynamic style nonces are preserved with optional request fallback", {
+    skip: !existsSync(new URL("../wasm/microsoft_fast_build.js", import.meta.url)),
+}, () => {
+    for (const { attribute, present, absent } of [
+        {
+            attribute: 'nonce="{{authored}}"',
+            present: [
+                [`authored"'&<>`, 'nonce="authored&quot;&#39;&amp;&lt;&gt;"'],
+                ["", 'nonce=""'],
+            ],
+            absent: [{}, { authored: null }],
+        },
+        {
+            attribute: 'nonce="prefix-{{authored}}"',
+            present: [
+                ["value", 'nonce="prefix-value"'],
+                ["", 'nonce="prefix-"'],
+            ],
+            absent: [{}, { authored: null }],
+        },
+        {
+            attribute: '?nonce="{{authored}}"',
+            present: [[true, "nonce"]],
+            absent: [{}, { authored: null }, { authored: false }],
+        },
+    ]) {
+        const bytes = Buffer.from(
+            compileServerArtifact("<test-card></test-card>", {
+                "test-card": `<style ${attribute}>p{color:red}</style>`,
+            }),
+        );
+        for (const markersV2 of [false, true]) {
+            const program = new NativeProgram(bytes, { markersV2 });
+            for (const context of contexts) {
+                for (const [authored, expected] of present) {
+                    const state = Buffer.from(JSON.stringify({ authored }));
+                    for (const request of [
+                        undefined,
+                        { styleNonce: "request" },
+                        { styleNonce: "" },
+                        { styleNonce: "invalid\nnonce" },
+                    ]) {
+                        const html = render(program, context, state, request).toString();
+                        const opening = html.match(/<style\b[^>]*>/)?.[0];
+                        assert.ok(opening, html);
+                        assert.equal(
+                            opening.match(/\bnonce(?:="[^"]*")?/g)?.join(" "),
+                            expected,
+                            html,
+                        );
+                        assert.ok(!html.includes("request"), html);
+                    }
+                }
+                for (const source of absent) {
+                    const state = Buffer.from(JSON.stringify(source));
+                    const unchanged = render(program, context, state).toString();
+                    assert.ok(!/\bnonce(?:=|[ >])/.test(unchanged), unchanged);
+                    assert.ok(unchanged.includes("p{color:red}</style>"), unchanged);
+                    const fallback = render(program, context, state, {
+                        styleNonce: "request",
+                    }).toString();
+                    assert.equal(
+                        fallback
+                            .match(/<style\b[^>]*>/)?.[0]
+                            .match(/\bnonce="[^"]*"/g)
+                            ?.join(" "),
+                        'nonce="request"',
+                        fallback,
+                    );
+                    for (const styleNonce of ["", "invalid\nnonce"]) {
+                        assert.throws(
+                            () => render(program, context, state, { styleNonce }),
+                            {
+                                code: "invalid-options",
+                            },
+                        );
+                    }
+                    assert.equal(render(program, context, state).toString(), unchanged);
+                }
+            }
+        }
+    }
 });
 
 test("artifact rejection is explicit and caller bytes are not retained", () => {

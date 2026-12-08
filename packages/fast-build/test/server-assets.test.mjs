@@ -106,7 +106,7 @@ test("one artifact retains canonical inputs and a directly executable program", 
             "version",
         ]);
         assert.equal(envelope.format, "fast-server-native");
-        assert.equal(envelope.version, 2);
+        assert.equal(envelope.version, 3);
         assert.deepEqual(envelope.inputs, inputs);
         assert.ok(Array.isArray(envelope.program.entry));
         assert.equal(
@@ -141,6 +141,54 @@ test("directly compiled artifacts can qualify for persistent reuse", async () =>
         };
         fs.writeFileSync(output, compileServerArtifact(source.entry, source.templates));
         const before = snapshot(output);
+        assert.deepEqual(withoutCompiler(output, source), { reused: true });
+        unchanged(output, before);
+    });
+});
+
+test("schema-2 cache hits stay reusable without a compiler", async () => {
+    await inDirectory(directory => {
+        const output = path.join(directory, "server.artifact.json");
+        const envelope = JSON.parse(
+            Buffer.from(compileServerArtifact(inputs.entry)).toString("utf8"),
+        );
+        envelope.version = 2;
+        fs.writeFileSync(output, JSON.stringify(envelope));
+        const before = snapshot(output);
+        assert.deepEqual(withoutCompiler(output, inputs), { reused: true });
+        unchanged(output, before);
+        assert.equal(render(before.bytes, { title: "Existing" }), "<p>Existing</p>");
+    });
+});
+
+test("style artifacts persist request-independent programs and reuse unchanged bytes", async () => {
+    await inDirectory(directory => {
+        const output = path.join(directory, "server.artifact.json");
+        const source = {
+            entry: '<style>p{color:red}</style><style nonce="authored">b{color:blue}</style><link rel="stylesheet" data-fast-stylesheet="theme">',
+        };
+        writeServerArtifact(output, source);
+        const before = snapshot(output);
+        const program = new Program(before.bytes);
+        for (const suffix of ["one", "two"]) {
+            assert.equal(
+                program
+                    .renderEntryJson(Buffer.from("{}"), {
+                        styleNonce: `nonce-${suffix}`,
+                        stylesheetUrls: { theme: `/theme-${suffix}.css` },
+                    })
+                    .toString("utf8"),
+                `<style nonce="nonce-${suffix}">p{color:red}</style><style nonce="authored">b{color:blue}</style><link rel="stylesheet" href="/theme-${suffix}.css">`,
+            );
+            assert.equal(
+                program
+                    .renderEntryJson(Buffer.from("{}"), {
+                        stylesheetUrls: { theme: `/theme-${suffix}.css` },
+                    })
+                    .toString("utf8"),
+                `<style>p{color:red}</style><style nonce="authored">b{color:blue}</style><link rel="stylesheet" href="/theme-${suffix}.css">`,
+            );
+        }
         assert.deepEqual(withoutCompiler(output, source), { reused: true });
         unchanged(output, before);
     });

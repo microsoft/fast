@@ -52,7 +52,7 @@ function probe(options = {}) {
                 version,
                 napiVersion: 8,
                 artifactFormat: "fast-server-native",
-                artifactSchemas: [1, 2],
+                artifactSchemas: [1, 2, 3],
                 ...config.info,
             },
             ...config.addon,
@@ -69,10 +69,11 @@ function probe(options = {}) {
         }
         module.exports = {
             NativeProgram: config.missingMethods ? class {} : class NativeProgram {
-                renderEntryJson() {}
-                renderTemplateJson() {}
-                renderHostJson() {}
-                renderShadowJson() {}
+                constructor(artifact, options) { this.options = options; }
+                renderEntryJson(...args) { return [this.options, ...args]; }
+                renderTemplateJson(...args) { return [this.options, ...args]; }
+                renderHostJson(...args) { return [this.options, ...args]; }
+                renderShadowJson(...args) { return [this.options, ...args]; }
             },
             nativeHostInfo: () => config.info,
         };
@@ -120,6 +121,52 @@ function probe(options = {}) {
         try {
             const { loadNativeHost } = await import(loader);
             const Program = loadNativeHost(config.explicit ? root + "/addon.cjs" : undefined);
+            if (config.exerciseRequests) {
+                const assert = (await import("node:assert/strict")).default;
+                const state = Buffer.from("{}");
+                const constructorOptions = Object.freeze({ markersV2: true });
+                const program = new Program(Buffer.from("{}"), constructorOptions);
+                const urls = Object.assign(Object.create(null), {
+                    theme: "/first.css", ["__proto__"]: "/own.css",
+                });
+                const request = { styleNonce: "first", stylesheetUrls: urls };
+                let calls = 0;
+                const trap = () => { calls++; throw new Error("User code ran"); };
+                for (const context of ["Entry", "Template", "Host", "Shadow"]) {
+                    const args = context === "Entry" || context === "Template"
+                        ? [state] : ["test-card", state];
+                    const invoke = (...extra) => program["render" + context + "Json"](...args, ...extra);
+                    request.styleNonce = "first";
+                    urls.theme = "/first.css";
+                    const first = invoke(request);
+                    assert.equal(first[0], '{"markersV2":true}');
+                    assert.deepEqual(first.slice(1, -1), args);
+                    assert.deepEqual(JSON.parse(first.at(-1)), JSON.parse(
+                        '{"styleNonce":"first","stylesheetUrls":{"theme":"/first.css","__proto__":"/own.css"}}'
+                    ));
+                    request.styleNonce = "second";
+                    urls.theme = "/second.css";
+                    assert.equal(JSON.parse(invoke(request).at(-1)).styleNonce, "second");
+                    assert.equal(JSON.parse(invoke(request).at(-1)).stylesheetUrls.theme, "/second.css");
+                    assert.equal(invoke().at(-1), undefined);
+                    assert.equal(invoke(undefined).at(-1), undefined);
+                    for (const invalid of [
+                        { get styleNonce() { return trap(); } },
+                        { stylesheetUrls: new Proxy({}, { ownKeys: trap, getPrototypeOf: trap }) },
+                        { stylesheetUrls: { get theme() { return trap(); } } },
+                        { stylesheetUrls: { toJSON: trap } },
+                        { [Symbol("field")]: "" },
+                        { styleNonce: null },
+                        { maxSteps: 1 },
+                    ]) {
+                        assert.throws(() => invoke(invalid), { code: "invalid-options" });
+                    }
+                    assert.throws(() => invoke({}, {}), { code: "invalid-options" });
+                }
+                assert.equal(calls, 0);
+                console.log(JSON.stringify({ ok: true, requests }));
+                process.exit(0);
+            }
             console.log(JSON.stringify({ ok: typeof Program === "function", requests }));
         } catch (error) {
             console.log(JSON.stringify({ code: error.code, message: error.message, cause: error.cause?.message, requests }));
@@ -162,6 +209,11 @@ test("selects only the exact host OS/architecture/libc package", () => {
             ].sort(),
         );
     }
+});
+
+test("facade copies request transport per call without invoking accessors or serializers", () => {
+    const result = probe({ exerciseRequests: true });
+    assert.equal(result.ok, true, JSON.stringify(result));
 });
 
 test("identifies Linux glibc from process mappings when reports are unavailable or inconclusive", () => {
@@ -256,6 +308,7 @@ test("rejects mismatched package, binary and API identity before returning a con
         [{ info: { version: "0.0.0" } }, "native-version-mismatch"],
         [{ info: { artifactFormat: "other" } }, "native-api-mismatch"],
         [{ info: { artifactSchemas: [1] } }, "native-api-mismatch"],
+        [{ info: { artifactSchemas: [1, 2] } }, "native-api-mismatch"],
         [{ info: { napiVersion: 9 } }, "native-api-mismatch"],
         [{ addon: { missingMethods: true } }, "native-api-mismatch"],
         [{ addon: { missingMethods: true, missingInfo: true } }, "native-api-mismatch"],

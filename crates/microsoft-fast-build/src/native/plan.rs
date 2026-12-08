@@ -230,6 +230,8 @@ fn common_prefix<'a>(mut paths: impl Iterator<Item = &'a [Segment]>) -> u8 {
 #[derive(Debug)]
 pub(super) enum Attribute {
     Literal(String),
+    StyleNonce(Option<Box<Attribute>>),
+    StylesheetUrl(String),
     Conditional(Box<Condition>, String),
     Bound {
         name: String,
@@ -241,9 +243,44 @@ pub(super) enum Attribute {
 }
 
 impl Attribute {
-    fn load(v: &V) -> Result<Self> {
+    fn load(v: &V, schema: u64) -> Result<Self> {
         Ok(match string(&v["type"])? {
             "literal" => Self::Literal(literal(v)?.into()),
+            "style-nonce" if schema >= 3 => {
+                let fallback = if let Some(fallback) = v.get("fallback") {
+                    fields(v, &["type", "fallback"])?;
+                    // Only ordinary recipes can report an authored nonce. In
+                    // particular, recursive request operations are not accepted.
+                    let valid = match fallback["type"].as_str() {
+                        Some("attribute" | "quoted") => fallback["name"]
+                            .as_str()
+                            .is_some_and(|name| name.eq_ignore_ascii_case("nonce")),
+                        Some("conditional") => fallback["html"]
+                            .as_str()
+                            .is_some_and(|html| html.eq_ignore_ascii_case(" nonce")),
+                        _ => false,
+                    };
+                    if !valid {
+                        return Err(());
+                    }
+                    Some(Box::new(Self::load(fallback, schema)?))
+                } else {
+                    fields(v, &["type"])?;
+                    None
+                };
+                Self::StyleNonce(fallback)
+            }
+            "stylesheet-url" if schema >= 3 => {
+                fields(v, &["type", "key"])?;
+                let key = string(&v["key"])?;
+                if key.trim().is_empty()
+                    || key.contains(['{', '}'])
+                    || key.chars().any(char::is_control)
+                {
+                    return Err(());
+                }
+                Self::StylesheetUrl(key.into())
+            }
             "conditional" => {
                 fields(v, &["type", "condition", "html"])?;
                 Self::Conditional(
@@ -292,25 +329,25 @@ impl Attribute {
     }
 }
 
-fn attrs(v: &V) -> Result<Vec<Attribute>> {
-    collect(array(v)?.iter().map(Attribute::load))
+fn attrs(v: &V, schema: u64) -> Result<Vec<Attribute>> {
+    collect(array(v)?.iter().map(|v| Attribute::load(v, schema)))
 }
 
 // Decode the primary first so equality cannot bypass nested validation.
-fn alternate_attrs(primary: &V, alternate: &V) -> Result<Option<Vec<Attribute>>> {
+fn alternate_attrs(primary: &V, alternate: &V, schema: u64) -> Result<Option<Vec<Attribute>>> {
     if primary == alternate {
         Ok(None)
     } else {
-        attrs(alternate).map(Some)
+        attrs(alternate, schema).map(Some)
     }
 }
 
-fn defaults(v: &V) -> Result<Vec<(String, Attribute)>> {
+fn defaults(v: &V, schema: u64) -> Result<Vec<(String, Attribute)>> {
     collect(array(v)?.iter().map(|v| {
         fields(v, &["name", "attribute"])?;
         Ok((
             string(&v["name"])?.into(),
-            Attribute::load(&v["attribute"])?,
+            Attribute::load(&v["attribute"], schema)?,
         ))
     }))
 }
@@ -324,7 +361,7 @@ pub(super) struct Tag {
 }
 
 impl Tag {
-    fn load(v: &V, operation: bool) -> Result<Self> {
+    fn load(v: &V, operation: bool, schema: u64) -> Result<Self> {
         fields(
             v,
             if operation {
@@ -334,8 +371,8 @@ impl Tag {
             },
         )?;
         Ok(Self {
-            plain: attrs(&v["plain"])?,
-            hydrated: alternate_attrs(&v["plain"], &v["hydrated"])?,
+            plain: attrs(&v["plain"], schema)?,
+            hydrated: alternate_attrs(&v["plain"], &v["hydrated"], schema)?,
             count: count(&v["count"])?,
             ending: string(&v["ending"])?.into(),
         })
@@ -433,6 +470,7 @@ pub(super) struct Plan {
 }
 
 struct Loader<'a> {
+    schema: u64,
     ids: HashMap<&'a str, usize>,
     names: HashMap<Arc<str>, usize>,
     components: Vec<Component>,
@@ -490,7 +528,7 @@ impl Loader<'_> {
                         body: self.reference(&v["template"])?,
                     }))
                 }
-                "tag" => Operation::Tag(Box::new(Tag::load(v, true)?)),
+                "tag" => Operation::Tag(Box::new(Tag::load(v, true, self.schema)?)),
                 "element" => {
                     fields(
                         v,
@@ -503,7 +541,7 @@ impl Loader<'_> {
                         component: self.component(&v["name"])?,
                         body: self.reference(&v["body"])?,
                         closing: string(&v["closing"])?.into(),
-                        opening: Tag::load(&v["opening"], false)?,
+                        opening: Tag::load(&v["opening"], false, self.schema)?,
                         props: collect(array(&v["props"])?.iter().map(|p| {
                             fields(p, &["camelCase", "unchanged", "dataset", "value"])?;
                             Ok(Property {
@@ -521,10 +559,10 @@ impl Loader<'_> {
                         }))?,
                         property_roots: [0; 2],
                         operand_prefix: 0,
-                        entry: attrs(&v["entry"])?,
-                        normal: alternate_attrs(&v["entry"], &v["normal"])?,
+                        entry: attrs(&v["entry"], self.schema)?,
+                        normal: alternate_attrs(&v["entry"], &v["normal"], self.schema)?,
                         count: count(&v["count"])?,
-                        defaults: defaults(&v["defaults"])?,
+                        defaults: defaults(&v["defaults"], self.schema)?,
                     };
                     element.property_roots =
                         std::array::from_fn(|strategy| property_roots(&element.props, strategy));
@@ -624,6 +662,11 @@ fn condition_bytes(v: &V) -> Result<usize> {
 fn attribute_bytes(v: &V) -> Result<usize> {
     match string(&v["type"])? {
         "literal" => sequence_bytes([Ok(9), json_bytes(&v["html"])]),
+        "style-nonce" => match v.get("fallback") {
+            Some(fallback) => sequence_bytes([json_bytes(&v["type"]), attribute_bytes(fallback)]),
+            None => sequence_bytes([json_bytes(&v["type"])]),
+        },
+        "stylesheet-url" => sequence_bytes([json_bytes(&v["type"]), json_bytes(&v["key"])]),
         "attribute" => sequence_bytes([
             Ok(11),
             json_bytes(&v["name"]),
@@ -671,7 +714,12 @@ struct Root<'a> {
 }
 
 impl Plan {
+    #[cfg(test)]
     pub fn load(wire: &V) -> Result<Self> {
+        Self::load_schema(wire, 3)
+    }
+
+    pub fn load_schema(wire: &V, schema: u64) -> Result<Self> {
         fields(wire, &["entry", "templates", "components"])?;
         let templates = wire["templates"].as_object().ok_or(())?;
         if templates.len() >= LIMIT || templates.keys().any(String::is_empty) {
@@ -679,6 +727,7 @@ impl Plan {
         }
         let registry = wire["components"].as_object().ok_or(())?;
         let mut loader = Loader {
+            schema,
             ids: templates
                 .keys()
                 .enumerate()
@@ -710,7 +759,7 @@ impl Plan {
                 {
                     fields(&all_ops[0], &["type", "attributes"])?;
                     // Validate defaults even when all component hosts are unused.
-                    defaults(&all_ops[0]["attributes"])?;
+                    defaults(&all_ops[0]["attributes"], schema)?;
                     (Some(&all_ops[0]["attributes"]), &all_ops[1..])
                 } else {
                     (None, all_ops)
@@ -753,7 +802,7 @@ impl Plan {
             let base = format!("<{name}").into_boxed_str().into_string();
             let opening = format!("{base}>").into_boxed_str().into_string();
             let host_defaults = match root.defaults {
-                Some(v) => defaults(v)?,
+                Some(v) => defaults(v, schema)?,
                 None => Vec::new(),
             };
             bodies.push(vec![Operation::Element(Box::new(Element {
@@ -888,6 +937,7 @@ mod tests {
     #[test]
     fn operation_budget_includes_preceding_and_derived_bodies() {
         let mut loader = Loader {
+            schema: 3,
             ids: HashMap::new(),
             names: HashMap::new(),
             components: Vec::new(),
@@ -947,7 +997,7 @@ mod tests {
         });
         let wire = crate::server_plan::encode(&ir);
         let attributes = &wire["templates"]["template0"][0]["attributes"];
-        defaults(attributes).unwrap();
+        defaults(attributes, 3).unwrap();
         assert_eq!(
             defaults_bytes(Some(attributes)).unwrap(),
             serde_json::to_vec(&expected).unwrap().len(),

@@ -126,6 +126,43 @@ are preserved. Native browser parsing requires Chrome/Edge 111+, Firefox 123+ or
 Safari/iOS 16.4+. Navigation parsing creates shadow roots; `innerHTML` does not.
 See the [migration index](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/migration.md).
 
+### Request-scoped style attributes
+
+Use ordinary style elements and explicitly keyed stylesheet links:
+
+```html
+<style>:host { display: block; }</style>
+<link rel="stylesheet" data-fast-stylesheet="theme">
+```
+
+Pass the nonce and keyed public URLs separately from component state:
+
+```js
+const bytes = program.renderEntryJson(state, {
+    styleNonce: responseNonce,
+    stylesheetUrls: { theme: "/assets/theme.a1b2.css" },
+});
+```
+
+All four render methods accept this optional final request-options argument.
+With `styleNonce`, the renderer fills missing nonces on compiled `<style>`
+elements, without requiring a custom marker. Existing authored nonces are
+preserved, including bound nonces; a binding that omits its nonce can use the
+request fallback. Omitting `styleNonce` leaves nonce attributes unchanged.
+The renderer emits escaped values during HTML generation, not by rewriting
+finished HTML. Stylesheet link markers are consumed; those links cannot also
+declare `href` and require a static `rel` containing `stylesheet`. Missing required
+URLs or invalid used values fail without partial output or affecting subsequent
+requests. Hydration binding counts stay unchanged.
+
+Applications generate a fresh nonce and set the matching CSP header; preserved
+authored nonces must also be authorized by that policy. URL values
+must be relative or HTTP(S); the application additionally controls allowed
+origins and paths. These server options do not configure client-created styles
+or perform stylesheet adoption/removal. See the
+[complete style contract](https://github.com/microsoft/fast/blob/main/packages/fast-build/README.md#request-scoped-styles)
+and [artifact migration index](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/migration.md).
+
 ## The Rendering Contract
 
 A server-side renderer must produce HTML that follows these conventions so the client-side FAST runtime can hydrate it:
