@@ -41,6 +41,44 @@ root-host attributes. `render_host` renders a complete named host;
 Configure hydration markers, attribute naming, DSD selection and resource budgets
 through `NativeRenderOptions`.
 
+### Request-scoped styles
+
+Compile `<style data-fast-style-nonce>` to opt into a request nonce, or
+`<link rel="stylesheet" data-fast-stylesheet="theme">` to opt into a keyed
+request stylesheet URL. Supply values in the options for that render:
+
+```rust
+let options = NativeRenderOptions {
+    style_nonce: Some(response_nonce),
+    stylesheet_urls: [("theme".to_owned(), "/assets/theme.a1b2.css".to_owned())]
+        .into_iter()
+        .collect(),
+    ..NativeRenderOptions::default()
+};
+let html = program.render_entry_json("{}", &options)?;
+```
+
+All typed, JSON and prepared-state render methods support these options.
+The renderer emits escaped `nonce`/`href` attributes and omits the opt-in markers;
+it never reparses or rewrites rendered HTML. Unmarked elements remain unchanged.
+Marked styles cannot also declare `nonce`, and marked links cannot also declare
+`href`; links require a static `rel` containing `stylesheet`. Keys must be nonempty
+static strings. Missing required request values produce `invalid-options` with
+no partial output, and do not affect later renders.
+Only rendered markers require semantically valid values; skipped branches do not
+require them, and unused URL entries do not select stylesheets.
+
+Nonces must be nonempty without control characters. URLs must be nonempty
+relative or HTTP(S) URLs without controls, backslashes or surrounding whitespace.
+Applications own URL origin/path policy, nonce generation and matching CSP headers.
+The options neither configure client-created styles nor perform stylesheet adoption
+or removal. Hydration binding counts do not change; inline `style` attributes,
+unmarked elements and unescaped HTML bindings are not rewritten.
+See the shared [migration index](../../packages/fast-build/docs/migration.md)
+for artifact deployment compatibility.
+
+### Ownership and request boundaries
+
 Artifacts own immutable `Send + Sync` storage and can be cloned/shared across
 threads. Input bytes and the build-time locator may be dropped after loading.
 Static operands borrow immutable artifact storage during rendering; dataset
@@ -95,9 +133,9 @@ See [prepared-state ownership](../../packages/fast-build/docs/server-modules.md#
 
 The Node build-time `compileServerArtifact` API emits the same artifact bytes.
 The compiler emits one `server.artifact.json` envelope with format
-`fast-server-native`, schema 2, authored `inputs` and an executable `program`.
+`fast-server-native`, schema 3, authored `inputs` and an executable `program`.
 Loading discards the build metadata before preparing runtime operations; request
-state is supplied separately. Published schema-1 programs remain loadable.
+state is supplied separately. Published schema-1 and schema-2 programs remain loadable.
 For persisted asset reuse, use the npm package's `writeServerArtifact`, or implement
 application-owned persistence around Rust compilation. Matching embedded inputs
 skip compilation; deleting the artifact requires recompilation. The build cache

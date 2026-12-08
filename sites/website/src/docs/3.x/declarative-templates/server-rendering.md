@@ -126,6 +126,38 @@ are preserved. Native browser parsing requires Chrome/Edge 111+, Firefox 123+ or
 Safari/iOS 16.4+. Navigation parsing creates shadow roots; `innerHTML` does not.
 See the [migration index](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/migration.md).
 
+### Request-scoped style attributes
+
+Opt individual compiled elements into request style values:
+
+```html
+<style data-fast-style-nonce>:host { display: block; }</style>
+<link rel="stylesheet" data-fast-stylesheet="theme">
+```
+
+Pass the nonce and keyed public URLs separately from component state:
+
+```js
+const bytes = program.renderEntryJson(state, {
+    styleNonce: responseNonce,
+    stylesheetUrls: { theme: "/assets/theme.a1b2.css" },
+});
+```
+
+All four render methods accept this optional final request-options argument.
+The renderer emits escaped `nonce`/`href` attributes while generating HTML and
+consumes the opt-in markers. Unmarked elements and hydration binding counts stay
+unchanged. Marked styles cannot also declare `nonce`; marked links cannot also
+declare `href` and require a static `rel` containing `stylesheet`. Missing required
+values fail the render without partial output or affecting subsequent requests.
+
+Applications generate a fresh nonce and set the matching CSP header. URL values
+must be relative or HTTP(S); the application additionally controls allowed
+origins and paths. These server options do not configure client-created styles
+or perform stylesheet adoption/removal. See the
+[complete style contract](https://github.com/microsoft/fast/blob/main/packages/fast-build/README.md#request-scoped-styles)
+and [artifact migration index](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/migration.md).
+
 ## The Rendering Contract
 
 A server-side renderer must produce HTML that follows these conventions so the client-side FAST runtime can hydrate it:

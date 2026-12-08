@@ -3,6 +3,8 @@ use crate::{AttributeNameStrategy, CompiledArtifact, NativeRenderError, NativeRe
 use napi::{bindgen_prelude::Buffer, Error, Result};
 use napi_derive::napi;
 use serde::Deserialize;
+use std::borrow::Cow;
+use std::collections::HashMap;
 
 #[napi(object)]
 pub struct NativeHostInfo {
@@ -18,7 +20,7 @@ pub fn native_host_info() -> NativeHostInfo {
         version: env!("CARGO_PKG_VERSION").to_owned(),
         napi_version: 8,
         artifact_format: "fast-server-native".to_owned(),
-        artifact_schemas: vec![1, 2],
+        artifact_schemas: vec![1, 2, 3],
     }
 }
 
@@ -58,7 +60,45 @@ fn options(input: &str) -> Result<NativeRenderOptions, String> {
             .max_output_bytes
             .unwrap_or(defaults.max_output_bytes),
         max_steps: options.max_steps.unwrap_or(defaults.max_steps),
+        style_nonce: None,
+        stylesheet_urls: HashMap::new(),
     })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RequestOptions {
+    #[serde(default, deserialize_with = "request_nonce")]
+    style_nonce: Option<String>,
+    #[serde(default)]
+    stylesheet_urls: HashMap<String, String>,
+}
+
+fn request_nonce<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(Some)
+}
+
+fn request_options(
+    defaults: &NativeRenderOptions,
+    input: Option<String>,
+) -> Result<Cow<'_, NativeRenderOptions>, String> {
+    let Some(input) = input else {
+        return Ok(Cow::Borrowed(defaults));
+    };
+    if !input.trim_start().starts_with('{') {
+        return Err(Error::new(
+            "invalid-options".to_owned(),
+            "Request options must be a JSON object.",
+        ));
+    }
+    let request: RequestOptions = serde_json::from_str(&input)
+        .map_err(|e| Error::new("invalid-options".to_owned(), e.to_string()))?;
+    let mut options = defaults.clone();
+    options.style_nonce = request.style_nonce;
+    options.stylesheet_urls = request.stylesheet_urls;
+    Ok(Cow::Owned(options))
 }
 
 fn render(
@@ -89,30 +129,52 @@ impl NativeProgram {
     }
 
     #[napi]
-    pub fn render_entry_json(&self, state: Buffer) -> Result<Buffer, String> {
+    pub fn render_entry_json(
+        &self,
+        state: Buffer,
+        input_request: Option<String>,
+    ) -> Result<Buffer, String> {
+        let options = request_options(&self.options, input_request)?;
         render(state, |json| {
-            self.artifact.render_entry_json(json, &self.options)
+            self.artifact.render_entry_json(json, &options)
         })
     }
 
     #[napi]
-    pub fn render_template_json(&self, state: Buffer) -> Result<Buffer, String> {
+    pub fn render_template_json(
+        &self,
+        state: Buffer,
+        input_request: Option<String>,
+    ) -> Result<Buffer, String> {
+        let options = request_options(&self.options, input_request)?;
         render(state, |json| {
-            self.artifact.render_template_json(json, &self.options)
+            self.artifact.render_template_json(json, &options)
         })
     }
 
     #[napi]
-    pub fn render_host_json(&self, name: String, state: Buffer) -> Result<Buffer, String> {
+    pub fn render_host_json(
+        &self,
+        name: String,
+        state: Buffer,
+        input_request: Option<String>,
+    ) -> Result<Buffer, String> {
+        let options = request_options(&self.options, input_request)?;
         render(state, |json| {
-            self.artifact.render_host_json(&name, json, &self.options)
+            self.artifact.render_host_json(&name, json, &options)
         })
     }
 
     #[napi]
-    pub fn render_shadow_json(&self, name: String, state: Buffer) -> Result<Buffer, String> {
+    pub fn render_shadow_json(
+        &self,
+        name: String,
+        state: Buffer,
+        input_request: Option<String>,
+    ) -> Result<Buffer, String> {
+        let options = request_options(&self.options, input_request)?;
         render(state, |json| {
-            self.artifact.render_shadow_json(&name, json, &self.options)
+            self.artifact.render_shadow_json(&name, json, &options)
         })
     }
 }
