@@ -23,6 +23,10 @@ pub enum AttributeNameStrategy {
 #[derive(Clone, Debug)]
 pub struct NativeRenderOptions {
     pub markers_v2: bool,
+    /// Per-request value used only by explicit style nonce markers.
+    pub style_nonce: Option<String>,
+    /// Per-request URLs used only by explicitly keyed stylesheet links.
+    pub stylesheet_urls: HashMap<String, String>,
     /// `None` selects every component; an empty vector selects none.
     pub dsd: Option<Vec<String>>,
     pub attribute_name_strategy: AttributeNameStrategy,
@@ -34,6 +38,8 @@ impl Default for NativeRenderOptions {
     fn default() -> Self {
         Self {
             markers_v2: false,
+            style_nonce: None,
+            stylesheet_urls: HashMap::new(),
             dsd: None,
             attribute_name_strategy: AttributeNameStrategy::CamelCase,
             max_output_bytes: 64 * 1024 * 1024,
@@ -67,6 +73,23 @@ fn invalid() -> NativeRenderError {
         "invalid-artifact",
         "Malformed FAST server executable artifact",
     )
+}
+
+fn valid_stylesheet_url(url: &str) -> bool {
+    if url.is_empty() || url.trim() != url || url.chars().any(|ch| ch.is_control() || ch == '\\') {
+        return false;
+    }
+    // A colon before any URL path/query/fragment separator introduces a scheme.
+    let prefix = url.split(['/', '?', '#']).next().unwrap();
+    if let Some((scheme, _)) = prefix.split_once(':') {
+        (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+            && url[scheme.len() + 1..]
+                .strip_prefix("//")
+                .and_then(|rest| rest.split(['/', '?', '#']).next())
+                .is_some_and(|authority| !authority.is_empty())
+    } else {
+        true
+    }
 }
 
 /// An owned, immutable validated state snapshot, independent of any artifact.
@@ -140,8 +163,8 @@ pub struct CompiledArtifact {
 
 impl CompiledArtifact {
     /// Load without HTML/expression parsing. Supports the hash-free `fast-server-native`
-    /// semantic schemas 1 and 2, independently of private execution layouts.
-    /// Schema 2 embeds build inputs, which are discarded before plan decoding.
+    /// semantic schemas 1, 2 and 3, independently of private execution layouts.
+    /// Schemas 2 and 3 embed build inputs, discarded before plan decoding.
     pub fn load(bytes: &[u8]) -> Result<Self, NativeRenderError> {
         if bytes.len() > 64 * 1024 * 1024 {
             return Err(error("invalid-artifact", "Artifact exceeds 64 MiB"));
@@ -149,14 +172,15 @@ impl CompiledArtifact {
         let mut ir: V = serde_json::from_slice(bytes).map_err(|_| invalid())?;
         if ir["format"] != "fast-server-native"
             // Decoder support is explicit, not coupled to the current emitter version.
-            || !matches!(ir["version"].as_u64(), Some(1 | 2))
+            || !matches!(ir["version"].as_u64(), Some(1 | 2 | 3))
         {
             return Err(error(
                 "incompatible-artifact",
-                "Unsupported FAST server artifact format/schema; native loader supports fast-server-native schemas 1 and 2",
+                "Unsupported FAST server artifact format/schema; native loader supports fast-server-native schemas 1, 2 and 3",
             ));
         }
-        let program = if ir["version"] == 2 {
+        let schema = ir["version"].as_u64().unwrap();
+        let program = if schema >= 2 {
             let envelope = ir.as_object().ok_or_else(invalid)?;
             if envelope.len() != 4
                 || !envelope.contains_key("program")
@@ -173,7 +197,7 @@ impl CompiledArtifact {
         };
         drop(ir);
         Ok(Self {
-            plan: Arc::new(Plan::load(&program).map_err(|_| invalid())?),
+            plan: Arc::new(Plan::load_schema(&program, schema).map_err(|_| invalid())?),
         })
     }
 
@@ -942,6 +966,38 @@ impl<'a> Executor<'a> {
     ) -> Result<(), NativeRenderError> {
         match v {
             Attribute::Literal(value) => self.push(value),
+            Attribute::StyleNonce => {
+                let nonce = self
+                    .options
+                    .style_nonce
+                    .as_deref()
+                    .filter(|v| !v.is_empty() && !v.chars().any(char::is_control))
+                    .ok_or_else(|| {
+                        error(
+                            "invalid-options",
+                            "A nonempty style nonce without control characters is required",
+                        )
+                    })?;
+                self.push(" nonce=\"")?;
+                write_html_escaped(nonce, |span| self.push(span))?;
+                self.push("\"")
+            }
+            Attribute::StylesheetUrl(key) => {
+                let url = self
+                    .options
+                    .stylesheet_urls
+                    .get(key)
+                    .filter(|url| valid_stylesheet_url(url))
+                    .ok_or_else(|| {
+                        error(
+                            "invalid-options",
+                            format!("A safe stylesheet URL is required for key {key:?}"),
+                        )
+                    })?;
+                self.push(" href=\"")?;
+                write_html_escaped(url, |span| self.push(span))?;
+                self.push("\"")
+            }
             Attribute::Conditional(test, value) => {
                 if condition(test, root, loops) {
                     self.push(value)?;

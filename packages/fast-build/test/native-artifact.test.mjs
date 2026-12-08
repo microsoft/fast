@@ -4,11 +4,95 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
 import { loadNativeHost } from "../native-host.mjs";
 import { compileServerArtifact } from "../server.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const NativeProgram = loadNativeHost(process.env.FAST_NATIVE_ADDON);
+
+test("request style fixtures produce working shadow styles under a nonce CSP", async () => {
+    const require = (await import("node:module")).createRequire(import.meta.url);
+    const { parse_f_templates } = require("../wasm/microsoft_fast_build.js");
+    const fixture = new URL("./fixtures/request-styles/", import.meta.url);
+    const templates = Object.fromEntries(
+        JSON.parse(
+            parse_f_templates(
+                fs.readFileSync(new URL("templates.html", fixture), "utf8"),
+            ),
+        ).map(({ name, ...definition }) => [name, definition]),
+    );
+    const artifact = Buffer.from(
+        compileServerArtifact(
+            fs.readFileSync(new URL("entry.html", fixture), "utf8"),
+            templates,
+        ),
+    );
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        await page.route("http://fast.test/theme.css?theme=light&v=1", route =>
+            route.fulfill({
+                contentType: "text/css",
+                body: ".external { color: rgb(0, 128, 0); }",
+            }),
+        );
+        for (const markersV2 of [false, true]) {
+            const program = new NativeProgram(artifact, { markersV2 });
+            const html = program
+                .renderEntryJson(Buffer.from('{"label":"Styled on the server"}'), {
+                    styleNonce: "cmVxdWVzdC1zdHlsZXM=",
+                    stylesheetUrls: { theme: "/theme.css?theme=light&v=1" },
+                })
+                .toString("utf8");
+            await page.route("http://fast.test/", route =>
+                route.fulfill({
+                    contentType: "text/html",
+                    headers: {
+                        "Content-Security-Policy":
+                            "style-src 'self' 'nonce-cmVxdWVzdC1zdHlsZXM='",
+                    },
+                    body: html,
+                }),
+            );
+            await page.goto("http://fast.test/");
+            await page.waitForFunction(
+                () =>
+                    getComputedStyle(
+                        document
+                            .querySelector("request-style-card")
+                            .shadowRoot.querySelector(".external"),
+                    ).color === "rgb(0, 128, 0)",
+            );
+            const result = await page.evaluate(() => {
+                const shadow = document.querySelector("request-style-card").shadowRoot;
+                return {
+                    label: shadow.querySelector(".inline").textContent,
+                    inline: getComputedStyle(shadow.querySelector(".inline")).color,
+                    external: getComputedStyle(shadow.querySelector(".external")).color,
+                    blocked: getComputedStyle(shadow.querySelector(".blocked")).color,
+                    nonce: shadow.querySelector("style").nonce,
+                    href: shadow.querySelector("link").getAttribute("href"),
+                    markers: shadow.querySelectorAll(
+                        "[data-fast-style-nonce], [data-fast-stylesheet]",
+                    ).length,
+                };
+            });
+            assert.deepEqual(result, {
+                label: "Styled on the server",
+                inline: "rgb(0, 0, 255)",
+                external: "rgb(0, 128, 0)",
+                blocked: "rgb(0, 0, 0)",
+                nonce: "cmVxdWVzdC1zdHlsZXM=",
+                href: "/theme.css?theme=light&v=1",
+                markers: 0,
+            });
+            await page.unroute("http://fast.test/");
+        }
+    } finally {
+        await browser.close();
+    }
+});
 
 let executable;
 
@@ -49,7 +133,7 @@ test("Node-compiled executable artifacts deploy to a source-free native Rust hos
     assert.ok(bytes instanceof Uint8Array);
     const ir = JSON.parse(Buffer.from(bytes).toString("utf8"));
     assert.equal(ir.format, "fast-server-native");
-    assert.equal(ir.version, 2);
+    assert.equal(ir.version, 3);
     assert.deepEqual(Object.keys(ir).sort(), ["format", "inputs", "program", "version"]);
     assert.ok(Array.isArray(ir.program.entry));
     assert.equal(typeof ir.program.templates, "object");

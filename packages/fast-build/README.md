@@ -79,7 +79,9 @@ this is not a browser or native-addon-free edge runtime.
 
 The four synchronous methods are `renderEntryJson(state)`,
 `renderTemplateJson(state)`, `renderHostJson(name, state)` and
-`renderShadowJson(name, state)`. State must be an unshared Buffer containing
+`renderShadowJson(name, state)`. Each accepts an optional final
+`NativeRequestOptions` argument for [request-scoped styles](#request-scoped-styles).
+State must be an unshared Buffer containing
 strict UTF-8 JSON. Each result is an independently owned UTF-8 Buffer.
 Use entry-host rules for complete pages, template-context rules for root-host
 attributes, named host rendering for a complete component, and shadow rendering
@@ -101,6 +103,45 @@ See the [artifact and request contract](./docs/server-modules.md) for wire data,
 state/resource limits, errors, persistence and measurement boundaries.
 Rust hosts load the same bytes with `CompiledArtifact::load`; see the
 [Rust usage guide](../../crates/microsoft-fast-build/README.md).
+
+## Request-scoped styles
+
+Opt individual elements into request-time style attributes in the compiled HTML:
+
+```html
+<style data-fast-style-nonce>:host { display: block; }</style>
+<link rel="stylesheet" data-fast-stylesheet="theme">
+```
+
+Pass the request values separately from component state, not in constructor options:
+
+```js
+const bytes = program.renderEntryJson(state, {
+    styleNonce: responseNonce,
+    stylesheetUrls: { theme: "/assets/theme.a1b2.css" },
+});
+```
+
+The compiler records explicit attribute operations; the renderer writes escaped
+`nonce` and `href` attributes while generating HTML and consumes the opt-in markers.
+Unmarked elements are unchanged. Marked styles must not also declare `nonce`;
+marked stylesheet links require a static `rel` containing `stylesheet` and must
+not also declare `href`. Stylesheet keys must be nonempty static strings.
+Missing required request values fail with `invalid-options`, without partial HTML.
+Request values do not persist on the program or change hydration binding counts.
+Semantic checks apply when a marked element is rendered; skipped branches do not
+require style values, and unused map entries do not select stylesheets.
+
+Nonces must be nonempty and contain no control characters. Stylesheet URLs must
+be nonempty relative or HTTP(S) URLs, without control characters, backslashes,
+or leading/trailing whitespace. Values are attribute-escaped, not interpreted as
+bindings. The application still owns permitted origins/paths, nonce generation,
+and the matching CSP response header. This API does not nonce unmarked styles,
+inline `style` attributes, or markup supplied through unescaped HTML bindings.
+It does not configure client-created styles, replace styles after hydration, or
+provide a browser stylesheet lifecycle.
+
+See the [migration index](./docs/migration.md) before deploying newly compiled artifacts.
 
 ## Profiling native rendering
 
