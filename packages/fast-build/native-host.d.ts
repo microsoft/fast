@@ -8,12 +8,29 @@ export interface NativeHostOptions {
     maxSteps?: number;
 }
 
+export interface NativeStyleOptions {
+    /** Fill missing nonces on compiled style elements; preserve authored nonces. */
+    nonce?: string;
+}
+
+export interface NativeRequestOptions {
+    style?: NativeStyleOptions;
+}
+
 export interface NativeProgram {
     /** State is strict UTF-8 JSON in an unshared Buffer; output is independently owned. */
-    renderEntryJson(state: Buffer): Buffer;
-    renderTemplateJson(state: Buffer): Buffer;
-    renderHostJson(name: string, state: Buffer): Buffer;
-    renderShadowJson(name: string, state: Buffer): Buffer;
+    renderEntryJson(state: Buffer, requestOptions?: NativeRequestOptions): Buffer;
+    renderTemplateJson(state: Buffer, requestOptions?: NativeRequestOptions): Buffer;
+    renderHostJson(
+        name: string,
+        state: Buffer,
+        requestOptions?: NativeRequestOptions,
+    ): Buffer;
+    renderShadowJson(
+        name: string,
+        state: Buffer,
+        requestOptions?: NativeRequestOptions,
+    ): Buffer;
 }
 
 /**

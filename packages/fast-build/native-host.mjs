@@ -186,7 +186,7 @@ function loadPackagedAddon() {
         info.napiVersion !== nodeApi ||
         info.artifactFormat !== "fast-server-native" ||
         !Array.isArray(info.artifactSchemas) ||
-        !info.artifactSchemas.includes(2) ||
+        !info.artifactSchemas.includes(3) ||
         (typeof addon.NativeProgram === "function" &&
             [
                 "renderEntryJson",
@@ -296,6 +296,60 @@ function optionsJson(options = {}) {
     return `{${fields.join(",")}}`;
 }
 
+function requestDescriptors(options) {
+    if (
+        options === null ||
+        typeof options !== "object" ||
+        types.isProxy(options) ||
+        ![null, Object.prototype].includes(Object.getPrototypeOf(options))
+    ) {
+        throw invalidOptions();
+    }
+    const descriptors = Object.getOwnPropertyDescriptors(options);
+    for (const name of Reflect.ownKeys(descriptors)) {
+        const descriptor = descriptors[name];
+        if (!descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+            throw invalidOptions();
+        }
+    }
+    return descriptors;
+}
+
+function requestOptionsJson(options) {
+    if (options === undefined) return undefined;
+    const descriptors = requestDescriptors(options);
+    const fields = [];
+    for (const name of Reflect.ownKeys(descriptors)) {
+        const descriptor = descriptors[name];
+        const value = descriptor.value;
+        switch (name) {
+            case "style": {
+                if (value === undefined) break;
+                const entries = requestDescriptors(value);
+                const style = [];
+                for (const key of Reflect.ownKeys(entries)) {
+                    const nonce = entries[key].value;
+                    if (
+                        key !== "nonce" ||
+                        (nonce !== undefined &&
+                            (typeof nonce !== "string" || !nonce.isWellFormed()))
+                    ) {
+                        throw invalidOptions();
+                    }
+                    if (nonce !== undefined) {
+                        style.push(`"nonce":${JSON.stringify(nonce)}`);
+                    }
+                }
+                fields.push(`"style":{${style.join(",")}}`);
+                break;
+            }
+            default:
+                throw invalidOptions();
+        }
+    }
+    return `{${fields.join(",")}}`;
+}
+
 /** Load the installed host package, or an explicit addon. Never download or build. */
 export function loadNativeHost(addonPath) {
     if (
@@ -334,29 +388,41 @@ export function loadNativeHost(addonPath) {
             );
         }
 
-        renderEntryJson(state, ...extra) {
-            if (extra.length) throw invalidOptions("Configure options at construction.");
-            return this.#program.renderEntryJson(inputBuffer(state, "invalid-state"));
-        }
-
-        renderTemplateJson(state, ...extra) {
-            if (extra.length) throw invalidOptions("Configure options at construction.");
-            return this.#program.renderTemplateJson(inputBuffer(state, "invalid-state"));
-        }
-
-        renderHostJson(name, state, ...extra) {
-            if (extra.length) throw invalidOptions("Configure options at construction.");
-            return this.#program.renderHostJson(
-                name,
+        renderEntryJson(state, requestOptions, ...extra) {
+            if (extra.length) throw invalidOptions();
+            const request = requestOptionsJson(requestOptions);
+            return this.#program.renderEntryJson(
                 inputBuffer(state, "invalid-state"),
+                request,
             );
         }
 
-        renderShadowJson(name, state, ...extra) {
-            if (extra.length) throw invalidOptions("Configure options at construction.");
+        renderTemplateJson(state, requestOptions, ...extra) {
+            if (extra.length) throw invalidOptions();
+            const request = requestOptionsJson(requestOptions);
+            return this.#program.renderTemplateJson(
+                inputBuffer(state, "invalid-state"),
+                request,
+            );
+        }
+
+        renderHostJson(name, state, requestOptions, ...extra) {
+            if (extra.length) throw invalidOptions();
+            const request = requestOptionsJson(requestOptions);
+            return this.#program.renderHostJson(
+                name,
+                inputBuffer(state, "invalid-state"),
+                request,
+            );
+        }
+
+        renderShadowJson(name, state, requestOptions, ...extra) {
+            if (extra.length) throw invalidOptions();
+            const request = requestOptionsJson(requestOptions);
             return this.#program.renderShadowJson(
                 name,
                 inputBuffer(state, "invalid-state"),
+                request,
             );
         }
     };

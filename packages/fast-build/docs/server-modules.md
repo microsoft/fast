@@ -33,6 +33,9 @@ Use `renderEntryJson(state)`, `renderTemplateJson(state)`,
 `renderHostJson(name, state)` or `renderShadowJson(name, state)`.
 All accept required unshared UTF-8 JSON Buffers and return independently owned
 UTF-8 Buffers synchronously. Decode output explicitly for string consumers.
+An optional final `NativeRequestOptions` argument supplies `style: { nonce }`
+separately from state. These fields are request-local, not
+constructor policy. See [request-scoped styles](../README.md#request-scoped-styles).
 
 Options are copied/validated at construction: `markersV2` defaults false,
 `attributeNameStrategy` defaults `"camelCase"`, omitted `dsd` selects all
@@ -51,12 +54,12 @@ See the [complete host/deployment contract](./native-node-host.md).
 
 ### Stable semantic data
 
-The emitter writes consolidated schema 2:
+The emitter writes consolidated schema 3:
 
 ```json
 {
     "format": "fast-server-native",
-    "version": 2,
+    "version": 3,
     "inputs": {
         "entry": "<p>{{label}}</p>",
         "templates": {}
@@ -74,7 +77,7 @@ The emitter writes consolidated schema 2:
 ```
 
 The format name stays `fast-server-native`; the version identifies the envelope.
-Published schema-1 programs remain loadable. Schema 2 embeds canonical build inputs
+Published schema-1 and schema-2 programs remain loadable. Schemas 2 and 3 embed canonical build inputs
 as `{ entry, templates }` or `{ entry, templateSources }`. The runtime validates
 their envelope shape but never compiles them, and discards them before decoding
 `program`. Authored source therefore ships with the artifact and increases loading
@@ -128,6 +131,18 @@ is the closing tag delimiter. Attribute operations are literal text,
 `{ type: "attribute", name, path, boolean, primitive }`,
 `{ type: "conditional", condition, html }`, or `{ type: "quoted", name, parts }`.
 Quoted parts are literal operations or `{ type: "segment", path }`.
+Schema 3 additionally supports request style attributes for ordinary style
+elements: `{ type: "style-nonce" }`. Nonce emission is optional and fills only a
+missing nonce, preserving existing emitted attributes. These operations write
+escaped values without parsing output HTML or adding hydration bindings.
+Older schemas cannot carry them.
+
+`{ type: "style-nonce", fallback: attributeRecipe }` evaluates an authored nonce
+recipe in its original position. A later bare `style-nonce` in the same attribute
+list supplies the request nonce only if no authored recipe emitted an attribute.
+Fallbacks are restricted to ordinary `nonce` attribute/quoted recipes or
+conditional nonce attributes; they cannot contain recursive request operations.
+Static authored nonces need no request operation.
 
 Element descriptors have `{ name, body, closing, opening, props, entry, normal,
 count, defaults }`. `body` names the light-DOM template, `opening` is a
@@ -147,9 +162,10 @@ Canonical registry names/source texts are sorted; duplicate source texts remain
 significant. Exact whitespace, line endings and ordered attributes matter.
 Derived binding/source-location data and file paths are not compilation keys.
 
-One `fast-server-native` schema-2 file stores `inputs` and `program`. There is
+One `fast-server-native` schema-3 file stores `inputs` and `program`. There is
 no sidecar or Base64 output snapshot. Matching embedded inputs retain exact existing
-bytes/timestamps without compiler loading. A missing artifact must be recompiled.
+bytes/timestamps without compiler loading, including supported schema-2 cache hits.
+A missing artifact must be recompiled.
 
 Changed inputs require overwrite permission. Malformed envelopes and unsupported
 versions fail closed, even with overwrite permission; clean invalid files explicitly.
@@ -194,6 +210,8 @@ Native APIs are `render_entry(state, options)`, `render_template(state, options)
 They select entry, template-context, complete named-host and resolved-state DSD-fragment semantics. `NativeRenderOptions` uses `markers_v2`,
 `attribute_name_strategy: AttributeNameStrategy::{CamelCase,None}` and
 `dsd: Option<Vec<String>>` (`None` all, `Some(vec![])` none).
+Request style values use `style: NativeStyleOptions`, whose `nonce` is an
+`Option<String>`, in the same per-call options.
 There is no implicit state; pass an empty object when appropriate.
 `parse_render_state` validates request JSON, or construct the public `JsonValue`
 type directly. Ordinary calls and snapshot construction reject nonfinite numbers even in unused state and
@@ -203,7 +221,7 @@ provide Unicode, own-key and dense-array guarantees without JavaScript objects.
 ### Compatibility, errors and memory
 
 - The artifact envelope identifies `format: "fast-server-native"` and semantic schema
-  version 2. Published schema-1 programs also remain supported. It contains no compiler
+  version 3. Published schema-1 and schema-2 programs also remain supported. It contains no compiler
   fingerprint or backend build identifier. Native loading accepts supported schemas and validates
   their complete operations/references. Source and lockfile changes
   do not invalidate an otherwise supported artifact.

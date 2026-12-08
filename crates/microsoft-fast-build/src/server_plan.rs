@@ -3,7 +3,7 @@ use serde_json::{json, Map, Value as V};
 use std::collections::HashMap;
 
 /// Native semantic artifact schema, independent of private execution layouts.
-pub const NATIVE_VERSION: u32 = 2;
+pub const NATIVE_VERSION: u32 = 3;
 
 fn encode_value(v: &V) -> V {
     let kind = v[0].as_str().unwrap();
@@ -44,6 +44,13 @@ fn encode_attribute(v: &V) -> V {
     match v[0].as_str().unwrap() {
         "literal" => json!({"type":"literal","html":v[1]}),
         "segment" => json!({"type":"segment","path":v[1]}),
+        "style-nonce" => {
+            if let Some(fallback) = v.get(1) {
+                json!({"type":"style-nonce","fallback":encode_attribute(fallback)})
+            } else {
+                json!({"type":"style-nonce"})
+            }
+        }
         "attribute" => {
             json!({"type":"attribute","name":v[1],"path":v[2],"boolean":v[3],"primitive":v[4]})
         }
