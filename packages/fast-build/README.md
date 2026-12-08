@@ -79,7 +79,9 @@ this is not a browser or native-addon-free edge runtime.
 
 The four synchronous methods are `renderEntryJson(state)`,
 `renderTemplateJson(state)`, `renderHostJson(name, state)` and
-`renderShadowJson(name, state)`. State must be an unshared Buffer containing
+`renderShadowJson(name, state)`. Each accepts an optional final
+`NativeRequestOptions` argument for [request-scoped styles](#request-scoped-styles).
+State must be an unshared Buffer containing
 strict UTF-8 JSON. Each result is an independently owned UTF-8 Buffer.
 Use entry-host rules for complete pages, template-context rules for root-host
 attributes, named host rendering for a complete component, and shadow rendering
@@ -101,6 +103,76 @@ See the [artifact and request contract](./docs/server-modules.md) for wire data,
 state/resource limits, errors, persistence and measurement boundaries.
 Rust hosts load the same bytes with `CompiledArtifact::load`; see the
 [Rust usage guide](../../crates/microsoft-fast-build/README.md).
+
+## Request-scoped styles
+
+Use ordinary style elements in compiled HTML:
+
+```html
+<style>:host { display: block; }</style>
+```
+
+Pass the request values separately from component state, not in constructor options:
+
+```js
+const bytes = program.renderEntryJson(state, {
+    style: { nonce: responseNonce },
+});
+```
+
+When `style.nonce` is supplied, the renderer adds an escaped `nonce` to every
+compiled `<style>` element that would otherwise have no nonce. Existing authored
+nonces are preserved, including empty attributes and nonces emitted by bindings.
+If a nonce binding omits its attribute, the request nonce supplies the fallback.
+Omitting `style.nonce` leaves nonce attributes unchanged; no custom nonce marker
+is needed.
+
+The compiler records attribute operations; the renderer emits them during HTML
+generation rather than rewriting finished HTML. This includes styles composed
+into nested components and identified inline SSR fallbacks for adopted delivery.
+Invalid used request values fail with `invalid-options`, without partial HTML.
+Request values do not persist on the program or change hydration binding counts.
+Semantic checks apply only when a request value is used; skipped branches do not
+validate an unused nonce.
+
+Nonces must be nonempty and contain no control characters. Values are
+attribute-escaped, not interpreted as bindings. Supply the nonce from trusted
+application request context, never user-controlled component state.
+The application owns fresh unpredictable nonce generation
+and the matching CSP response header. Preserved authored nonces must also match
+that policy. This API does not nonce inline `style` attributes or markup supplied
+through unescaped HTML bindings.
+It does not configure client-created styles, replace styles after hydration, or
+provide a browser stylesheet lifecycle.
+
+### Browser hydration and client-only styles
+
+The server nonce authorizes generated HTML, not future DOM operations. Hydration
+must preserve authorized SSR styles until replacement styles are attached.
+For adopted delivery, compose an inline fallback with `styleId`, convert the
+original HTML for the client, and register replacement CSS separately. Wait for
+both successful attachment and the component's `$fastController.isHydrated`
+before removing only the matching `data-fast-ssr-style` fallback in that shadow
+root. Keep unrelated styles. If JavaScript is disabled or attachment fails,
+retain the authorized fallback.
+
+Client-only components need their own permitted styling path: constructed
+stylesheets where supported, allowed static external links, or an application
+`StyleStrategy` installed with `ElementStyles.withStrategy()` (or
+`ElementStyles.setDefaultStrategy()`) that sets the trusted document nonce on
+each new `<style>` **before** appending it. The default style-element fallback
+does not add nonces. Supply the nonce through trusted application bootstrap,
+including on pages without SSR components; do not rely on reading a nonce HTML
+attribute, which browsers may hide. An SSR render option does not configure the
+browser strategy, and nonces do not authorize inline `style` attributes.
+Validate the actual delivery strategy under the deployment's CSP.
+
+Runtime external stylesheet URL resolution is a separate follow-up under
+`style` once its server/client contract is defined. Static external composition
+remains available.
+
+Recompile legacy schema-1/2 artifacts to enable automatic nonces. See the
+[migration index](./docs/migration.md) before deploying newly compiled artifacts.
 
 ## Profiling native rendering
 

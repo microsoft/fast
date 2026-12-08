@@ -19,10 +19,18 @@ pub enum AttributeNameStrategy {
     None,
 }
 
+/// Request-local style values, separate from component state.
+#[derive(Clone, Debug, Default)]
+pub struct NativeStyleOptions {
+    /// Optional nonce for compiled styles without an emitted authored nonce.
+    pub nonce: Option<String>,
+}
+
 /// Request-local options. Limits bound recursive component expansion and output.
 #[derive(Clone, Debug)]
 pub struct NativeRenderOptions {
     pub markers_v2: bool,
+    pub style: NativeStyleOptions,
     /// `None` selects every component; an empty vector selects none.
     pub dsd: Option<Vec<String>>,
     pub attribute_name_strategy: AttributeNameStrategy,
@@ -34,6 +42,7 @@ impl Default for NativeRenderOptions {
     fn default() -> Self {
         Self {
             markers_v2: false,
+            style: NativeStyleOptions::default(),
             dsd: None,
             attribute_name_strategy: AttributeNameStrategy::CamelCase,
             max_output_bytes: 64 * 1024 * 1024,
@@ -140,8 +149,8 @@ pub struct CompiledArtifact {
 
 impl CompiledArtifact {
     /// Load without HTML/expression parsing. Supports the hash-free `fast-server-native`
-    /// semantic schemas 1 and 2, independently of private execution layouts.
-    /// Schema 2 embeds build inputs, which are discarded before plan decoding.
+    /// semantic schemas 1, 2 and 3, independently of private execution layouts.
+    /// Schemas 2 and 3 embed build inputs, discarded before plan decoding.
     pub fn load(bytes: &[u8]) -> Result<Self, NativeRenderError> {
         if bytes.len() > 64 * 1024 * 1024 {
             return Err(error("invalid-artifact", "Artifact exceeds 64 MiB"));
@@ -149,14 +158,15 @@ impl CompiledArtifact {
         let mut ir: V = serde_json::from_slice(bytes).map_err(|_| invalid())?;
         if ir["format"] != "fast-server-native"
             // Decoder support is explicit, not coupled to the current emitter version.
-            || !matches!(ir["version"].as_u64(), Some(1 | 2))
+            || !matches!(ir["version"].as_u64(), Some(1 | 2 | 3))
         {
             return Err(error(
                 "incompatible-artifact",
-                "Unsupported FAST server artifact format/schema; native loader supports fast-server-native schemas 1 and 2",
+                "Unsupported FAST server artifact format/schema; native loader supports fast-server-native schemas 1, 2 and 3",
             ));
         }
-        let program = if ir["version"] == 2 {
+        let schema = ir["version"].as_u64().unwrap();
+        let program = if schema >= 2 {
             let envelope = ir.as_object().ok_or_else(invalid)?;
             if envelope.len() != 4
                 || !envelope.contains_key("program")
@@ -173,7 +183,7 @@ impl CompiledArtifact {
         };
         drop(ir);
         Ok(Self {
-            plan: Arc::new(Plan::load(&program).map_err(|_| invalid())?),
+            plan: Arc::new(Plan::load_schema(&program, schema).map_err(|_| invalid())?),
         })
     }
 
@@ -942,6 +952,21 @@ impl<'a> Executor<'a> {
     ) -> Result<(), NativeRenderError> {
         match v {
             Attribute::Literal(value) => self.push(value),
+            Attribute::StyleNonce(Some(fallback)) => self.attr(fallback, root, loops),
+            Attribute::StyleNonce(None) => {
+                let Some(nonce) = self.options.style.nonce.as_deref() else {
+                    return Ok(());
+                };
+                if nonce.is_empty() || nonce.chars().any(char::is_control) {
+                    return Err(error(
+                        "invalid-options",
+                        "A nonempty style nonce without control characters is required",
+                    ));
+                }
+                self.push(" nonce=\"")?;
+                write_html_escaped(nonce, |span| self.push(span))?;
+                self.push("\"")
+            }
             Attribute::Conditional(test, value) => {
                 if condition(test, root, loops) {
                     self.push(value)?;
@@ -1056,9 +1081,19 @@ impl<'a> Executor<'a> {
         root: &Frame<'_>,
         loops: Loops<'_>,
     ) -> Result<(), NativeRenderError> {
+        // Authored recipes stay in place; the trailing bare nonce operation
+        // fills only after all of them have run once.
+        let mut authored_nonce = false;
         for value in values {
             self.tick()?;
+            if matches!(value, Attribute::StyleNonce(None)) && authored_nonce {
+                continue;
+            }
+            let before = self.out.len();
             self.attr(value, root, loops)?;
+            if matches!(value, Attribute::StyleNonce(Some(_))) {
+                authored_nonce |= self.out.len() != before;
+            }
         }
         Ok(())
     }

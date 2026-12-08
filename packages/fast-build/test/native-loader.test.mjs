@@ -52,7 +52,7 @@ function probe(options = {}) {
                 version,
                 napiVersion: 8,
                 artifactFormat: "fast-server-native",
-                artifactSchemas: [1, 2],
+                artifactSchemas: [1, 2, 3],
                 ...config.info,
             },
             ...config.addon,
@@ -69,10 +69,11 @@ function probe(options = {}) {
         }
         module.exports = {
             NativeProgram: config.missingMethods ? class {} : class NativeProgram {
-                renderEntryJson() {}
-                renderTemplateJson() {}
-                renderHostJson() {}
-                renderShadowJson() {}
+                constructor(artifact, options) { this.options = options; }
+                renderEntryJson(...args) { return [this.options, ...args]; }
+                renderTemplateJson(...args) { return [this.options, ...args]; }
+                renderHostJson(...args) { return [this.options, ...args]; }
+                renderShadowJson(...args) { return [this.options, ...args]; }
             },
             nativeHostInfo: () => config.info,
         };
@@ -120,6 +121,92 @@ function probe(options = {}) {
         try {
             const { loadNativeHost } = await import(loader);
             const Program = loadNativeHost(config.explicit ? root + "/addon.cjs" : undefined);
+            if (config.exerciseRequests) {
+                const assert = (await import("node:assert/strict")).default;
+                const state = Buffer.from("{}");
+                const style = Object.assign(Object.create(null), { nonce: "first" });
+                const request = { style };
+                let calls = 0;
+                const trap = () => { calls++; throw new Error("User code ran"); };
+                const proxy = new Proxy({}, { ownKeys: trap, getPrototypeOf: trap, get: trap });
+                const revoked = Proxy.revocable({}, {});
+                revoked.revoke();
+                for (const markersV2 of [false, true]) {
+                  const constructorOptions = Object.freeze({ markersV2 });
+                  const program = new Program(Buffer.from("{}"), constructorOptions);
+                  for (const context of ["Entry", "Template", "Host", "Shadow"]) {
+                    const args = context === "Entry" || context === "Template"
+                        ? [state] : ["test-card", state];
+                    const invoke = (...extra) => program["render" + context + "Json"](...args, ...extra);
+                    style.nonce = "first";
+                    const first = invoke(request);
+                    assert.equal(first[0], JSON.stringify(constructorOptions));
+                    assert.deepEqual(first.slice(1, -1), args);
+                    assert.equal(first.at(-1), '{"style":{"nonce":"first"}}');
+                    style.nonce = 'second"😀';
+                    assert.equal(invoke(request).at(-1), JSON.stringify({ style: { nonce: style.nonce } }));
+                    assert.equal(first.at(-1), '{"style":{"nonce":"first"}}');
+                    assert.equal(invoke(Object.assign(Object.create(null), { style })).at(-1), invoke(request).at(-1));
+                    assert.equal(invoke().at(-1), undefined);
+                    assert.equal(invoke(undefined).at(-1), undefined);
+                    for (const [options, expected] of [
+                        [{}, "{}"],
+                        [Object.create(null), "{}"],
+                        [{ style: undefined }, "{}"],
+                        [{ style: {} }, '{"style":{}}'],
+                        [{ style: Object.create(null) }, '{"style":{}}'],
+                        [{ style: { nonce: undefined } }, '{"style":{}}'],
+                        [{ style: { nonce: "" } }, '{"style":{"nonce":""}}'],
+                    ]) {
+                        assert.equal(invoke(options).at(-1), expected);
+                    }
+                    for (const invalid of [
+                        null, [], "{}", new Date(), new Map(), proxy, revoked.proxy,
+                        Object.create({ style: {} }),
+                        { get style() { return trap(); } },
+                        Object.defineProperty({}, "style", { value: {} }),
+                        { toJSON: trap },
+                        { [Symbol("field")]: "" },
+                        { style: null }, { style: [] }, { style: "nonce" },
+                        { style: new Date() }, { style: new Map() },
+                        { style: proxy }, { style: revoked.proxy },
+                        { style: { get nonce() { return trap(); } } },
+                        { style: Object.create({ nonce: "inherited" }) },
+                        { style: Object.defineProperty({}, "nonce", { value: "hidden" }) },
+                        { style: { toJSON: trap } },
+                        { style: { [Symbol("nonce")]: "" } },
+                        { style: { nonce: null } }, { style: { nonce: 1 } },
+                        { style: { nonce: String.fromCharCode(0xd800) } },
+                        { style: { nonce: String.fromCharCode(0xdfff) } },
+                        { style: { nonce: new String("boxed") } },
+                        { style: { stylesheetUrls: {} } },
+                        { style: { styleNonce: "legacy" } },
+                        { style: { unknown: undefined } },
+                        { styleNonce: "legacy" }, { stylesheetUrls: {} },
+                        { maxSteps: 1 },
+                    ]) {
+                        assert.throws(() => invoke(invalid), { code: "invalid-options" });
+                    }
+                    assert.throws(() => invoke({}, {}), { code: "invalid-options" });
+                    const previous = Object.getOwnPropertyDescriptor(Object.prototype, "toJSON");
+                    try {
+                        Object.defineProperty(Object.prototype, "toJSON", {
+                            configurable: true, get: trap,
+                        });
+                        assert.equal(invoke({ style: { nonce: "safe" } }).at(-1), '{"style":{"nonce":"safe"}}');
+                    } finally {
+                        if (previous) Object.defineProperty(Object.prototype, "toJSON", previous);
+                        else delete Object.prototype.toJSON;
+                    }
+                  }
+                }
+                for (const options of [{ style: {} }, { styleNonce: "legacy" }, { stylesheetUrls: {} }]) {
+                    assert.throws(() => new Program(state, options), { code: "invalid-options" });
+                }
+                assert.equal(calls, 0);
+                console.log(JSON.stringify({ ok: true, requests }));
+                process.exit(0);
+            }
             console.log(JSON.stringify({ ok: typeof Program === "function", requests }));
         } catch (error) {
             console.log(JSON.stringify({ code: error.code, message: error.message, cause: error.cause?.message, requests }));
@@ -162,6 +249,11 @@ test("selects only the exact host OS/architecture/libc package", () => {
             ].sort(),
         );
     }
+});
+
+test("facade copies request transport per call without invoking accessors or serializers", () => {
+    const result = probe({ exerciseRequests: true });
+    assert.equal(result.ok, true, JSON.stringify(result));
 });
 
 test("identifies Linux glibc from process mappings when reports are unavailable or inconclusive", () => {
@@ -256,6 +348,7 @@ test("rejects mismatched package, binary and API identity before returning a con
         [{ info: { version: "0.0.0" } }, "native-version-mismatch"],
         [{ info: { artifactFormat: "other" } }, "native-api-mismatch"],
         [{ info: { artifactSchemas: [1] } }, "native-api-mismatch"],
+        [{ info: { artifactSchemas: [1, 2] } }, "native-api-mismatch"],
         [{ info: { napiVersion: 9 } }, "native-api-mismatch"],
         [{ addon: { missingMethods: true } }, "native-api-mismatch"],
         [{ addon: { missingMethods: true, missingInfo: true } }, "native-api-mismatch"],

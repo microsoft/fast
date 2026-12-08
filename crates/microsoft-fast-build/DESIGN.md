@@ -9,14 +9,15 @@ Filesystem discovery and output paths stay outside this crate's string/locator A
 Trusted authored HTML and a finite named `Locator` registry are build inputs.
 `server_ir::lower` preprocesses code samples, scans structural instructions and
 eagerly lowers every body. `compile_server_artifact` serializes UTF-8 JSON
-`fast-server-native` semantic schema 2 and validates it through the native loader.
+`fast-server-native` semantic schema 3 and validates it through the native loader.
 The wire representation is separate from private lowering and execution.
 One compiler and one Rust executor serve native Rust and Node hosts.
 
 `node.rs` is the synchronous Buffer-only JSON Node-API transport, enabled by
 `node-host` on non-WASM targets. It delegates to fresh JSON methods without
 re-converting state or duplicating execution. Programs own fixed constructor
-options; counters reset per request and napi-rs owns output Buffer finalization.
+policy; optional per-call style values remain request-local. Counters reset per
+request and napi-rs owns output Buffer finalization.
 Rust-only/WASM builds do not enable the feature. The npm repository build also
 builds the local Node addon. The npm facade resolves exact-version optional
 platform packages by default, with explicit addon paths for custom provisioning.
@@ -63,6 +64,25 @@ reparsed; repeat expression text is diagnostic-only.
 Adjacent invariant tags/literals coalesce only when hydrated output is identical.
 Dynamic attributes, whitespace differences, host semantics and marker counts
 retain executable operations.
+
+Style elements lower to schema-3 request-attribute
+operations. Style tags retain optional nonce emission rather than coalescing into
+invariant literal writes. A supplied request nonce fills missing nonce attributes;
+existing emitted nonces remain unchanged, including bound values. Omitted bound
+nonce attributes can use the request fallback. Without a request nonce, existing
+serialization stays unchanged. Nonce operations do not add hydration bindings.
+Execution resolves `NativeRenderOptions.style.nonce` separately from component
+state, escaping values through bounded writes. Invalid used values fail with
+`invalid-options`; no request values enter immutable artifact storage.
+Dynamic authored nonce recipes remain at their original attribute positions,
+wrapped in `style-nonce` operations. The attribute-list executor records whether
+they emitted bytes, then skips the trailing request nonce operation if so.
+Recipes run once; this neither parses serialized attributes nor rewrites output.
+Nonce values are nonempty without controls.
+Trusted nonce generation, CSP headers and browser style attachment/handoff remain
+application responsibilities. Composed inline SSR fallback styles follow the same
+nonce path as authored styles across the component tree.
+The loader supports schemas 1, 2 and 3, with request attributes restricted to 3.
 
 Components reference a complete DSD template with optional ordered host-default
 metadata. The native loader derives host wrappers and resolves symbolic names

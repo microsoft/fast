@@ -41,6 +41,52 @@ root-host attributes. `render_host` renders a complete named host;
 Configure hydration markers, attribute naming, DSD selection and resource budgets
 through `NativeRenderOptions`.
 
+### Request-scoped styles
+
+Compile ordinary `<style>` elements. Supply the nonce separately from component
+state in the options for that render:
+
+```rust
+use microsoft_fast_build::NativeStyleOptions;
+
+let options = NativeRenderOptions {
+    style: NativeStyleOptions {
+        nonce: Some(response_nonce),
+    },
+    ..NativeRenderOptions::default()
+};
+let html = program.render_entry_json("{}", &options)?;
+```
+
+All typed, JSON and prepared-state render methods support these options.
+When `style.nonce` is supplied, every compiled `<style>` without an emitted nonce
+receives it. Existing authored nonces are preserved, including empty attributes
+and bound nonces. A binding that omits its nonce attribute falls back to the
+request nonce. Omitted `style.nonce` leaves nonce attributes unchanged; no custom
+nonce marker is needed.
+
+The renderer emits escaped `nonce` attributes while generating HTML;
+it never reparses or rewrites finished HTML. Nested composed styles and adopted-mode
+inline SSR fallbacks receive the same request context. Invalid used request values
+produce `invalid-options` with no partial output and do not affect later renders.
+Request values never enter compiled artifacts or mutate shared programs.
+
+Nonces must be nonempty without control characters. Supply them from trusted
+application request context. Applications own fresh unpredictable nonce generation
+and matching CSP headers.
+Preserved authored nonces must also be authorized by that policy.
+The options neither configure client-created styles nor perform stylesheet adoption
+or removal. Hydration binding counts do not change; inline `style` attributes
+and unescaped HTML bindings are not rewritten.
+See the [browser styling contract](../../packages/fast-build/README.md#browser-hydration-and-client-only-styles)
+for hydration ordering, client-only authorization and fallback retention.
+Runtime external URL resolution is deferred until its server/client contract is
+defined; static external stylesheet composition is unchanged.
+Recompile legacy schema-1/2 artifacts to enable automatic nonces. See the shared
+[migration index](../../packages/fast-build/docs/migration.md) for deployment compatibility.
+
+### Ownership and request boundaries
+
 Artifacts own immutable `Send + Sync` storage and can be cloned/shared across
 threads. Input bytes and the build-time locator may be dropped after loading.
 Static operands borrow immutable artifact storage during rendering; dataset
@@ -95,9 +141,9 @@ See [prepared-state ownership](../../packages/fast-build/docs/server-modules.md#
 
 The Node build-time `compileServerArtifact` API emits the same artifact bytes.
 The compiler emits one `server.artifact.json` envelope with format
-`fast-server-native`, schema 2, authored `inputs` and an executable `program`.
+`fast-server-native`, schema 3, authored `inputs` and an executable `program`.
 Loading discards the build metadata before preparing runtime operations; request
-state is supplied separately. Published schema-1 programs remain loadable.
+state is supplied separately. Published schema-1 and schema-2 programs remain loadable.
 For persisted asset reuse, use the npm package's `writeServerArtifact`, or implement
 application-owned persistence around Rust compilation. Matching embedded inputs
 skip compilation; deleting the artifact requires recompilation. The build cache

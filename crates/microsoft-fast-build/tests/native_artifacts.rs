@@ -790,7 +790,7 @@ fn consolidated_inputs_are_build_metadata_not_runtime_template_sources() {
     )]);
     let bytes = compile_server_artifact("<test-card></test-card>", &locator).unwrap();
     let mut envelope: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(envelope["version"], 2);
+    assert_eq!(envelope["version"], 3);
     assert_eq!(envelope["inputs"]["entry"], "<test-card></test-card>");
     assert_eq!(
         envelope["inputs"]["templates"]["test-card"]["content"],
@@ -1568,7 +1568,6 @@ fn load_rejects_incompatible_malformed_and_deep_artifacts_without_panics() {
     for (field, value) in [
         ("version", json!(0)),
         ("version", json!(4)),
-        ("version", json!(3)),
         ("version", json!(99)),
         ("version", json!("1")),
         ("version", json!(2.5)),
