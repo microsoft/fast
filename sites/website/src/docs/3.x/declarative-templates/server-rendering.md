@@ -128,38 +128,41 @@ See the [migration index](https://github.com/microsoft/fast/blob/main/packages/f
 
 ### Request-scoped style attributes
 
-Use ordinary style elements and explicitly keyed stylesheet links:
+Use ordinary style elements:
 
 ```html
 <style>:host { display: block; }</style>
-<link rel="stylesheet" data-fast-stylesheet="theme">
 ```
 
-Pass the nonce and keyed public URLs separately from component state:
+Pass the trusted application request nonce separately from component state:
 
 ```js
 const bytes = program.renderEntryJson(state, {
-    styleNonce: responseNonce,
-    stylesheetUrls: { theme: "/assets/theme.a1b2.css" },
+    style: { nonce: responseNonce },
 });
 ```
 
 All four render methods accept this optional final request-options argument.
-With `styleNonce`, the renderer fills missing nonces on compiled `<style>`
+With `style.nonce`, the renderer fills missing nonces on compiled `<style>`
 elements, without requiring a custom marker. Existing authored nonces are
 preserved, including bound nonces; a binding that omits its nonce can use the
-request fallback. Omitting `styleNonce` leaves nonce attributes unchanged.
+request fallback. Omitting `style.nonce` leaves nonce attributes unchanged.
 The renderer emits escaped values during HTML generation, not by rewriting
-finished HTML. Stylesheet link markers are consumed; those links cannot also
-declare `href` and require a static `rel` containing `stylesheet`. Missing required
-URLs or invalid used values fail without partial output or affecting subsequent
+finished HTML. Nested components and composed adopted-mode SSR fallback styles
+receive the same nonce. Invalid used values fail without partial output or affecting subsequent
 requests. Hydration binding counts stay unchanged.
 
 Applications generate a fresh nonce and set the matching CSP header; preserved
-authored nonces must also be authorized by that policy. URL values
-must be relative or HTTP(S); the application additionally controls allowed
-origins and paths. These server options do not configure client-created styles
-or perform stylesheet adoption/removal. See the
+authored nonces must also be authorized by that policy. These server options do
+not configure client-created styles or perform stylesheet adoption/removal.
+For adopted delivery, retain the identified authorized SSR fallback until replacement
+styling attaches successfully and `$fastController.isHydrated` resolves; retain it
+if JavaScript is disabled or attachment fails. Client-only instances need constructed
+stylesheets, permitted static external links, or an application style strategy that
+sets the trusted document nonce before inserting style elements. The default
+style-element strategy does not do this automatically.
+Runtime stylesheet URL resolution remains a separate follow-up under `style`.
+See the
 [complete style contract](https://github.com/microsoft/fast/blob/main/packages/fast-build/README.md#request-scoped-styles)
 and [artifact migration index](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/migration.md).
 

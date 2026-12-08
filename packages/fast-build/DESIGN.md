@@ -38,8 +38,8 @@ Constructor options are validated without invoking accessors and copied once.
 The immutable program retains decoded native operations and fixed render policy.
 Each request directly parses owned JSON state, validates the complete graph,
 executes with fresh scopes/budgets, and returns independently owned UTF-8 bytes.
-An optional final `NativeRequestOptions` argument carries only `styleNonce` and
-`stylesheetUrls`. The facade validates own data properties without application
+An optional final `NativeRequestOptions` argument carries `style: { nonce }`.
+The facade validates nested own data properties without application
 getters/serializers; the addon creates per-call native options without retaining
 request values on the program. Constructor policy stays fixed.
 Unique-key JSON requests accumulate bounded depth/value counts on the active
@@ -84,14 +84,13 @@ Compiled style opening tags retain optional nonce operations even without state
 bindings. A request nonce fills only missing nonce attributes; emitted authored
 nonces remain unchanged. When a bound nonce is omitted, the request nonce can
 supply the fallback. Without a request nonce, existing serialization is preserved.
-Explicit `data-fast-stylesheet` markers keep targeted link opening tags structured.
-Schema-3 attribute operations resolve the nonce or keyed URL through the shared
-Rust executor without adding hydration bindings. Stylesheet markers are consumed;
-compilation rejects conflicting hrefs, duplicate markers and invalid placement.
-Missing required URLs or invalid used request values fail with `invalid-options`. Attribute escaping
+Schema-3 attribute operations resolve the nonce through the shared
+Rust executor without adding hydration bindings.
+Invalid used request values fail with `invalid-options`. Attribute escaping
 and output limits use the existing bounded writer; literal HTML is never reparsed.
-Request URLs permit relative and HTTP(S) forms, rejecting controls, backslashes,
-empty values and surrounding whitespace. Applications own origin/path policy.
+Composed inline styles, including identified adopted-delivery SSR fallbacks,
+use the same operations throughout nested component execution. Browser replacement
+attachment, hydration ordering and fallback retention are application-owned.
 
 Request paths preserve lexical alias precedence, own-null masking, array lookup,
 dataset replacement and parent fallback. Shadows/defaults reset repeat scope;

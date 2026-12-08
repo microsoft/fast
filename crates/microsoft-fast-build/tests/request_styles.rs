@@ -1,7 +1,8 @@
 mod common;
 
 use microsoft_fast_build::{
-    compile_server_artifact, CompiledArtifact, Locator, NativeRenderOptions, PreparedState,
+    compile_server_artifact, CompiledArtifact, Locator, NativeRenderOptions, NativeStyleOptions,
+    PreparedState,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -12,8 +13,9 @@ fn compile(source: &str, locator: &Locator) -> CompiledArtifact {
 
 fn options() -> NativeRenderOptions {
     NativeRenderOptions {
-        style_nonce: Some("request-nonce".into()),
-        stylesheet_urls: HashMap::from([("theme".into(), "/theme.css".into())]),
+        style: NativeStyleOptions {
+            nonce: Some("request-nonce".into()),
+        },
         ..Default::default()
     }
 }
@@ -27,14 +29,12 @@ fn all_render_paths_escape_request_styles_without_hydration_bindings() {
     for markers_v2 in [false, true] {
         let options = NativeRenderOptions {
             markers_v2,
-            style_nonce: Some("n\"'&<>{{not.a.binding}}".into()),
-            stylesheet_urls: HashMap::from([(
-                "theme".into(),
-                "/css?x=\"'&<>{{not.a.binding}}&amp;".into(),
-            )]),
+            style: NativeStyleOptions {
+                nonce: Some("n\"'&<>{{not.a.binding}}".into()),
+            },
             ..Default::default()
         };
-        let expected = r#"<style nonce="n&quot;&#39;&amp;&lt;&gt;{{not.a.binding}}">a{content:"{{literal}} <link data-fast-stylesheet=ignored>"}</style><link REL="alternate StyleSheet" href="/css?x=&quot;&#39;&amp;&lt;&gt;{{not.a.binding}}&amp;amp;">"#;
+        let expected = r#"<style nonce="n&quot;&#39;&amp;&lt;&gt;{{not.a.binding}}">a{content:"{{literal}} <link data-fast-stylesheet=ignored>"}</style><link REL="alternate StyleSheet" DATA-FAST-STYLESHEET="theme">"#;
         for result in [
             artifact.render_entry_json("{}", &options),
             artifact.render_template_json("{}", &options),
@@ -83,12 +83,10 @@ fn all_render_paths_escape_request_styles_without_hydration_bindings() {
 #[test]
 fn request_attributes_preserve_other_bindings_and_hydration_slots() {
     let source = r#"<style media="{{media}}" @load="{loaded()}">p{color:red}</style><link rel=stylesheet data-fast-stylesheet=theme media="{{media}}">"#;
-    let baseline = source
-        .replace(
-            r#"@load="{loaded()}">"#,
-            r#"@load="{loaded()}" nonce="request-nonce">"#,
-        )
-        .replace("data-fast-stylesheet=theme", r#"href="/theme.css""#);
+    let baseline = source.replace(
+        r#"@load="{loaded()}">"#,
+        r#"@load="{loaded()}" nonce="request-nonce">"#,
+    );
     let artifact = compile(source, &common::make_locator(&[("style-card", source)]));
     let expected = compile(
         &baseline,
@@ -157,7 +155,9 @@ fn omitted_nonce_preserves_literal_tag_bytes_and_authored_nonces() {
             }
             if source.to_ascii_lowercase().contains("nonce") {
                 let supplied = NativeRenderOptions {
-                    style_nonce: Some("\ninvalid but unused".into()),
+                    style: NativeStyleOptions {
+                        nonce: Some("\ninvalid but unused".into()),
+                    },
                     ..omitted
                 };
                 assert_eq!(
@@ -248,7 +248,9 @@ fn authored_dynamic_nonces_are_evaluated_once_and_only_missing_values_use_fallba
                     expected
                 );
                 let supplied = NativeRenderOptions {
-                    style_nonce: Some("request-nonce".into()),
+                    style: NativeStyleOptions {
+                        nonce: Some("request-nonce".into()),
+                    },
                     ..omitted.clone()
                 };
                 // Request fallback is appended after the authored attributes,
@@ -302,7 +304,9 @@ fn authored_dynamic_nonces_are_evaluated_once_and_only_missing_values_use_fallba
                     }
                 }
                 let invalid = NativeRenderOptions {
-                    style_nonce: Some("\n".into()),
+                    style: NativeStyleOptions {
+                        nonce: Some("\n".into()),
+                    },
                     ..supplied.clone()
                 };
                 let result = artifact.render_entry_json(state, &invalid);
@@ -449,8 +453,7 @@ fn nested_repeated_styles_reuse_immutable_artifacts_and_preserve_binding_indices
             .render_entry_json(r#"{"items":["a","b"]}"#, &options)
             .unwrap();
         assert_eq!(first.matches("nonce=\"request-nonce\"").count(), 2);
-        assert_eq!(first.matches("href=\"/theme.css\"").count(), 2);
-        assert!(!first.contains("data-fast-style"));
+        assert_eq!(first.matches("data-fast-stylesheet=theme").count(), 2);
         assert_eq!(
             first
                 .matches(if markers_v2 {
@@ -461,21 +464,13 @@ fn nested_repeated_styles_reuse_immutable_artifacts_and_preserve_binding_indices
                 .count(),
             2
         );
-        options.style_nonce = Some("second".into());
-        options
-            .stylesheet_urls
-            .insert("theme".into(), "https://cdn.example/theme.css".into());
+        options.style.nonce = Some("second".into());
         let second = artifact
             .render_entry_json(r#"{"items":["a","b"]}"#, &options)
             .unwrap();
         assert!(!second.contains("request-nonce"));
         assert_eq!(second.matches("nonce=\"second\"").count(), 2);
-        assert_eq!(
-            second
-                .matches("href=\"https://cdn.example/theme.css\"")
-                .count(),
-            2
-        );
+        assert_eq!(second.matches("data-fast-stylesheet=theme").count(), 2);
         assert_eq!(
             first,
             artifact
@@ -510,30 +505,24 @@ fn nested_repeated_styles_reuse_immutable_artifacts_and_preserve_binding_indices
 }
 
 #[test]
-fn missing_invalid_values_fail_recoverably_only_when_used() {
+fn invalid_nonces_fail_recoverably_only_when_used() {
     let artifact = compile(
         r#"prefix<f-when value="{{show}}"><style></style><link rel=stylesheet data-fast-stylesheet=theme></f-when>"#,
         &common::make_locator(&[]),
     );
-    for options in [
-        NativeRenderOptions::default(),
-        NativeRenderOptions {
-            style_nonce: Some("".into()),
+    assert_eq!(
+        artifact
+            .render_entry_json(r#"{"show":true}"#, &NativeRenderOptions::default())
+            .unwrap(),
+        "prefix<style></style><link rel=stylesheet data-fast-stylesheet=theme>"
+    );
+    for nonce in ["", "bad\nnonce", "bad\u{0085}nonce"] {
+        let options = NativeRenderOptions {
+            style: NativeStyleOptions {
+                nonce: Some(nonce.into()),
+            },
             ..options()
-        },
-        NativeRenderOptions {
-            style_nonce: Some("bad\nnonce".into()),
-            ..options()
-        },
-        NativeRenderOptions {
-            style_nonce: Some("bad\u{0085}nonce".into()),
-            ..options()
-        },
-        NativeRenderOptions {
-            stylesheet_urls: HashMap::new(),
-            ..options()
-        },
-    ] {
+        };
         assert_eq!(
             artifact
                 .render_entry_json(r#"{"show":true}"#, &options)
@@ -551,113 +540,53 @@ fn missing_invalid_values_fail_recoverably_only_when_used() {
             .render_entry_json(r#"{"show":true}"#, &self::options())
             .is_ok());
     }
-    let artifact = compile("<style></style>", &common::make_locator(&[]));
-    assert!(artifact
-        .render_entry_json(
-            "{}",
-            &NativeRenderOptions {
-                style_nonce: Some("valid".into()),
-                stylesheet_urls: HashMap::from([("unused".into(), "javascript:unused".into())]),
-                ..Default::default()
-            }
-        )
-        .is_ok());
 }
 
 #[test]
-fn stylesheet_urls_reject_unsafe_schemes_controls_and_ambiguous_spelling() {
-    let artifact = compile(
-        "<link rel=stylesheet data-fast-stylesheet=theme>",
-        &common::make_locator(&[]),
-    );
-    for url in [
-        "",
-        "javascript:alert(1)",
-        "JaVaScRiPt:alert(1)",
-        "data:text/css,a{}",
-        "file:///theme.css",
-        "ftp://example/theme.css",
-        " /theme.css",
-        "/theme.css ",
-        "\t/theme.css",
-        "/the\nme.css",
-        "/theme.css\u{007f}",
-        "/the\u{0085}me.css",
-        "/\\example/theme.css",
-        "\\\\example\\theme.css",
-        "https:",
-        "http:relative",
-        "https:/example/theme.css",
-        "https:///theme.css",
-        "custom+scheme:theme",
-    ] {
-        let mut options = options();
-        options.stylesheet_urls.insert("theme".into(), url.into());
-        assert_eq!(
-            artifact.render_entry_json("{}", &options).unwrap_err().code,
-            "invalid-options",
-            "{url:?}"
-        );
-    }
-    for url in [
-        "theme.css",
-        "./theme.css",
-        "../theme.css",
-        "/theme.css",
-        "//cdn.example/theme.css",
-        "?theme=dark",
-        "#theme",
-        "http://example/theme.css",
-        "HTTPS://example/theme.css",
-        "/theme.css?path=javascript:ignored",
-        "/css/a:b.css",
-    ] {
-        let mut options = options();
-        options.stylesheet_urls.insert("theme".into(), url.into());
-        assert_eq!(
-            artifact.render_entry_json("{}", &options).unwrap(),
-            format!("<link rel=stylesheet href=\"{url}\">")
-        );
-    }
-}
-
-#[test]
-fn markers_are_validated_eagerly_with_authored_locations() {
-    let invalid = [
-        "<style data-fast-stylesheet=theme></style>",
+fn stylesheet_data_attributes_are_ordinary_authored_attributes() {
+    let unchanged = [
+        "<div data-fast-stylesheet=theme></div>",
         "<link rel=stylesheet data-fast-stylesheet=theme HREF=old>",
         "<link rel=stylesheet data-fast-stylesheet=theme :href=old>",
         "<link rel=stylesheet data-fast-stylesheet=theme DATA-FAST-STYLESHEET=other>",
         "<link data-fast-stylesheet=theme>",
         "<link rel=preload data-fast-stylesheet=theme>",
-        "<link rel='{{kind}} stylesheet' data-fast-stylesheet=theme>",
         "<link rel=stylesheet rel=preload data-fast-stylesheet=theme>",
         "<link rel=stylesheet data-fast-stylesheet>",
         "<link rel=stylesheet data-fast-stylesheet=' '>",
-        "<link rel=stylesheet data-fast-stylesheet='{{key}}'>",
         "<link rel=stylesheet data-fast-stylesheet='{key}'>",
         "<link rel=stylesheet data-fast-stylesheet='the\nme'>",
-        "<f-template data-fast-stylesheet=theme></f-template>",
-        "<f-when value='{{show}}' data-fast-stylesheet=theme note='<'>x</f-when>",
-        "<f-repeat value='{{item in items}}' data-fast-stylesheet=theme note='<'>x</f-repeat>",
-        "<f-when value='{{never}}'><link rel=preload data-fast-stylesheet=theme></f-when>",
     ];
-    for source in invalid {
-        let source = format!("é\n{source}");
-        let error = compile_server_artifact(&source, &common::make_locator(&[])).unwrap_err();
-        assert_eq!(error.code(), "invalid-template-metadata", "{source}");
-        assert_eq!(error.location().unwrap().line, 2, "{source}");
-        let locator = common::make_locator(&[("unused-card", &source)]);
-        let error = compile_server_artifact("", &locator).unwrap_err();
-        assert_eq!(error.template_name(), Some("unused-card"), "{source}");
-        assert_eq!(error.location().unwrap().line, 2, "{source}");
+    for source in unchanged {
+        let artifact = compile(source, &common::make_locator(&[]));
+        for options in [NativeRenderOptions::default(), options()] {
+            assert_eq!(artifact.render_entry_json("{}", &options).unwrap(), source);
+        }
     }
+    let source = "<style data-fast-stylesheet=theme></style>";
+    let artifact = compile(source, &common::make_locator(&[]));
+    assert_eq!(
+        artifact.render_entry_json("{}", &options()).unwrap(),
+        "<style data-fast-stylesheet=theme nonce=\"request-nonce\"></style>"
+    );
+    let source = r#"<link rel="{{kind}}" data-fast-stylesheet="{{key}}">"#;
+    let artifact = compile(source, &common::make_locator(&[]));
+    assert_eq!(
+        artifact
+            .render_entry_json(r#"{"kind":"preload","key":"theme<&"}"#, &options())
+            .unwrap(),
+        "<link rel=\"preload\" data-fast-stylesheet=\"theme&lt;&amp;\">"
+    );
     let locator = common::make_locator_with_host_attrs(&[(
         "style-card",
         "",
         &[("DATA-FAST-STYLESHEET", None)],
     )]);
-    assert!(compile_server_artifact("", &locator).is_err());
+    let artifact = compile("", &locator);
+    assert_eq!(
+        artifact.render_host_json("style-card", "{}", &options()).unwrap(),
+        "<style-card DATA-FAST-STYLESHEET><template shadowrootmode=\"open\"></template></style-card>"
+    );
     let locator = Locator::from_template_definitions(HashMap::from([(
         "style-card".into(),
         (
@@ -666,7 +595,13 @@ fn markers_are_validated_eagerly_with_authored_locations() {
             vec![],
         ),
     )]));
-    assert!(compile_server_artifact("", &locator).is_err());
+    let artifact = compile("", &locator);
+    assert_eq!(
+        artifact
+            .render_shadow_json("style-card", "{}", &options())
+            .unwrap(),
+        "<template shadowrootmode=\"open\"></template>"
+    );
 }
 
 #[test]
@@ -677,8 +612,9 @@ fn unmarked_markup_and_marker_lookalikes_are_unchanged() {
         NativeRenderOptions::default(),
         options(),
         NativeRenderOptions {
-            style_nonce: Some("\n".into()),
-            stylesheet_urls: HashMap::from([("theme".into(), "javascript:ignored".into())]),
+            style: NativeStyleOptions {
+                nonce: Some("\n".into()),
+            },
             ..Default::default()
         },
     ] {
@@ -694,7 +630,9 @@ fn unmarked_markup_and_marker_lookalikes_are_unchanged() {
     for options in [
         options(),
         NativeRenderOptions {
-            style_nonce: Some("\ninvalid but unused".into()),
+            style: NativeStyleOptions {
+                nonce: Some("\ninvalid but unused".into()),
+            },
             ..Default::default()
         },
     ] {
@@ -752,7 +690,6 @@ fn schema_three_style_operations_are_strict_and_eagerly_gated() {
         json!({"type":"style-nonce","fallback":{"type":"attribute","name":"NONCE","path":["nonce"],"boolean":false,"primitive":false}}),
         json!({"type":"style-nonce","fallback":{"type":"conditional","condition":{"type":"truthy","path":["nonce"]},"html":" NONCE"}}),
         json!({"type":"style-nonce","fallback":{"type":"quoted","name":"nonce","parts":[{"type":"segment","path":["nonce"]}]}}),
-        json!({"type":"stylesheet-url","key":"theme"}),
     ] {
         for schema in [1, 2, 3] {
             let program = json!({
@@ -771,6 +708,7 @@ fn schema_three_style_operations_are_strict_and_eagerly_gated() {
         json!({"type":"style-nonce","fallback":{"type":"style-nonce"}}),
         json!({"type":"style-nonce","fallback":{"type":"attribute","name":"media","path":["value"],"boolean":false,"primitive":false}}),
         json!({"type":"style-nonce","fallback":{"type":"conditional","condition":{"type":"truthy","path":["nonce"]},"html":" href"}}),
+        json!({"type":"stylesheet-url","key":"theme"}),
         json!({"type":"stylesheet-url"}),
         json!({"type":"stylesheet-url","key":""}),
         json!({"type":"stylesheet-url","key":" "}),
@@ -816,8 +754,9 @@ fn escaped_styles_obey_exact_output_limits_and_recover_after_failures() {
     for markers_v2 in [false, true] {
         let options = NativeRenderOptions {
             markers_v2,
-            style_nonce: Some(format!("{}<&\"'é", "x".repeat(80))),
-            stylesheet_urls: HashMap::from([("theme".into(), "/css?x=\"&<>'".into())]),
+            style: NativeStyleOptions {
+                nonce: Some(format!("{}<&\"'é", "x".repeat(80))),
+            },
             ..Default::default()
         };
         let expected = artifact.render_entry_json("{}", &options).unwrap();

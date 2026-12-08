@@ -43,43 +43,45 @@ through `NativeRenderOptions`.
 
 ### Request-scoped styles
 
-Compile ordinary `<style>` elements and use
-`<link rel="stylesheet" data-fast-stylesheet="theme">` for keyed request
-stylesheet URLs. Supply values in the options for that render:
+Compile ordinary `<style>` elements. Supply the nonce separately from component
+state in the options for that render:
 
 ```rust
+use microsoft_fast_build::NativeStyleOptions;
+
 let options = NativeRenderOptions {
-    style_nonce: Some(response_nonce),
-    stylesheet_urls: [("theme".to_owned(), "/assets/theme.a1b2.css".to_owned())]
-        .into_iter()
-        .collect(),
+    style: NativeStyleOptions {
+        nonce: Some(response_nonce),
+    },
     ..NativeRenderOptions::default()
 };
 let html = program.render_entry_json("{}", &options)?;
 ```
 
 All typed, JSON and prepared-state render methods support these options.
-When `style_nonce` is supplied, every compiled `<style>` without an emitted nonce
+When `style.nonce` is supplied, every compiled `<style>` without an emitted nonce
 receives it. Existing authored nonces are preserved, including empty attributes
 and bound nonces. A binding that omits its nonce attribute falls back to the
-request nonce. Omitted `style_nonce` leaves nonce attributes unchanged; no custom
+request nonce. Omitted `style.nonce` leaves nonce attributes unchanged; no custom
 nonce marker is needed.
 
-The renderer emits escaped `nonce`/`href` attributes while generating HTML and
-consumes stylesheet markers; it never reparses or rewrites finished HTML.
-Marked links cannot also declare `href`; links require a static `rel` containing
-`stylesheet`, and keys must be nonempty static strings. Missing required stylesheet
-URLs or invalid used request values produce `invalid-options` with no partial output
-and do not affect later renders. Skipped branches do not require URLs, and unused
-URL entries do not select stylesheets.
+The renderer emits escaped `nonce` attributes while generating HTML;
+it never reparses or rewrites finished HTML. Nested composed styles and adopted-mode
+inline SSR fallbacks receive the same request context. Invalid used request values
+produce `invalid-options` with no partial output and do not affect later renders.
+Request values never enter compiled artifacts or mutate shared programs.
 
-Nonces must be nonempty without control characters. URLs must be nonempty
-relative or HTTP(S) URLs without controls, backslashes or surrounding whitespace.
-Applications own URL origin/path policy, nonce generation and matching CSP headers.
+Nonces must be nonempty without control characters. Supply them from trusted
+application request context. Applications own fresh unpredictable nonce generation
+and matching CSP headers.
 Preserved authored nonces must also be authorized by that policy.
 The options neither configure client-created styles nor perform stylesheet adoption
 or removal. Hydration binding counts do not change; inline `style` attributes
 and unescaped HTML bindings are not rewritten.
+See the [browser styling contract](../../packages/fast-build/README.md#browser-hydration-and-client-only-styles)
+for hydration ordering, client-only authorization and fallback retention.
+Runtime external URL resolution is deferred until its server/client contract is
+defined; static external stylesheet composition is unchanged.
 Recompile legacy schema-1/2 artifacts to enable automatic nonces. See the shared
 [migration index](../../packages/fast-build/docs/migration.md) for deployment compatibility.
 

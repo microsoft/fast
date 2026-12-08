@@ -231,7 +231,6 @@ fn common_prefix<'a>(mut paths: impl Iterator<Item = &'a [Segment]>) -> u8 {
 pub(super) enum Attribute {
     Literal(String),
     StyleNonce(Option<Box<Attribute>>),
-    StylesheetUrl(String),
     Conditional(Box<Condition>, String),
     Bound {
         name: String,
@@ -269,17 +268,6 @@ impl Attribute {
                     None
                 };
                 Self::StyleNonce(fallback)
-            }
-            "stylesheet-url" if schema >= 3 => {
-                fields(v, &["type", "key"])?;
-                let key = string(&v["key"])?;
-                if key.trim().is_empty()
-                    || key.contains(['{', '}'])
-                    || key.chars().any(char::is_control)
-                {
-                    return Err(());
-                }
-                Self::StylesheetUrl(key.into())
             }
             "conditional" => {
                 fields(v, &["type", "condition", "html"])?;
@@ -666,7 +654,6 @@ fn attribute_bytes(v: &V) -> Result<usize> {
             Some(fallback) => sequence_bytes([json_bytes(&v["type"]), attribute_bytes(fallback)]),
             None => sequence_bytes([json_bytes(&v["type"])]),
         },
-        "stylesheet-url" => sequence_bytes([json_bytes(&v["type"]), json_bytes(&v["key"])]),
         "attribute" => sequence_bytes([
             Ok(11),
             json_bytes(&v["name"]),

@@ -19,14 +19,18 @@ pub enum AttributeNameStrategy {
     None,
 }
 
+/// Request-local style values, separate from component state.
+#[derive(Clone, Debug, Default)]
+pub struct NativeStyleOptions {
+    /// Optional nonce for compiled styles without an emitted authored nonce.
+    pub nonce: Option<String>,
+}
+
 /// Request-local options. Limits bound recursive component expansion and output.
 #[derive(Clone, Debug)]
 pub struct NativeRenderOptions {
     pub markers_v2: bool,
-    /// Optional per-request nonce for compiled styles without an emitted authored nonce.
-    pub style_nonce: Option<String>,
-    /// Per-request URLs used only by explicitly keyed stylesheet links.
-    pub stylesheet_urls: HashMap<String, String>,
+    pub style: NativeStyleOptions,
     /// `None` selects every component; an empty vector selects none.
     pub dsd: Option<Vec<String>>,
     pub attribute_name_strategy: AttributeNameStrategy,
@@ -38,8 +42,7 @@ impl Default for NativeRenderOptions {
     fn default() -> Self {
         Self {
             markers_v2: false,
-            style_nonce: None,
-            stylesheet_urls: HashMap::new(),
+            style: NativeStyleOptions::default(),
             dsd: None,
             attribute_name_strategy: AttributeNameStrategy::CamelCase,
             max_output_bytes: 64 * 1024 * 1024,
@@ -73,23 +76,6 @@ fn invalid() -> NativeRenderError {
         "invalid-artifact",
         "Malformed FAST server executable artifact",
     )
-}
-
-fn valid_stylesheet_url(url: &str) -> bool {
-    if url.is_empty() || url.trim() != url || url.chars().any(|ch| ch.is_control() || ch == '\\') {
-        return false;
-    }
-    // A colon before any URL path/query/fragment separator introduces a scheme.
-    let prefix = url.split(['/', '?', '#']).next().unwrap();
-    if let Some((scheme, _)) = prefix.split_once(':') {
-        (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
-            && url[scheme.len() + 1..]
-                .strip_prefix("//")
-                .and_then(|rest| rest.split(['/', '?', '#']).next())
-                .is_some_and(|authority| !authority.is_empty())
-    } else {
-        true
-    }
 }
 
 /// An owned, immutable validated state snapshot, independent of any artifact.
@@ -968,7 +954,7 @@ impl<'a> Executor<'a> {
             Attribute::Literal(value) => self.push(value),
             Attribute::StyleNonce(Some(fallback)) => self.attr(fallback, root, loops),
             Attribute::StyleNonce(None) => {
-                let Some(nonce) = self.options.style_nonce.as_deref() else {
+                let Some(nonce) = self.options.style.nonce.as_deref() else {
                     return Ok(());
                 };
                 if nonce.is_empty() || nonce.chars().any(char::is_control) {
@@ -979,22 +965,6 @@ impl<'a> Executor<'a> {
                 }
                 self.push(" nonce=\"")?;
                 write_html_escaped(nonce, |span| self.push(span))?;
-                self.push("\"")
-            }
-            Attribute::StylesheetUrl(key) => {
-                let url = self
-                    .options
-                    .stylesheet_urls
-                    .get(key)
-                    .filter(|url| valid_stylesheet_url(url))
-                    .ok_or_else(|| {
-                        error(
-                            "invalid-options",
-                            format!("A safe stylesheet URL is required for key {key:?}"),
-                        )
-                    })?;
-                self.push(" href=\"")?;
-                write_html_escaped(url, |span| self.push(span))?;
                 self.push("\"")
             }
             Attribute::Conditional(test, value) => {

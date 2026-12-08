@@ -8,10 +8,13 @@ export interface NativeHostOptions {
     maxSteps?: number;
 }
 
-export interface NativeRequestOptions {
+export interface NativeStyleOptions {
     /** Fill missing nonces on compiled style elements; preserve authored nonces. */
-    styleNonce?: string;
-    stylesheetUrls?: Readonly<Record<string, string>>;
+    nonce?: string;
+}
+
+export interface NativeRequestOptions {
+    style?: NativeStyleOptions;
 }
 
 export interface NativeProgram {

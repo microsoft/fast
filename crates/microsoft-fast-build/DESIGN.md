@@ -65,24 +65,23 @@ Adjacent invariant tags/literals coalesce only when hydrated output is identical
 Dynamic attributes, whitespace differences, host semantics and marker counts
 retain executable operations.
 
-Style elements and `data-fast-stylesheet` links lower to schema-3 request-attribute
+Style elements lower to schema-3 request-attribute
 operations. Style tags retain optional nonce emission rather than coalescing into
 invariant literal writes. A supplied request nonce fills missing nonce attributes;
 existing emitted nonces remain unchanged, including bound values. Omitted bound
 nonce attributes can use the request fallback. Without a request nonce, existing
-serialization stays unchanged. Compilation validates stylesheet marker placement,
-static keys and conflicting/duplicate attributes. Stylesheet markers are consumed,
-not counted as hydration bindings. Execution resolves `NativeRenderOptions`
-`style_nonce`/`stylesheet_urls` separately from component state, escaping values
-through bounded writes. Missing required URLs or invalid used values fail with
+serialization stays unchanged. Nonce operations do not add hydration bindings.
+Execution resolves `NativeRenderOptions.style.nonce` separately from component
+state, escaping values through bounded writes. Invalid used values fail with
 `invalid-options`; no request values enter immutable artifact storage.
 Dynamic authored nonce recipes remain at their original attribute positions,
 wrapped in `style-nonce` operations. The attribute-list executor records whether
 they emitted bytes, then skips the trailing request nonce operation if so.
 Recipes run once; this neither parses serialized attributes nor rewrites output.
-Nonce values are nonempty without controls. URLs allow relative and HTTP(S) forms,
-but reject controls, backslashes, empty values and surrounding whitespace.
-Origin/path authorization and CSP headers remain application responsibilities.
+Nonce values are nonempty without controls.
+Trusted nonce generation, CSP headers and browser style attachment/handoff remain
+application responsibilities. Composed inline SSR fallback styles follow the same
+nonce path as authored styles across the component tree.
 The loader supports schemas 1, 2 and 3, with request attributes restricted to 3.
 
 Components reference a complete DSD template with optional ordered host-default

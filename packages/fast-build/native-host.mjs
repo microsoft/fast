@@ -296,8 +296,7 @@ function optionsJson(options = {}) {
     return `{${fields.join(",")}}`;
 }
 
-function requestOptionsJson(options) {
-    if (options === undefined) return undefined;
+function requestDescriptors(options) {
     if (
         options === null ||
         typeof options !== "object" ||
@@ -307,52 +306,41 @@ function requestOptionsJson(options) {
         throw invalidOptions();
     }
     const descriptors = Object.getOwnPropertyDescriptors(options);
-    const fields = [];
     for (const name of Reflect.ownKeys(descriptors)) {
         const descriptor = descriptors[name];
         if (!descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
             throw invalidOptions();
         }
+    }
+    return descriptors;
+}
+
+function requestOptionsJson(options) {
+    if (options === undefined) return undefined;
+    const descriptors = requestDescriptors(options);
+    const fields = [];
+    for (const name of Reflect.ownKeys(descriptors)) {
+        const descriptor = descriptors[name];
         const value = descriptor.value;
         switch (name) {
-            case "styleNonce":
-                if (
-                    value !== undefined &&
-                    (typeof value !== "string" || !value.isWellFormed())
-                ) {
-                    throw invalidOptions();
-                }
-                if (value !== undefined) {
-                    fields.push(`"styleNonce":${JSON.stringify(value)}`);
-                }
-                break;
-            case "stylesheetUrls": {
+            case "style": {
                 if (value === undefined) break;
-                if (
-                    value === null ||
-                    typeof value !== "object" ||
-                    types.isProxy(value) ||
-                    ![null, Object.prototype].includes(Object.getPrototypeOf(value))
-                ) {
-                    throw invalidOptions();
-                }
-                const entries = Object.getOwnPropertyDescriptors(value);
-                const urls = [];
+                const entries = requestDescriptors(value);
+                const style = [];
                 for (const key of Reflect.ownKeys(entries)) {
-                    const item = entries[key];
+                    const nonce = entries[key].value;
                     if (
-                        typeof key !== "string" ||
-                        !key.isWellFormed() ||
-                        !item.enumerable ||
-                        !Object.hasOwn(item, "value") ||
-                        typeof item.value !== "string" ||
-                        !item.value.isWellFormed()
+                        key !== "nonce" ||
+                        (nonce !== undefined &&
+                            (typeof nonce !== "string" || !nonce.isWellFormed()))
                     ) {
                         throw invalidOptions();
                     }
-                    urls.push(`${JSON.stringify(key)}:${JSON.stringify(item.value)}`);
+                    if (nonce !== undefined) {
+                        style.push(`"nonce":${JSON.stringify(nonce)}`);
+                    }
                 }
-                fields.push(`"stylesheetUrls":{${urls.join(",")}}`);
+                fields.push(`"style":{${style.join(",")}}`);
                 break;
             }
             default:

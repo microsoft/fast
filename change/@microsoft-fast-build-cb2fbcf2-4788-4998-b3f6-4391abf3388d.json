@@ -1,6 +1,6 @@
 {
   "type": "minor",
-  "comment": "Add request-scoped style nonces and stylesheet URLs to compiled native rendering.",
+  "comment": "Add per-render style context for request-scoped nonces throughout compiled native rendering.",
   "packageName": "@microsoft/fast-build",
   "email": "7559015+janechu@users.noreply.github.com",
   "dependentChangeType": "none"

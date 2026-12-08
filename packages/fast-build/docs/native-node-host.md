@@ -162,8 +162,8 @@ Deploy that addon explicitly with matching compiler/runtime dependencies.
 `renderHostJson(name, state)` and `renderShadowJson(name, state)` synchronously
 accept unshared Buffers containing strict UTF-8 JSON and return owned UTF-8 Buffers.
 Strings and objects are not accepted as state. Each method accepts an optional
-final `NativeRequestOptions` argument containing `styleNonce?: string` and
-`stylesheetUrls?: Readonly<Record<string, string>>`. These values are separate
+final `NativeRequestOptions` argument containing `style?: { nonce?: string }`.
+These values are separate
 from component state and are never retained by the program.
 Rust directly parses and validates the complete JSON request, including unused
 values, without a serde value-tree re-conversion, hashing or snapshot copy.
@@ -179,28 +179,25 @@ rejected without invoking getters or `toJSON`; budgets must be nonnegative safe
 integers. Omitted or `undefined` fields select defaults. Use separate program
 instances when requests require different policies.
 
-Request options and their stylesheet URL map must be plain own-data-property
+Request options and their nested style context must be plain own-data-property
 objects; accessors, proxies, symbols and invalid value types fail without
 executing application getters or serializers. Request style fields are not
-accepted in constructor options. Omitted request options supply no nonce or URLs.
+accepted in constructor options. Omitted request options supply no nonce.
 
-Compile ordinary `<style>` elements and
-`<link rel="stylesheet" data-fast-stylesheet="theme">`, then render with:
+Compile ordinary `<style>` elements, then render with:
 
 ```js
 const html = program.renderEntryJson(state, {
-    styleNonce: responseNonce,
-    stylesheetUrls: { theme: "/assets/theme.a1b2.css" },
+    style: { nonce: responseNonce },
 });
 ```
 
-`styleNonce` fills missing nonces on compiled style elements without a custom
+`style.nonce` fills missing nonces on compiled style elements without a custom
 marker. Existing emitted nonces are preserved; omitted nonce bindings can use the
-request fallback. Omitted `styleNonce` leaves nonce attributes unchanged.
-Only explicitly keyed links receive runtime stylesheet URLs, and their markers
-are consumed. Missing required URLs or invalid used request values produce
+request fallback. Omitted `style.nonce` leaves nonce attributes unchanged.
+Invalid used request values produce
 `invalid-options`; later requests remain usable.
-Nonce/URL escaping and semantic validation run in Rust during HTML generation.
+Nonce escaping and semantic validation run in Rust during HTML generation.
 For accepted values, markup restrictions and CSP/client responsibilities, see
 [request-scoped styles](../README.md#request-scoped-styles).
 

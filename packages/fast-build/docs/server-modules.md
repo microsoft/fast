@@ -33,8 +33,8 @@ Use `renderEntryJson(state)`, `renderTemplateJson(state)`,
 `renderHostJson(name, state)` or `renderShadowJson(name, state)`.
 All accept required unshared UTF-8 JSON Buffers and return independently owned
 UTF-8 Buffers synchronously. Decode output explicitly for string consumers.
-An optional final `NativeRequestOptions` argument supplies `styleNonce` and
-`stylesheetUrls` separately from state. These fields are request-local, not
+An optional final `NativeRequestOptions` argument supplies `style: { nonce }`
+separately from state. These fields are request-local, not
 constructor policy. See [request-scoped styles](../README.md#request-scoped-styles).
 
 Options are copied/validated at construction: `markersV2` defaults false,
@@ -132,8 +132,7 @@ is the closing tag delimiter. Attribute operations are literal text,
 `{ type: "conditional", condition, html }`, or `{ type: "quoted", name, parts }`.
 Quoted parts are literal operations or `{ type: "segment", path }`.
 Schema 3 additionally supports request style attributes for ordinary style
-elements and explicitly keyed stylesheet links: `{ type: "style-nonce" }` and
-`{ type: "stylesheet-url", key }`. Nonce emission is optional and fills only a
+elements: `{ type: "style-nonce" }`. Nonce emission is optional and fills only a
 missing nonce, preserving existing emitted attributes. These operations write
 escaped values without parsing output HTML or adding hydration bindings.
 Older schemas cannot carry them.
@@ -211,8 +210,8 @@ Native APIs are `render_entry(state, options)`, `render_template(state, options)
 They select entry, template-context, complete named-host and resolved-state DSD-fragment semantics. `NativeRenderOptions` uses `markers_v2`,
 `attribute_name_strategy: AttributeNameStrategy::{CamelCase,None}` and
 `dsd: Option<Vec<String>>` (`None` all, `Some(vec![])` none).
-Request style values use `style_nonce: Option<String>` and
-`stylesheet_urls: HashMap<String, String>` in the same per-call options.
+Request style values use `style: NativeStyleOptions`, whose `nonce` is an
+`Option<String>`, in the same per-call options.
 There is no implicit state; pass an empty object when appropriate.
 `parse_render_state` validates request JSON, or construct the public `JsonValue`
 type directly. Ordinary calls and snapshot construction reject nonfinite numbers even in unused state and

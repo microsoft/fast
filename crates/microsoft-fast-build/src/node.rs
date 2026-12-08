@@ -1,10 +1,12 @@
 //! Synchronous JSON-only Node-API transport; execution stays in `native`.
-use crate::{AttributeNameStrategy, CompiledArtifact, NativeRenderError, NativeRenderOptions};
+use crate::{
+    AttributeNameStrategy, CompiledArtifact, NativeRenderError, NativeRenderOptions,
+    NativeStyleOptions,
+};
 use napi::{bindgen_prelude::Buffer, Error, Result};
 use napi_derive::napi;
 use serde::Deserialize;
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 #[napi(object)]
 pub struct NativeHostInfo {
@@ -60,18 +62,45 @@ fn options(input: &str) -> Result<NativeRenderOptions, String> {
             .max_output_bytes
             .unwrap_or(defaults.max_output_bytes),
         max_steps: options.max_steps.unwrap_or(defaults.max_steps),
-        style_nonce: None,
-        stylesheet_urls: HashMap::new(),
+        style: NativeStyleOptions::default(),
     })
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RequestOptions {
+    #[serde(default, deserialize_with = "request_style")]
+    style: StyleOptions,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StyleOptions {
     #[serde(default, deserialize_with = "request_nonce")]
-    style_nonce: Option<String>,
-    #[serde(default)]
-    stylesheet_urls: HashMap<String, String>,
+    nonce: Option<String>,
+}
+
+fn request_style<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<StyleOptions, D::Error> {
+    struct StyleVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for StyleVisitor {
+        type Value = StyleOptions;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a style options object")
+        }
+
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            map: M,
+        ) -> std::result::Result<Self::Value, M::Error> {
+            StyleOptions::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+        }
+    }
+
+    deserializer.deserialize_map(StyleVisitor)
 }
 
 fn request_nonce<'de, D: serde::Deserializer<'de>>(
@@ -96,8 +125,9 @@ fn request_options(
     let request: RequestOptions = serde_json::from_str(&input)
         .map_err(|e| Error::new("invalid-options".to_owned(), e.to_string()))?;
     let mut options = defaults.clone();
-    options.style_nonce = request.style_nonce;
-    options.stylesheet_urls = request.stylesheet_urls;
+    options.style = NativeStyleOptions {
+        nonce: request.style.nonce,
+    };
     Ok(Cow::Owned(options))
 }
 
@@ -176,5 +206,76 @@ impl NativeProgram {
         render(state, |json| {
             self.artifact.render_shadow_json(&name, json, &options)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_style_options_accept_only_nested_nonce() {
+        let defaults = NativeRenderOptions::default();
+        for input in ["{}", r#"{"style":{}}"#, r#"{"style":{"nonce":"request"}}"#] {
+            let options = request_options(&defaults, Some(input.into())).unwrap();
+            assert_eq!(
+                options.style.nonce.as_deref(),
+                input.contains("\"request\"").then_some("request")
+            );
+        }
+        assert!(matches!(
+            request_options(&defaults, None).unwrap(),
+            Cow::Borrowed(_)
+        ));
+        assert!(defaults.style.nonce.is_none());
+    }
+
+    #[test]
+    fn request_style_options_reject_flat_removed_and_invalid_fields() {
+        let defaults = NativeRenderOptions::default();
+        for input in [
+            "null",
+            "[]",
+            r#"{"nonce":"request"}"#,
+            r#"{"styleNonce":"request"}"#,
+            r#"{"style_nonce":"request"}"#,
+            r#"{"stylesheetUrls":{}}"#,
+            r#"{"style":null}"#,
+            r#"{"style":[]}"#,
+            r#"{"style":["request"]}"#,
+            r#"{"style":"request"}"#,
+            r#"{"style":{"nonce":null}}"#,
+            r#"{"style":{"nonce":42}}"#,
+            r#"{"style":{"nonce":true}}"#,
+            r#"{"style":{"nonce":[]}}"#,
+            r#"{"style":{"nonce":{}}}"#,
+            r#"{"style":{"stylesheetUrls":{}}}"#,
+            r#"{"style":{"extra":false}}"#,
+            r#"{"style":{"nonce":"first","nonce":"second"}}"#,
+            r#"{"style":{"nonce":"request"},"styleNonce":"flat"}"#,
+        ] {
+            assert_eq!(
+                request_options(&defaults, Some(input.into()))
+                    .unwrap_err()
+                    .status,
+                "invalid-options",
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
+    fn request_nonce_value_validation_remains_lazy() {
+        let defaults = NativeRenderOptions::default();
+        for input in [
+            r#"{"style":{"nonce":""}}"#,
+            r#"{"style":{"nonce":"bad\nnonce"}}"#,
+        ] {
+            // Correctly typed strings are validated only if rendering uses them.
+            assert!(request_options(&defaults, Some(input.into())).is_ok());
+        }
+        for input in [r#"{"style":{}}"#, r#"{"style":{"nonce":"request"}}"#] {
+            assert_eq!(options(input).unwrap_err().status, "invalid-options");
+        }
     }
 }

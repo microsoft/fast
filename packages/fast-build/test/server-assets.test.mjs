@@ -165,7 +165,7 @@ test("style artifacts persist request-independent programs and reuse unchanged b
     await inDirectory(directory => {
         const output = path.join(directory, "server.artifact.json");
         const source = {
-            entry: '<style>p{color:red}</style><style nonce="authored">b{color:blue}</style><link rel="stylesheet" data-fast-stylesheet="theme">',
+            entry: '<style>p{color:red}</style><style nonce="authored">b{color:blue}</style><link rel="stylesheet" href="/theme.css">',
         };
         writeServerArtifact(output, source);
         const before = snapshot(output);
@@ -174,19 +174,14 @@ test("style artifacts persist request-independent programs and reuse unchanged b
             assert.equal(
                 program
                     .renderEntryJson(Buffer.from("{}"), {
-                        styleNonce: `nonce-${suffix}`,
-                        stylesheetUrls: { theme: `/theme-${suffix}.css` },
+                        style: { nonce: `nonce-${suffix}` },
                     })
                     .toString("utf8"),
-                `<style nonce="nonce-${suffix}">p{color:red}</style><style nonce="authored">b{color:blue}</style><link rel="stylesheet" href="/theme-${suffix}.css">`,
+                `<style nonce="nonce-${suffix}">p{color:red}</style><style nonce="authored">b{color:blue}</style><link rel="stylesheet" href="/theme.css">`,
             );
             assert.equal(
-                program
-                    .renderEntryJson(Buffer.from("{}"), {
-                        stylesheetUrls: { theme: `/theme-${suffix}.css` },
-                    })
-                    .toString("utf8"),
-                `<style>p{color:red}</style><style nonce="authored">b{color:blue}</style><link rel="stylesheet" href="/theme-${suffix}.css">`,
+                program.renderEntryJson(Buffer.from("{}")).toString("utf8"),
+                '<style>p{color:red}</style><style nonce="authored">b{color:blue}</style><link rel="stylesheet" href="/theme.css">',
             );
         }
         assert.deepEqual(withoutCompiler(output, source), { reused: true });

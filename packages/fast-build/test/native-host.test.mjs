@@ -251,6 +251,7 @@ test("constructor options are strict and request budgets reset after every call"
         { dsd: Array(1) },
         { dsd: Object.assign([], { extra: true }) },
         { attributeNameStrategy: "bad" },
+        { style: { nonce: "request-only" } },
         { styleNonce: "request-only" },
         { stylesheetUrls: { theme: "/request-only.css" } },
     ]) {
@@ -305,7 +306,7 @@ test("request option shapes reject user code and preserve validation order", () 
         throw new Error("User code must not run.");
     };
     const proxy = new Proxy({}, { ownKeys: trap, getPrototypeOf: trap, get: trap });
-    const accessor = Object.defineProperty({}, "theme", {
+    const accessor = Object.defineProperty({}, "nonce", {
         enumerable: true,
         get: trap,
     });
@@ -316,31 +317,38 @@ test("request option shapes reject user code and preserve validation order", () 
         new Date(),
         proxy,
         {
-            get styleNonce() {
+            get style() {
                 return trap();
             },
         },
         { [Symbol("field")]: "" },
-        Object.defineProperty({}, "styleNonce", { value: "hidden" }),
+        Object.defineProperty({}, "style", { value: {} }),
+        Object.create({ style: {} }),
         { toJSON: trap },
         { markersV2: true },
         { maxOutputBytes: 1 },
-        { styleNonce: null },
-        { styleNonce: 1 },
-        { styleNonce: "\ud800" },
-        { stylesheetUrls: null },
-        { stylesheetUrls: [] },
-        { stylesheetUrls: new Map() },
-        { stylesheetUrls: proxy },
-        { stylesheetUrls: accessor },
-        { stylesheetUrls: Object.create({ theme: "/inherited.css" }) },
-        { stylesheetUrls: { [Symbol("theme")]: "/theme.css" } },
-        { stylesheetUrls: Object.defineProperty({}, "theme", { value: "/hidden.css" }) },
-        { stylesheetUrls: { theme: undefined } },
-        { stylesheetUrls: { theme: 1 } },
-        { stylesheetUrls: { theme: "\ud800" } },
-        { stylesheetUrls: { "\ud800": "/theme.css" } },
-        { stylesheetUrls: { toJSON: trap } },
+        { styleNonce: "legacy" },
+        { stylesheetUrls: {} },
+        { style: null },
+        { style: [] },
+        { style: "nonce" },
+        { style: new Map() },
+        { style: new Date() },
+        { style: proxy },
+        { style: accessor },
+        { style: Object.create({ nonce: "inherited" }) },
+        { style: { [Symbol("nonce")]: "hidden" } },
+        { style: Object.defineProperty({}, "nonce", { value: "hidden" }) },
+        { style: { nonce: null } },
+        { style: { nonce: 1 } },
+        { style: { nonce: "\ud800" } },
+        { style: { nonce: "\udfff" } },
+        { style: { nonce: new String("boxed") } },
+        { style: { "\ud800": "invalid" } },
+        { style: { styleNonce: "legacy" } },
+        { style: { stylesheetUrls: {} } },
+        { style: { unknown: undefined } },
+        { style: { toJSON: trap } },
     ];
     const program = new NativeProgram(artifact);
     for (const context of contexts) {
@@ -356,9 +364,12 @@ test("request option shapes reject user code and preserve validation order", () 
             undefined,
             {},
             Object.create(null),
-            { styleNonce: undefined, stylesheetUrls: undefined },
-            { stylesheetUrls: Object.create(null) },
-            { styleNonce: "", stylesheetUrls: { theme: "javascript:unused" } },
+            { style: undefined },
+            { style: {} },
+            { style: Object.create(null) },
+            { style: { nonce: undefined } },
+            { style: { nonce: "" } },
+            { style: { nonce: "unused😀" } },
         ]) {
             assert.deepEqual(
                 render(program, context, input, request),
@@ -388,14 +399,18 @@ test("raw addon strictly parses per-call JSON without modifying constructor poli
         '{"unknown":1}',
         '{"markersV2":true}',
         '{"maxSteps":0}',
-        '{"styleNonce":null}',
-        '{"styleNonce":1}',
-        '{"styleNonce":"\\ud800"}',
-        '{"stylesheetUrls":null}',
-        '{"stylesheetUrls":[]}',
-        '{"stylesheetUrls":{"theme":null}}',
-        '{"stylesheetUrls":{"theme":1}}',
-        '{"stylesheetUrls":{"theme":"\\ud800"}}',
+        '{"styleNonce":"legacy"}',
+        '{"stylesheetUrls":{}}',
+        '{"style":null}',
+        '{"style":[]}',
+        '{"style":"nonce"}',
+        '{"style":{"nonce":null}}',
+        '{"style":{"nonce":1}}',
+        '{"style":{"nonce":"\\ud800"}}',
+        '{"style":{"nonce":"\\udfff"}}',
+        '{"style":{"unknown":1}}',
+        '{"style":{"styleNonce":"legacy"}}',
+        '{"style":{"stylesheetUrls":{}}}',
     ]) {
         for (const context of contexts) {
             assert.throws(
@@ -412,8 +427,9 @@ test("raw addon strictly parses per-call JSON without modifying constructor poli
     for (const request of [
         "{}",
         " \n\t{}\r",
-        '{"styleNonce":"unused","stylesheetUrls":{"__proto__":"/own.css"}}',
-        '{"styleNonce":"","stylesheetUrls":{"theme":"javascript:unused"}}',
+        '{"style":{}}',
+        '{"style":{"nonce":"unused😀"}}',
+        '{"style":{"nonce":""}}',
     ]) {
         for (const context of contexts) {
             assert.deepEqual(
@@ -423,6 +439,7 @@ test("raw addon strictly parses per-call JSON without modifying constructor poli
         }
     }
     for (const options of [
+        '{"style":{"nonce":"constructor-disallowed"}}',
         '{"styleNonce":"constructor-disallowed"}',
         '{"stylesheetUrls":{"theme":"/constructor-disallowed.css"}}',
     ]) {
@@ -432,13 +449,11 @@ test("raw addon strictly parses per-call JSON without modifying constructor poli
     }
 });
 
-test("compiled style nonces and keyed URLs are request-local across all four methods and marker modes", {
+test("compiled style nonces are request-local across all four methods and marker modes", {
     skip: !existsSync(new URL("../wasm/microsoft_fast_build.js", import.meta.url)),
 }, () => {
     const content =
         "<style>:host{color:red}</style>" +
-        '<link rel="stylesheet" data-fast-stylesheet="theme">' +
-        '<link rel="stylesheet" data-fast-stylesheet="__proto__">' +
         '<style nonce="fixed">p{color:blue}</style>' +
         '<link rel="stylesheet" href="/fixed.css"><p>{{label}}</p>';
     const bytes = Buffer.from(
@@ -447,70 +462,54 @@ test("compiled style nonces and keyed URLs are request-local across all four met
     const state = Buffer.from(
         JSON.stringify({
             label: "component state",
-            styleNonce: "not-request-data",
-            stylesheetUrls: { theme: "/not-request-data.css" },
+            style: { nonce: "not-request-data" },
         }),
     );
     const first = Object.freeze({
-        styleNonce: `first"'&<>`,
-        stylesheetUrls: Object.freeze(
-            Object.assign(Object.create(null), {
-                theme: `/theme.css?q="'&<>`,
-                ["__proto__"]: "/own.css",
-            }),
-        ),
+        style: Object.freeze({ nonce: `first"'&<>😀` }),
     });
     const second = {
-        styleNonce: "second",
-        stylesheetUrls: JSON.parse('{"theme":"/second.css","__proto__":"/next.css"}'),
+        style: { nonce: "second" },
     };
     for (const markersV2 of [false, true]) {
         const options = Object.freeze({ markersV2 });
         const program = new NativeProgram(bytes, options);
         for (const context of contexts) {
-            for (const missing of [
-                undefined,
-                {},
-                { styleNonce: "only-nonce" },
-                { styleNonce: "no-own-key", stylesheetUrls: { theme: "/theme.css" } },
-                { ...first, styleNonce: "" },
-                { ...first, styleNonce: "invalid\nnonce" },
-                {
-                    ...first,
-                    stylesheetUrls: {
-                        ...first.stylesheetUrls,
-                        theme: "javascript:invalid",
-                    },
-                },
-                {
-                    ...first,
-                    stylesheetUrls: { ...first.stylesheetUrls, theme: " /theme.css" },
-                },
+            for (const invalid of [
+                { style: { nonce: "" } },
+                { style: { nonce: "invalid\nnonce" } },
             ]) {
-                assert.throws(() => render(program, context, state, missing), {
+                assert.throws(() => render(program, context, state, invalid), {
                     code: "invalid-options",
                 });
             }
             const output = render(program, context, state, first);
             const html = output.toString();
-            assert.ok(html.includes('nonce="first&quot;&#39;&amp;&lt;&gt;"'), html);
-            assert.ok(
-                html.includes('href="/theme.css?q=&quot;&#39;&amp;&lt;&gt;"'),
-                html,
-            );
-            assert.ok(html.includes('href="/own.css"'), html);
+            assert.ok(html.includes('nonce="first&quot;&#39;&amp;&lt;&gt;😀"'), html);
             assert.ok(html.includes('<style nonce="fixed">p{color:blue}</style>'), html);
             assert.ok(html.includes('<link rel="stylesheet" href="/fixed.css">'), html);
-            assert.ok(!html.includes("data-fast-style"), html);
+            second.style.nonce = "second";
             const next = render(program, context, state, second).toString();
             assert.ok(next.includes('nonce="second"'), next);
-            assert.ok(next.includes('href="/second.css"'), next);
-            assert.ok(next.includes('href="/next.css"'), next);
             assert.ok(!next.includes("first"), next);
+            second.style.nonce = "reused";
+            const reused = render(program, context, state, second).toString();
+            assert.ok(reused.includes('nonce="reused"'), reused);
+            assert.ok(!reused.includes("second"), reused);
             assert.deepEqual(render(program, context, state, first), output);
-            const withoutNonce = render(program, context, state, {
-                stylesheetUrls: first.stylesheetUrls,
-            }).toString();
+            const withoutNonce = render(program, context, state).toString();
+            for (const request of [
+                undefined,
+                {},
+                { style: undefined },
+                { style: {} },
+                { style: { nonce: undefined } },
+            ]) {
+                assert.deepEqual(
+                    render(program, context, state, request),
+                    Buffer.from(withoutNonce),
+                );
+            }
             assert.ok(
                 withoutNonce.includes("<style>:host{color:red}</style>"),
                 withoutNonce,
@@ -519,16 +518,9 @@ test("compiled style nonces and keyed URLs are request-local across all four met
                 withoutNonce.includes('<style nonce="fixed">p{color:blue}</style>'),
                 withoutNonce,
             );
-            assert.ok(
-                withoutNonce.includes('href="/theme.css?q=&quot;&#39;&amp;&lt;&gt;"'),
-                withoutNonce,
-            );
-            assert.ok(withoutNonce.includes('href="/own.css"'), withoutNonce);
+            assert.ok(withoutNonce.includes('href="/fixed.css"'), withoutNonce);
             assert.ok(!withoutNonce.includes("first"), withoutNonce);
             assert.ok(!withoutNonce.includes("not-request-data"), withoutNonce);
-            assert.throws(() => render(program, context, state), {
-                code: "invalid-options",
-            });
             const bounded = new NativeProgram(bytes, {
                 markersV2,
                 maxOutputBytes: output.length,
@@ -537,8 +529,7 @@ test("compiled style nonces and keyed URLs are request-local across all four met
             assert.throws(
                 () =>
                     render(bounded, context, state, {
-                        ...first,
-                        styleNonce: "x".repeat(output.length + 1),
+                        style: { nonce: "x".repeat(output.length + 1) },
                     }),
                 { code: "render-limit" },
             );
@@ -552,7 +543,10 @@ test("compiled style nonces and keyed URLs are request-local across all four met
             render(raw, context, state, JSON.stringify(second)),
             render(new NativeProgram(bytes), context, state, second),
         );
-        assert.throws(() => render(raw, context, state), { code: "invalid-options" });
+        assert.deepEqual(
+            render(raw, context, state),
+            render(new NativeProgram(bytes), context, state),
+        );
     }
 });
 
@@ -594,9 +588,9 @@ test("authored dynamic style nonces are preserved with optional request fallback
                     const state = Buffer.from(JSON.stringify({ authored }));
                     for (const request of [
                         undefined,
-                        { styleNonce: "request" },
-                        { styleNonce: "" },
-                        { styleNonce: "invalid\nnonce" },
+                        { style: { nonce: "request" } },
+                        { style: { nonce: "" } },
+                        { style: { nonce: "invalid\nnonce" } },
                     ]) {
                         const html = render(program, context, state, request).toString();
                         const opening = html.match(/<style\b[^>]*>/)?.[0];
@@ -615,7 +609,7 @@ test("authored dynamic style nonces are preserved with optional request fallback
                     assert.ok(!/\bnonce(?:=|[ >])/.test(unchanged), unchanged);
                     assert.ok(unchanged.includes("p{color:red}</style>"), unchanged);
                     const fallback = render(program, context, state, {
-                        styleNonce: "request",
+                        style: { nonce: "request" },
                     }).toString();
                     assert.equal(
                         fallback
@@ -625,9 +619,9 @@ test("authored dynamic style nonces are preserved with optional request fallback
                         'nonce="request"',
                         fallback,
                     );
-                    for (const styleNonce of ["", "invalid\nnonce"]) {
+                    for (const nonce of ["", "invalid\nnonce"]) {
                         assert.throws(
-                            () => render(program, context, state, { styleNonce }),
+                            () => render(program, context, state, { style: { nonce } }),
                             {
                                 code: "invalid-options",
                             },

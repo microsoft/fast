@@ -51,7 +51,6 @@ fn encode_attribute(v: &V) -> V {
                 json!({"type":"style-nonce"})
             }
         }
-        "stylesheet-url" => json!({"type":"stylesheet-url","key":v[1]}),
         "attribute" => {
             json!({"type":"attribute","name":v[1],"path":v[2],"boolean":v[3],"primitive":v[4]})
         }

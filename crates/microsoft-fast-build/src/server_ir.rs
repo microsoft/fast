@@ -180,10 +180,6 @@ fn attributes(raw: &str, strip: bool, mode: u8, style_markers: bool) -> Vec<Valu
     let mut parts = Vec::new();
     let nonce = style_markers && needs_style_nonce(raw);
     for attr in parse_element_attribute_parts(raw) {
-        if style_markers && attr.name.eq_ignore_ascii_case("data-fast-stylesheet") {
-            parts.push(json!(["stylesheet-url", attr.value.unwrap()]));
-            continue;
-        }
         if !strip || !client_only(&attr.name) {
             let recipe = attribute(&attr.name, attr.value.as_deref(), &attr.raw, mode);
             if nonce
@@ -228,61 +224,9 @@ fn literal_style_tag(raw: &str, nonce: bool) -> Vec<Value> {
     ]
 }
 
-fn request_style(raw: &str) -> Result<bool, RenderError> {
-    let attrs = parse_element_attribute_parts(raw);
-    let markers = attrs
-        .iter()
-        .filter(|a| a.name.eq_ignore_ascii_case("data-fast-stylesheet"))
-        .collect::<Vec<_>>();
-    if markers.is_empty() {
-        return Ok(false);
-    }
-    let invalid = || {
-        RenderError::InvalidTemplateMetadata {
-        message: "Invalid request-scoped stylesheet marker: use one marker on a stylesheet link without an existing href; stylesheet keys and rel must be static".into(),
-    }
-    };
-    if markers.len() != 1 {
-        return Err(invalid());
-    }
-    let marker = markers[0];
-    let tag = crate::attribute::read_tag_name(raw, 0).ok_or_else(invalid)?;
-    if !tag.eq_ignore_ascii_case("link")
-        || attrs.iter().any(|a| {
-            a.name
-                .trim_start_matches(['?', ':'])
-                .eq_ignore_ascii_case("href")
-        })
-    {
-        return Err(invalid());
-    }
-    if !marker.value.as_deref().is_some_and(|v| {
-        !v.trim().is_empty() && !v.contains(['{', '}']) && !v.chars().any(char::is_control)
-    }) {
-        return Err(invalid());
-    }
-    let rel = attrs
-        .iter()
-        .filter(|a| a.name.eq_ignore_ascii_case("rel"))
-        .collect::<Vec<_>>();
-    if rel.len() != 1
-        || !rel[0].value.as_deref().is_some_and(|v| {
-            !v.contains(['{', '}'])
-                && v.split_ascii_whitespace()
-                    .any(|token| token.eq_ignore_ascii_case("stylesheet"))
-        })
-    {
-        return Err(invalid());
-    }
-    Ok(true)
-}
-
-// Record source contexts where HTML-looking style markers are literal data.
+// Record source contexts where HTML-looking style elements are literal data.
 // The ordinary scanner's legacy binding behavior remains unchanged.
-fn inert_style_ranges(
-    source: &str,
-    style_markers: bool,
-) -> Result<Vec<std::ops::Range<usize>>, RenderError> {
+fn inert_style_ranges(source: &str) -> Vec<std::ops::Range<usize>> {
     let mut ranges = Vec::new();
     let code_mask = crate::code_escape::mask_code_sample_elements(source);
     let mut pos = 0;
@@ -302,8 +246,6 @@ fn inert_style_ranges(
         let code_sample = code_mask.as_bytes()[at] == b' ';
         if code_sample {
             ranges.push(at..end);
-        } else if style_markers && !name.is_empty() {
-            request_style(&source[at..end]).map_err(|e| e.at(source, at))?;
         }
         pos = end;
         if source.as_bytes().get(at + 1) != Some(&b'/')
@@ -331,7 +273,7 @@ fn inert_style_ranges(
             ranges.push(end..pos);
         }
     }
-    Ok(ranges)
+    ranges
 }
 
 fn resolved_tag(raw: &str, strip: bool, style_markers: bool) -> Vec<Value> {
@@ -345,8 +287,6 @@ fn resolved_tag(raw: &str, strip: bool, style_markers: bool) -> Vec<Value> {
 
 fn tag(source: &str, tag: &Tag, style_markers: bool) -> Result<Value, RenderError> {
     let raw = &source[tag.range.clone()];
-    let request_style =
-        style_markers && request_style(raw).map_err(|e| e.at(source, tag.range.start))?;
     let nonce = style_markers && needs_style_nonce(raw);
     let ending = if raw.trim_end().ends_with("/>") {
         " />"
@@ -355,14 +295,14 @@ fn tag(source: &str, tag: &Tag, style_markers: bool) -> Result<Value, RenderErro
     } else {
         ""
     };
-    let plain = if tag.double_bindings == 0 && !request_style {
+    let plain = if tag.double_bindings == 0 {
         literal_style_tag(raw, nonce)
     } else {
         let mut parts = resolved_tag(raw, false, style_markers);
         append(&mut parts, literal(ending));
         parts
     };
-    let hydrated = if tag.total_bindings == 0 && !request_style {
+    let hydrated = if tag.total_bindings == 0 {
         literal_style_tag(&tag.stripped, nonce)
     } else {
         let mut parts = resolved_tag(raw, true, style_markers);
@@ -421,7 +361,7 @@ impl Lowerer<'_> {
             .at(source, 0));
         }
         let mut ops = Vec::new();
-        let inert = inert_style_ranges(source, style_markers)?;
+        let inert = inert_style_ranges(source);
         let enabled_at = |at| style_markers && !inert.iter().any(|range| range.contains(&at));
         for instruction in InstructionCursor::new(source, Some(self.locator)) {
             let op = match instruction {
@@ -429,19 +369,9 @@ impl Lowerer<'_> {
                 Instruction::Tag(t) => {
                     let raw = &source[t.range.clone()];
                     let enabled = enabled_at(t.range.start);
-                    if !enabled
-                        && parse_element_attribute_parts(raw)
-                            .iter()
-                            .any(|a| a.name.eq_ignore_ascii_case("data-fast-stylesheet"))
-                    {
-                        // Do not turn marker-looking attributes in raw text/comments
-                        // into request operations, including invalid-looking examples.
-                        literal(raw)
-                    } else if t.total_bindings == 0
+                    if t.total_bindings == 0
                         && raw == t.stripped
-                        && (!enabled
-                            || (!needs_style_nonce(raw)
-                                && !request_style(raw).map_err(|e| e.at(source, t.range.start))?))
+                        && (!enabled || !needs_style_nonce(raw))
                     {
                         literal(raw)
                     } else {
@@ -527,9 +457,6 @@ impl Lowerer<'_> {
         depth: usize,
         style_markers: bool,
     ) -> Result<Value, RenderError> {
-        if style_markers {
-            request_style(&el.base).map_err(|e| e.at(source, el.at))?;
-        }
         let children = el
             .children
             .as_ref()
@@ -640,19 +567,6 @@ pub(crate) fn lower(entry: &str, locator: &Locator) -> Result<Value, RenderError
     names.sort_unstable();
     let mut components = serde_json::Map::new();
     for name in names {
-        for attrs in [
-            locator.get_host_attributes(name),
-            locator.get_shadowroot_attributes(name),
-        ] {
-            if attrs
-                .iter()
-                .any(|(name, _)| name.eq_ignore_ascii_case("data-fast-stylesheet"))
-            {
-                return Err(RenderError::InvalidTemplateMetadata {
-                    message: "Request-scoped stylesheet markers are only valid on stylesheet link elements".into(),
-                }.at(locator.authored_template(name).unwrap(), 0).in_template(name));
-            }
-        }
         let shadow = compiler
             .plan(locator.get_template(name).unwrap(), 0, true)
             .map_err(|e| {
