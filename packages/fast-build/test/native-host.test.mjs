@@ -432,11 +432,11 @@ test("raw addon strictly parses per-call JSON without modifying constructor poli
     }
 });
 
-test("compiled style markers are request-local across all four methods and marker modes", {
+test("compiled style nonces and keyed URLs are request-local across all four methods and marker modes", {
     skip: !existsSync(new URL("../wasm/microsoft_fast_build.js", import.meta.url)),
 }, () => {
     const content =
-        "<style data-fast-style-nonce>:host{color:red}</style>" +
+        "<style>:host{color:red}</style>" +
         '<link rel="stylesheet" data-fast-stylesheet="theme">' +
         '<link rel="stylesheet" data-fast-stylesheet="__proto__">' +
         '<style nonce="fixed">p{color:blue}</style>' +
@@ -472,7 +472,6 @@ test("compiled style markers are request-local across all four methods and marke
                 undefined,
                 {},
                 { styleNonce: "only-nonce" },
-                { stylesheetUrls: first.stylesheetUrls },
                 { styleNonce: "no-own-key", stylesheetUrls: { theme: "/theme.css" } },
                 { ...first, styleNonce: "" },
                 { ...first, styleNonce: "invalid\nnonce" },
@@ -509,6 +508,24 @@ test("compiled style markers are request-local across all four methods and marke
             assert.ok(next.includes('href="/next.css"'), next);
             assert.ok(!next.includes("first"), next);
             assert.deepEqual(render(program, context, state, first), output);
+            const withoutNonce = render(program, context, state, {
+                stylesheetUrls: first.stylesheetUrls,
+            }).toString();
+            assert.ok(
+                withoutNonce.includes("<style>:host{color:red}</style>"),
+                withoutNonce,
+            );
+            assert.ok(
+                withoutNonce.includes('<style nonce="fixed">p{color:blue}</style>'),
+                withoutNonce,
+            );
+            assert.ok(
+                withoutNonce.includes('href="/theme.css?q=&quot;&#39;&amp;&lt;&gt;"'),
+                withoutNonce,
+            );
+            assert.ok(withoutNonce.includes('href="/own.css"'), withoutNonce);
+            assert.ok(!withoutNonce.includes("first"), withoutNonce);
+            assert.ok(!withoutNonce.includes("not-request-data"), withoutNonce);
             assert.throws(() => render(program, context, state), {
                 code: "invalid-options",
             });
@@ -536,6 +553,90 @@ test("compiled style markers are request-local across all four methods and marke
             render(new NativeProgram(bytes), context, state, second),
         );
         assert.throws(() => render(raw, context, state), { code: "invalid-options" });
+    }
+});
+
+test("authored dynamic style nonces are preserved with optional request fallback", {
+    skip: !existsSync(new URL("../wasm/microsoft_fast_build.js", import.meta.url)),
+}, () => {
+    for (const { attribute, present, absent } of [
+        {
+            attribute: 'nonce="{{authored}}"',
+            present: [
+                [`authored"'&<>`, 'nonce="authored&quot;&#39;&amp;&lt;&gt;"'],
+                ["", 'nonce=""'],
+            ],
+            absent: [{}, { authored: null }],
+        },
+        {
+            attribute: 'nonce="prefix-{{authored}}"',
+            present: [
+                ["value", 'nonce="prefix-value"'],
+                ["", 'nonce="prefix-"'],
+            ],
+            absent: [{}, { authored: null }],
+        },
+        {
+            attribute: '?nonce="{{authored}}"',
+            present: [[true, "nonce"]],
+            absent: [{}, { authored: null }, { authored: false }],
+        },
+    ]) {
+        const bytes = Buffer.from(
+            compileServerArtifact("<test-card></test-card>", {
+                "test-card": `<style ${attribute}>p{color:red}</style>`,
+            }),
+        );
+        for (const markersV2 of [false, true]) {
+            const program = new NativeProgram(bytes, { markersV2 });
+            for (const context of contexts) {
+                for (const [authored, expected] of present) {
+                    const state = Buffer.from(JSON.stringify({ authored }));
+                    for (const request of [
+                        undefined,
+                        { styleNonce: "request" },
+                        { styleNonce: "" },
+                        { styleNonce: "invalid\nnonce" },
+                    ]) {
+                        const html = render(program, context, state, request).toString();
+                        const opening = html.match(/<style\b[^>]*>/)?.[0];
+                        assert.ok(opening, html);
+                        assert.equal(
+                            opening.match(/\bnonce(?:="[^"]*")?/g)?.join(" "),
+                            expected,
+                            html,
+                        );
+                        assert.ok(!html.includes("request"), html);
+                    }
+                }
+                for (const source of absent) {
+                    const state = Buffer.from(JSON.stringify(source));
+                    const unchanged = render(program, context, state).toString();
+                    assert.ok(!/\bnonce(?:=|[ >])/.test(unchanged), unchanged);
+                    assert.ok(unchanged.includes("p{color:red}</style>"), unchanged);
+                    const fallback = render(program, context, state, {
+                        styleNonce: "request",
+                    }).toString();
+                    assert.equal(
+                        fallback
+                            .match(/<style\b[^>]*>/)?.[0]
+                            .match(/\bnonce="[^"]*"/g)
+                            ?.join(" "),
+                        'nonce="request"',
+                        fallback,
+                    );
+                    for (const styleNonce of ["", "invalid\nnonce"]) {
+                        assert.throws(
+                            () => render(program, context, state, { styleNonce }),
+                            {
+                                code: "invalid-options",
+                            },
+                        );
+                    }
+                    assert.equal(render(program, context, state).toString(), unchanged);
+                }
+            }
+        }
     }
 });
 

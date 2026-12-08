@@ -178,81 +178,101 @@ fn attribute(name: &str, val: Option<&str>, raw: &str, mode: u8) -> Value {
 
 fn attributes(raw: &str, strip: bool, mode: u8, style_markers: bool) -> Vec<Value> {
     let mut parts = Vec::new();
+    let nonce = style_markers && needs_style_nonce(raw);
     for attr in parse_element_attribute_parts(raw) {
-        if style_markers && attr.name.eq_ignore_ascii_case("data-fast-style-nonce") {
-            parts.push(json!(["style-nonce"]));
-            continue;
-        }
         if style_markers && attr.name.eq_ignore_ascii_case("data-fast-stylesheet") {
             parts.push(json!(["stylesheet-url", attr.value.unwrap()]));
             continue;
         }
         if !strip || !client_only(&attr.name) {
-            append(
-                &mut parts,
-                attribute(&attr.name, attr.value.as_deref(), &attr.raw, mode),
-            );
+            let recipe = attribute(&attr.name, attr.value.as_deref(), &attr.raw, mode);
+            if nonce
+                && (attr.name.eq_ignore_ascii_case("nonce")
+                    || (attr.name.eq_ignore_ascii_case("?nonce") && recipe[0] == "conditional"))
+            {
+                parts.push(json!(["style-nonce", recipe]));
+            } else {
+                append(&mut parts, recipe);
+            }
         }
     }
+    if nonce {
+        parts.push(json!(["style-nonce"]));
+    }
     parts
+}
+
+fn needs_style_nonce(raw: &str) -> bool {
+    crate::attribute::read_tag_name(raw, 0).is_some_and(|name| name.eq_ignore_ascii_case("style"))
+        && !parse_element_attribute_parts(raw).iter().any(|attr| {
+            attr.name.eq_ignore_ascii_case("nonce")
+                && attribute(&attr.name, attr.value.as_deref(), &attr.raw, 0)[0] == "literal"
+        })
+}
+
+fn literal_style_tag(raw: &str, nonce: bool) -> Vec<Value> {
+    if !nonce {
+        return vec![literal(raw)];
+    }
+    let mut at = raw.len() - usize::from(raw.ends_with('>'));
+    if raw[..at].ends_with('/') {
+        at -= 1;
+    }
+    while at > 0 && raw.as_bytes()[at - 1].is_ascii_whitespace() {
+        at -= 1;
+    }
+    vec![
+        literal(&raw[..at]),
+        json!(["style-nonce"]),
+        literal(&raw[at..]),
+    ]
 }
 
 fn request_style(raw: &str) -> Result<bool, RenderError> {
     let attrs = parse_element_attribute_parts(raw);
     let markers = attrs
         .iter()
-        .filter(|a| {
-            a.name.eq_ignore_ascii_case("data-fast-style-nonce")
-                || a.name.eq_ignore_ascii_case("data-fast-stylesheet")
-        })
+        .filter(|a| a.name.eq_ignore_ascii_case("data-fast-stylesheet"))
         .collect::<Vec<_>>();
     if markers.is_empty() {
         return Ok(false);
     }
     let invalid = || {
         RenderError::InvalidTemplateMetadata {
-        message: "Invalid request-scoped style marker: use one marker on a style or stylesheet link, without an existing nonce/href; stylesheet keys and rel must be static".into(),
+        message: "Invalid request-scoped stylesheet marker: use one marker on a stylesheet link without an existing href; stylesheet keys and rel must be static".into(),
     }
     };
     if markers.len() != 1 {
         return Err(invalid());
     }
     let marker = markers[0];
-    let nonce = marker.name.eq_ignore_ascii_case("data-fast-style-nonce");
     let tag = crate::attribute::read_tag_name(raw, 0).ok_or_else(invalid)?;
-    let target = if nonce { "nonce" } else { "href" };
-    if !tag.eq_ignore_ascii_case(if nonce { "style" } else { "link" })
+    if !tag.eq_ignore_ascii_case("link")
         || attrs.iter().any(|a| {
             a.name
                 .trim_start_matches(['?', ':'])
-                .eq_ignore_ascii_case(target)
+                .eq_ignore_ascii_case("href")
         })
     {
         return Err(invalid());
     }
-    if nonce {
-        if marker.value.as_deref().is_some_and(|v| !v.is_empty()) {
-            return Err(invalid());
-        }
-    } else {
-        if !marker.value.as_deref().is_some_and(|v| {
-            !v.trim().is_empty() && !v.contains(['{', '}']) && !v.chars().any(char::is_control)
-        }) {
-            return Err(invalid());
-        }
-        let rel = attrs
-            .iter()
-            .filter(|a| a.name.eq_ignore_ascii_case("rel"))
-            .collect::<Vec<_>>();
-        if rel.len() != 1
-            || !rel[0].value.as_deref().is_some_and(|v| {
-                !v.contains(['{', '}'])
-                    && v.split_ascii_whitespace()
-                        .any(|token| token.eq_ignore_ascii_case("stylesheet"))
-            })
-        {
-            return Err(invalid());
-        }
+    if !marker.value.as_deref().is_some_and(|v| {
+        !v.trim().is_empty() && !v.contains(['{', '}']) && !v.chars().any(char::is_control)
+    }) {
+        return Err(invalid());
+    }
+    let rel = attrs
+        .iter()
+        .filter(|a| a.name.eq_ignore_ascii_case("rel"))
+        .collect::<Vec<_>>();
+    if rel.len() != 1
+        || !rel[0].value.as_deref().is_some_and(|v| {
+            !v.contains(['{', '}'])
+                && v.split_ascii_whitespace()
+                    .any(|token| token.eq_ignore_ascii_case("stylesheet"))
+        })
+    {
+        return Err(invalid());
     }
     Ok(true)
 }
@@ -327,6 +347,7 @@ fn tag(source: &str, tag: &Tag, style_markers: bool) -> Result<Value, RenderErro
     let raw = &source[tag.range.clone()];
     let request_style =
         style_markers && request_style(raw).map_err(|e| e.at(source, tag.range.start))?;
+    let nonce = style_markers && needs_style_nonce(raw);
     let ending = if raw.trim_end().ends_with("/>") {
         " />"
     } else if raw.trim_end().ends_with('>') {
@@ -335,14 +356,14 @@ fn tag(source: &str, tag: &Tag, style_markers: bool) -> Result<Value, RenderErro
         ""
     };
     let plain = if tag.double_bindings == 0 && !request_style {
-        vec![literal(raw)]
+        literal_style_tag(raw, nonce)
     } else {
         let mut parts = resolved_tag(raw, false, style_markers);
         append(&mut parts, literal(ending));
         parts
     };
     let hydrated = if tag.total_bindings == 0 && !request_style {
-        vec![literal(&tag.stripped)]
+        literal_style_tag(&tag.stripped, nonce)
     } else {
         let mut parts = resolved_tag(raw, true, style_markers);
         if tag.total_bindings == 0 {
@@ -409,10 +430,9 @@ impl Lowerer<'_> {
                     let raw = &source[t.range.clone()];
                     let enabled = enabled_at(t.range.start);
                     if !enabled
-                        && parse_element_attribute_parts(raw).iter().any(|a| {
-                            a.name.eq_ignore_ascii_case("data-fast-style-nonce")
-                                || a.name.eq_ignore_ascii_case("data-fast-stylesheet")
-                        })
+                        && parse_element_attribute_parts(raw)
+                            .iter()
+                            .any(|a| a.name.eq_ignore_ascii_case("data-fast-stylesheet"))
                     {
                         // Do not turn marker-looking attributes in raw text/comments
                         // into request operations, including invalid-looking examples.
@@ -420,7 +440,8 @@ impl Lowerer<'_> {
                     } else if t.total_bindings == 0
                         && raw == t.stripped
                         && (!enabled
-                            || !request_style(raw).map_err(|e| e.at(source, t.range.start))?)
+                            || (!needs_style_nonce(raw)
+                                && !request_style(raw).map_err(|e| e.at(source, t.range.start))?))
                     {
                         literal(raw)
                     } else {
@@ -623,12 +644,12 @@ pub(crate) fn lower(entry: &str, locator: &Locator) -> Result<Value, RenderError
             locator.get_host_attributes(name),
             locator.get_shadowroot_attributes(name),
         ] {
-            if attrs.iter().any(|(name, _)| {
-                name.eq_ignore_ascii_case("data-fast-style-nonce")
-                    || name.eq_ignore_ascii_case("data-fast-stylesheet")
-            }) {
+            if attrs
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("data-fast-stylesheet"))
+            {
                 return Err(RenderError::InvalidTemplateMetadata {
-                    message: "Request-scoped style markers are only valid on style and stylesheet link elements".into(),
+                    message: "Request-scoped stylesheet markers are only valid on stylesheet link elements".into(),
                 }.at(locator.authored_template(name).unwrap(), 0).in_template(name));
             }
         }

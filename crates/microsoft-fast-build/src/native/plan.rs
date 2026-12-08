@@ -230,7 +230,7 @@ fn common_prefix<'a>(mut paths: impl Iterator<Item = &'a [Segment]>) -> u8 {
 #[derive(Debug)]
 pub(super) enum Attribute {
     Literal(String),
-    StyleNonce,
+    StyleNonce(Option<Box<Attribute>>),
     StylesheetUrl(String),
     Conditional(Box<Condition>, String),
     Bound {
@@ -247,8 +247,28 @@ impl Attribute {
         Ok(match string(&v["type"])? {
             "literal" => Self::Literal(literal(v)?.into()),
             "style-nonce" if schema >= 3 => {
-                fields(v, &["type"])?;
-                Self::StyleNonce
+                let fallback = if let Some(fallback) = v.get("fallback") {
+                    fields(v, &["type", "fallback"])?;
+                    // Only ordinary recipes can report an authored nonce. In
+                    // particular, recursive request operations are not accepted.
+                    let valid = match fallback["type"].as_str() {
+                        Some("attribute" | "quoted") => fallback["name"]
+                            .as_str()
+                            .is_some_and(|name| name.eq_ignore_ascii_case("nonce")),
+                        Some("conditional") => fallback["html"]
+                            .as_str()
+                            .is_some_and(|html| html.eq_ignore_ascii_case(" nonce")),
+                        _ => false,
+                    };
+                    if !valid {
+                        return Err(());
+                    }
+                    Some(Box::new(Self::load(fallback, schema)?))
+                } else {
+                    fields(v, &["type"])?;
+                    None
+                };
+                Self::StyleNonce(fallback)
             }
             "stylesheet-url" if schema >= 3 => {
                 fields(v, &["type", "key"])?;
@@ -642,7 +662,10 @@ fn condition_bytes(v: &V) -> Result<usize> {
 fn attribute_bytes(v: &V) -> Result<usize> {
     match string(&v["type"])? {
         "literal" => sequence_bytes([Ok(9), json_bytes(&v["html"])]),
-        "style-nonce" => sequence_bytes([json_bytes(&v["type"])]),
+        "style-nonce" => match v.get("fallback") {
+            Some(fallback) => sequence_bytes([json_bytes(&v["type"]), attribute_bytes(fallback)]),
+            None => sequence_bytes([json_bytes(&v["type"])]),
+        },
         "stylesheet-url" => sequence_bytes([json_bytes(&v["type"]), json_bytes(&v["key"])]),
         "attribute" => sequence_bytes([
             Ok(11),

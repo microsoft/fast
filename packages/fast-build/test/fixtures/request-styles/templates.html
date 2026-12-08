@@ -1,18 +1,18 @@
 <f-template name="request-style-card">
     <template>
-        <style data-fast-style-nonce>
+        <style>
         .inline {
             color: rgb(0, 0, 255);
         }
         </style>
         <link rel="stylesheet" data-fast-stylesheet="theme">
-        <style>
+        <style nonce="YXV0aG9yZWQtc3R5bGVz">
         .blocked {
             color: rgb(255, 0, 0);
         }
         </style>
         <p class="inline">{{ label }}</p>
         <p class="external">External stylesheet</p>
-        <p class="blocked">Unmarked style</p>
+        <p class="blocked">Authored nonce blocked by CSP</p>
     </template>
 </f-template>

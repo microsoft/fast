@@ -161,11 +161,11 @@ test("schema-2 cache hits stay reusable without a compiler", async () => {
     });
 });
 
-test("marked style artifacts persist request-independent programs and reuse unchanged bytes", async () => {
+test("style artifacts persist request-independent programs and reuse unchanged bytes", async () => {
     await inDirectory(directory => {
         const output = path.join(directory, "server.artifact.json");
         const source = {
-            entry: '<style data-fast-style-nonce>p{color:red}</style><link rel="stylesheet" data-fast-stylesheet="theme">',
+            entry: '<style>p{color:red}</style><style nonce="authored">b{color:blue}</style><link rel="stylesheet" data-fast-stylesheet="theme">',
         };
         writeServerArtifact(output, source);
         const before = snapshot(output);
@@ -178,7 +178,15 @@ test("marked style artifacts persist request-independent programs and reuse unch
                         stylesheetUrls: { theme: `/theme-${suffix}.css` },
                     })
                     .toString("utf8"),
-                `<style nonce="nonce-${suffix}">p{color:red}</style><link rel="stylesheet" href="/theme-${suffix}.css">`,
+                `<style nonce="nonce-${suffix}">p{color:red}</style><style nonce="authored">b{color:blue}</style><link rel="stylesheet" href="/theme-${suffix}.css">`,
+            );
+            assert.equal(
+                program
+                    .renderEntryJson(Buffer.from("{}"), {
+                        stylesheetUrls: { theme: `/theme-${suffix}.css` },
+                    })
+                    .toString("utf8"),
+                `<style>p{color:red}</style><style nonce="authored">b{color:blue}</style><link rel="stylesheet" href="/theme-${suffix}.css">`,
             );
         }
         assert.deepEqual(withoutCompiler(output, source), { reused: true });

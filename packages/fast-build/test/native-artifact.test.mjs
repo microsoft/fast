@@ -39,55 +39,57 @@ test("request style fixtures produce working shadow styles under a nonce CSP", a
         );
         for (const markersV2 of [false, true]) {
             const program = new NativeProgram(artifact, { markersV2 });
-            const html = program
-                .renderEntryJson(Buffer.from('{"label":"Styled on the server"}'), {
-                    styleNonce: "cmVxdWVzdC1zdHlsZXM=",
-                    stylesheetUrls: { theme: "/theme.css?theme=light&v=1" },
-                })
-                .toString("utf8");
-            await page.route("http://fast.test/", route =>
-                route.fulfill({
-                    contentType: "text/html",
-                    headers: {
-                        "Content-Security-Policy":
-                            "style-src 'self' 'nonce-cmVxdWVzdC1zdHlsZXM='",
-                    },
-                    body: html,
-                }),
-            );
-            await page.goto("http://fast.test/");
-            await page.waitForFunction(
-                () =>
-                    getComputedStyle(
-                        document
-                            .querySelector("request-style-card")
-                            .shadowRoot.querySelector(".external"),
-                    ).color === "rgb(0, 128, 0)",
-            );
-            const result = await page.evaluate(() => {
-                const shadow = document.querySelector("request-style-card").shadowRoot;
-                return {
-                    label: shadow.querySelector(".inline").textContent,
-                    inline: getComputedStyle(shadow.querySelector(".inline")).color,
-                    external: getComputedStyle(shadow.querySelector(".external")).color,
-                    blocked: getComputedStyle(shadow.querySelector(".blocked")).color,
-                    nonce: shadow.querySelector("style").nonce,
-                    href: shadow.querySelector("link").getAttribute("href"),
-                    markers: shadow.querySelectorAll(
-                        "[data-fast-style-nonce], [data-fast-stylesheet]",
-                    ).length,
-                };
-            });
-            assert.deepEqual(result, {
-                label: "Styled on the server",
-                inline: "rgb(0, 0, 255)",
-                external: "rgb(0, 128, 0)",
-                blocked: "rgb(0, 0, 0)",
-                nonce: "cmVxdWVzdC1zdHlsZXM=",
-                href: "/theme.css?theme=light&v=1",
-                markers: 0,
-            });
-            await page.unroute("http://fast.test/");
+            for (const styleNonce of ["cmVxdWVzdC1zdHlsZXM=", undefined]) {
+                const html = program
+                    .renderEntryJson(Buffer.from('{"label":"Styled on the server"}'), {
+                        styleNonce,
+                        stylesheetUrls: { theme: "/theme.css?theme=light&v=1" },
+                    })
+                    .toString("utf8");
+                await page.route("http://fast.test/", route =>
+                    route.fulfill({
+                        contentType: "text/html",
+                        headers: {
+                            "Content-Security-Policy":
+                                "style-src 'self' 'nonce-cmVxdWVzdC1zdHlsZXM='",
+                        },
+                        body: html,
+                    }),
+                );
+                await page.goto("http://fast.test/");
+                await page.waitForFunction(
+                    () =>
+                        getComputedStyle(
+                            document
+                                .querySelector("request-style-card")
+                                .shadowRoot.querySelector(".external"),
+                        ).color === "rgb(0, 128, 0)",
+                );
+                const result = await page.evaluate(() => {
+                    const shadow =
+                        document.querySelector("request-style-card").shadowRoot;
+                    return {
+                        label: shadow.querySelector(".inline").textContent,
+                        inline: getComputedStyle(shadow.querySelector(".inline")).color,
+                        external: getComputedStyle(shadow.querySelector(".external"))
+                            .color,
+                        blocked: getComputedStyle(shadow.querySelector(".blocked")).color,
+                        nonce: shadow.querySelector("style").nonce,
+                        authoredNonce: shadow.querySelectorAll("style")[1].nonce,
+                        href: shadow.querySelector("link").getAttribute("href"),
+                    };
+                });
+                assert.deepEqual(result, {
+                    label: "Styled on the server",
+                    inline: styleNonce ? "rgb(0, 0, 255)" : "rgb(0, 0, 0)",
+                    external: "rgb(0, 128, 0)",
+                    blocked: "rgb(0, 0, 0)",
+                    nonce: styleNonce ?? "",
+                    authoredNonce: "YXV0aG9yZWQtc3R5bGVz",
+                    href: "/theme.css?theme=light&v=1",
+                });
+                await page.unroute("http://fast.test/");
+            }
         }
     } finally {
         await browser.close();

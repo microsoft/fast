@@ -128,10 +128,10 @@ See the [migration index](https://github.com/microsoft/fast/blob/main/packages/f
 
 ### Request-scoped style attributes
 
-Opt individual compiled elements into request style values:
+Use ordinary style elements and explicitly keyed stylesheet links:
 
 ```html
-<style data-fast-style-nonce>:host { display: block; }</style>
+<style>:host { display: block; }</style>
 <link rel="stylesheet" data-fast-stylesheet="theme">
 ```
 
@@ -145,13 +145,18 @@ const bytes = program.renderEntryJson(state, {
 ```
 
 All four render methods accept this optional final request-options argument.
-The renderer emits escaped `nonce`/`href` attributes while generating HTML and
-consumes the opt-in markers. Unmarked elements and hydration binding counts stay
-unchanged. Marked styles cannot also declare `nonce`; marked links cannot also
+With `styleNonce`, the renderer fills missing nonces on compiled `<style>`
+elements, without requiring a custom marker. Existing authored nonces are
+preserved, including bound nonces; a binding that omits its nonce can use the
+request fallback. Omitting `styleNonce` leaves nonce attributes unchanged.
+The renderer emits escaped values during HTML generation, not by rewriting
+finished HTML. Stylesheet link markers are consumed; those links cannot also
 declare `href` and require a static `rel` containing `stylesheet`. Missing required
-values fail the render without partial output or affecting subsequent requests.
+URLs or invalid used values fail without partial output or affecting subsequent
+requests. Hydration binding counts stay unchanged.
 
-Applications generate a fresh nonce and set the matching CSP header. URL values
+Applications generate a fresh nonce and set the matching CSP header; preserved
+authored nonces must also be authorized by that policy. URL values
 must be relative or HTTP(S); the application additionally controls allowed
 origins and paths. These server options do not configure client-created styles
 or perform stylesheet adoption/removal. See the

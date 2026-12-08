@@ -80,12 +80,15 @@ selection and hydration counts retain executable boundaries. The standard
 DSD serializer selects nonempty authored `shadowrootmode`, defaulting to
 `"open"`; other forwarded attributes retain their serialization.
 
-Explicit `data-fast-style-nonce` and `data-fast-stylesheet` markers keep targeted
-style/link opening tags structured even without state bindings. Schema-3 attribute
-operations resolve a request nonce or keyed URL through the shared Rust executor;
-markers never count as hydration bindings and are not emitted. Compilation rejects
-conflicting target attributes, duplicate markers and invalid marker placement.
-Missing/invalid targeted values fail with `invalid-options`. Attribute escaping
+Compiled style opening tags retain optional nonce operations even without state
+bindings. A request nonce fills only missing nonce attributes; emitted authored
+nonces remain unchanged. When a bound nonce is omitted, the request nonce can
+supply the fallback. Without a request nonce, existing serialization is preserved.
+Explicit `data-fast-stylesheet` markers keep targeted link opening tags structured.
+Schema-3 attribute operations resolve the nonce or keyed URL through the shared
+Rust executor without adding hydration bindings. Stylesheet markers are consumed;
+compilation rejects conflicting hrefs, duplicate markers and invalid placement.
+Missing required URLs or invalid used request values fail with `invalid-options`. Attribute escaping
 and output limits use the existing bounded writer; literal HTML is never reparsed.
 Request URLs permit relative and HTTP(S) forms, rejecting controls, backslashes,
 empty values and surrounding whitespace. Applications own origin/path policy.

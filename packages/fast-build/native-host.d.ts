@@ -9,6 +9,7 @@ export interface NativeHostOptions {
 }
 
 export interface NativeRequestOptions {
+    /** Fill missing nonces on compiled style elements; preserve authored nonces. */
     styleNonce?: string;
     stylesheetUrls?: Readonly<Record<string, string>>;
 }

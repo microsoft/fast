@@ -184,7 +184,7 @@ objects; accessors, proxies, symbols and invalid value types fail without
 executing application getters or serializers. Request style fields are not
 accepted in constructor options. Omitted request options supply no nonce or URLs.
 
-Compile `<style data-fast-style-nonce>` and
+Compile ordinary `<style>` elements and
 `<link rel="stylesheet" data-fast-stylesheet="theme">`, then render with:
 
 ```js
@@ -194,8 +194,12 @@ const html = program.renderEntryJson(state, {
 });
 ```
 
-Only explicitly marked elements receive attributes, and the markers are consumed.
-Missing required values produce `invalid-options`; later requests remain usable.
+`styleNonce` fills missing nonces on compiled style elements without a custom
+marker. Existing emitted nonces are preserved; omitted nonce bindings can use the
+request fallback. Omitted `styleNonce` leaves nonce attributes unchanged.
+Only explicitly keyed links receive runtime stylesheet URLs, and their markers
+are consumed. Missing required URLs or invalid used request values produce
+`invalid-options`; later requests remain usable.
 Nonce/URL escaping and semantic validation run in Rust during HTML generation.
 For accepted values, markup restrictions and CSP/client responsibilities, see
 [request-scoped styles](../README.md#request-scoped-styles).

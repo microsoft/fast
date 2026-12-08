@@ -20,7 +20,7 @@ fn options() -> NativeRenderOptions {
 
 #[test]
 fn all_render_paths_escape_request_styles_without_hydration_bindings() {
-    let source = r#"<style DATA-FAST-STYLE-NONCE>a{content:"{{literal}} <link data-fast-stylesheet=ignored>"}</style><link REL="alternate StyleSheet" DATA-FAST-STYLESHEET="theme">"#;
+    let source = r#"<style>a{content:"{{literal}} <link data-fast-stylesheet=ignored>"}</style><link REL="alternate StyleSheet" DATA-FAST-STYLESHEET="theme">"#;
     let locator = common::make_locator(&[("style-card", source)]);
     let artifact = compile(source, &locator);
     let prepared = PreparedState::from_json("{}").unwrap();
@@ -82,9 +82,12 @@ fn all_render_paths_escape_request_styles_without_hydration_bindings() {
 
 #[test]
 fn request_attributes_preserve_other_bindings_and_hydration_slots() {
-    let source = r#"<style data-fast-style-nonce media="{{media}}" @load="{loaded()}">p{color:red}</style><link rel=stylesheet data-fast-stylesheet=theme media="{{media}}">"#;
+    let source = r#"<style media="{{media}}" @load="{loaded()}">p{color:red}</style><link rel=stylesheet data-fast-stylesheet=theme media="{{media}}">"#;
     let baseline = source
-        .replace("data-fast-style-nonce", r#"nonce="request-nonce""#)
+        .replace(
+            r#"@load="{loaded()}">"#,
+            r#"@load="{loaded()}" nonce="request-nonce">"#,
+        )
         .replace("data-fast-stylesheet=theme", r#"href="/theme.css""#);
     let artifact = compile(source, &common::make_locator(&[("style-card", source)]));
     let expected = compile(
@@ -126,10 +129,312 @@ fn request_attributes_preserve_other_bindings_and_hydration_slots() {
 }
 
 #[test]
+fn omitted_nonce_preserves_literal_tag_bytes_and_authored_nonces() {
+    let unchanged = [
+        "<style>p{color:red}</style>",
+        "<STYLE  media = 'screen'\n\t >p{color:red}</STYLE>",
+        "<style  />",
+        "<STYLE\n/>",
+        "<style/>",
+        "<style NONCE>p{color:red}</style>",
+        "<style nonce=''>p{color:red}</style>",
+        "<style NoNcE = \"authored\"  >p{color:red}</style>",
+        "<style nonce=first NONCE=second></style>",
+    ];
+    for source in unchanged {
+        let artifact = compile(source, &common::make_locator(&[]));
+        for markers_v2 in [false, true] {
+            let omitted = NativeRenderOptions {
+                markers_v2,
+                ..Default::default()
+            };
+            for result in [
+                artifact.render_entry_json("{}", &omitted),
+                artifact.render_template_json("{}", &omitted),
+            ] {
+                let expected = source.replace("{{value}}", "");
+                assert_eq!(result.unwrap(), expected, "{source}");
+            }
+            if source.to_ascii_lowercase().contains("nonce") {
+                let supplied = NativeRenderOptions {
+                    style_nonce: Some("\ninvalid but unused".into()),
+                    ..omitted
+                };
+                assert_eq!(
+                    artifact.render_entry_json("{}", &supplied).unwrap(),
+                    source.replace("{{value}}", ""),
+                    "{source}"
+                );
+            }
+        }
+    }
+    for (source, expected) in [
+        (
+            "<STYLE  media = 'screen'\n\t >",
+            "<STYLE  media = 'screen' nonce=\"request-nonce\"\n\t >",
+        ),
+        ("<style  />", "<style nonce=\"request-nonce\"  />"),
+        ("<STYLE\n/>", "<STYLE nonce=\"request-nonce\"\n/>"),
+        ("<style/>", "<style nonce=\"request-nonce\"/>"),
+    ] {
+        let artifact = compile(source, &common::make_locator(&[]));
+        assert_eq!(
+            artifact.render_entry_json("{}", &options()).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn authored_dynamic_nonces_are_evaluated_once_and_only_missing_values_use_fallback() {
+    for (attribute, states) in [
+        (
+            r#"nonce="prefix-{{nonce}}-{{other}}""#,
+            vec![
+                (r#"{"nonce":"one","other":"two"}"#, "emitted"),
+                (r#"{"nonce":false,"other":0}"#, "emitted"),
+                (r#"{"nonce":"one","other":null}"#, ""),
+                (r#"{"nonce":null,"other":"two"}"#, ""),
+                ("{}", ""),
+            ],
+        ),
+        (
+            r#"NoNcE="{{nonce}}""#,
+            vec![
+                (r#"{"nonce":"authored<&"}"#, r#" NoNcE="authored&lt;&amp;""#),
+                (r#"{"nonce":""}"#, r#" NoNcE="""#),
+                (r#"{"nonce":false}"#, r#" NoNcE="false""#),
+                (r#"{"nonce":42}"#, r#" NoNcE="42""#),
+                (r#"{"nonce":{}}"#, r#" NoNcE="[Object]""#),
+                (r#"{"nonce":[]}"#, r#" NoNcE="[Array]""#),
+                (r#"{"nonce":null}"#, ""),
+                ("{}", ""),
+            ],
+        ),
+        (
+            r#"?NoNcE="{{nonce}}""#,
+            vec![
+                (r#"{"nonce":true}"#, " NoNcE"),
+                (r#"{"nonce":"authored"}"#, " NoNcE"),
+                (r#"{"nonce":false}"#, ""),
+                (r#"{"nonce":null}"#, ""),
+                ("{}", ""),
+            ],
+        ),
+    ] {
+        let source =
+            format!(r#"<style media="{{{{media}}}}" {attribute} title="{{{{title}}}}"></style>"#);
+        let artifact = compile(&source, &common::make_locator(&[("style-card", &source)]));
+        // A differently named ordinary tag provides the pre-nonce attribute
+        // serialization and hydration contract without duplicating its rules.
+        let ordinary = source.replace("style", "ordinary");
+        let baseline = compile(
+            &ordinary,
+            &common::make_locator(&[("style-card", &ordinary)]),
+        );
+        for markers_v2 in [false, true] {
+            for (state, emitted) in &states {
+                let prepared = PreparedState::from_json(state).unwrap();
+                let omitted = NativeRenderOptions {
+                    markers_v2,
+                    ..Default::default()
+                };
+                let expected = baseline
+                    .render_entry_json(state, &omitted)
+                    .unwrap()
+                    .replace("ordinary", "style");
+                assert_eq!(
+                    artifact.render_entry_json(state, &omitted).unwrap(),
+                    expected
+                );
+                let supplied = NativeRenderOptions {
+                    style_nonce: Some("request-nonce".into()),
+                    ..omitted.clone()
+                };
+                // Request fallback is appended after the authored attributes,
+                // before the compiler-owned hydration marker and tag ending.
+                let actual = artifact.render_entry_json(state, &supplied).unwrap();
+                if emitted.is_empty() {
+                    assert_eq!(actual.replace(" nonce=\"request-nonce\"", ""), expected);
+                    assert_eq!(actual.matches("nonce=\"request-nonce\"").count(), 1);
+                } else {
+                    assert_eq!(actual, expected);
+                }
+                assert_eq!(
+                    artifact
+                        .render_entry_prepared(&prepared, &supplied)
+                        .unwrap(),
+                    actual
+                );
+                for (rendered, reference) in [
+                    (
+                        artifact.render_template_json(state, &supplied),
+                        baseline.render_template_json(state, &omitted),
+                    ),
+                    (
+                        artifact.render_template_prepared(&prepared, &supplied),
+                        baseline.render_template_prepared(&prepared, &omitted),
+                    ),
+                    (
+                        artifact.render_shadow_json("style-card", state, &supplied),
+                        baseline.render_shadow_json("style-card", state, &omitted),
+                    ),
+                    (
+                        artifact.render_shadow_prepared("style-card", &prepared, &supplied),
+                        baseline.render_shadow_prepared("style-card", &prepared, &omitted),
+                    ),
+                    (
+                        artifact.render_host_json("style-card", state, &supplied),
+                        baseline.render_host_json("style-card", state, &omitted),
+                    ),
+                    (
+                        artifact.render_host_prepared("style-card", &prepared, &supplied),
+                        baseline.render_host_prepared("style-card", &prepared, &omitted),
+                    ),
+                ] {
+                    let rendered = rendered.unwrap();
+                    let reference = reference.unwrap().replace("ordinary", "style");
+                    if emitted.is_empty() {
+                        assert_eq!(rendered.replace(" nonce=\"request-nonce\"", ""), reference);
+                        assert_eq!(rendered.matches("nonce=\"request-nonce\"").count(), 1);
+                    } else {
+                        assert_eq!(rendered, reference);
+                    }
+                }
+                let invalid = NativeRenderOptions {
+                    style_nonce: Some("\n".into()),
+                    ..supplied.clone()
+                };
+                let result = artifact.render_entry_json(state, &invalid);
+                if emitted.is_empty() {
+                    assert_eq!(result.unwrap_err().code, "invalid-options");
+                } else {
+                    assert_eq!(result.unwrap(), expected);
+                }
+                assert_eq!(
+                    artifact
+                        .render_entry_json(
+                            state,
+                            &NativeRenderOptions {
+                                max_output_bytes: actual.len(),
+                                ..supplied.clone()
+                            }
+                        )
+                        .unwrap(),
+                    actual
+                );
+                assert_eq!(
+                    artifact
+                        .render_entry_json(
+                            state,
+                            &NativeRenderOptions {
+                                max_output_bytes: actual.len() - 1,
+                                ..supplied.clone()
+                            }
+                        )
+                        .unwrap_err()
+                        .code,
+                    "render-limit"
+                );
+            }
+        }
+    }
+    let artifact = compile(
+        r#"<style nonce="{{first}}" title=x ?NONCE="{{second}}"></style>"#,
+        &common::make_locator(&[]),
+    );
+    for (state, expected) in [
+        (
+            r#"{"first":null,"second":false}"#,
+            "<style title=x nonce=\"request-nonce\"></style>",
+        ),
+        (
+            r#"{"first":null,"second":true}"#,
+            "<style title=x NONCE></style>",
+        ),
+        (
+            r#"{"first":"one","second":true}"#,
+            "<style nonce=\"one\" title=x NONCE></style>",
+        ),
+    ] {
+        assert_eq!(
+            artifact.render_entry_json(state, &options()).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn raw_html_inline_styles_and_old_nonce_markers_are_not_request_apis() {
+    let source = r#"<div style="color:red" data-fast-style-nonce=ordinary>{{{html}}}</div><style data-fast-style-nonce=ordinary></style>"#;
+    let artifact = compile(source, &common::make_locator(&[]));
+    let state =
+        r#"{"html":"<style data-fast-style-nonce></style><span style='color:blue'></span>"}"#;
+    assert_eq!(
+        artifact.render_entry_json(state, &options()).unwrap(),
+        r#"<div style="color:red" data-fast-style-nonce=ordinary><style data-fast-style-nonce></style><span style='color:blue'></span></div><style data-fast-style-nonce=ordinary nonce="request-nonce"></style>"#
+    );
+    let source = r#"<style></style><style></style>"#;
+    let artifact = compile(source, &common::make_locator(&[]));
+    assert_eq!(
+        artifact.render_entry_json("{}", &options()).unwrap(),
+        r#"<style nonce="request-nonce"></style><style nonce="request-nonce"></style>"#
+    );
+    assert_eq!(
+        artifact
+            .render_entry_json("{}", &Default::default())
+            .unwrap(),
+        source
+    );
+}
+
+#[test]
+fn omitted_nonce_preserves_existing_dynamic_whitespace_and_endings() {
+    for source in [
+        "<STYLE\n  media = '{{media}}' \t/>",
+        "<style \n NONCE = '{{nonce}}' \t >x</style>",
+        "<STYLE \n ?NONCE = '{{show}}' @load='{load()}' \t/>",
+    ] {
+        let ordinary = source
+            .replace("STYLE", "ORDINARY")
+            .replace("style", "ordinary");
+        let artifact = compile(source, &common::make_locator(&[]));
+        let baseline = compile(&ordinary, &common::make_locator(&[]));
+        for state in ["{}", r#"{"media":"screen","nonce":"","show":true}"#] {
+            for markers_v2 in [false, true] {
+                let options = NativeRenderOptions {
+                    markers_v2,
+                    ..Default::default()
+                };
+                for (actual, expected) in [
+                    (
+                        artifact.render_entry_json(state, &options),
+                        baseline.render_entry_json(state, &options),
+                    ),
+                    (
+                        artifact.render_template_json(state, &options),
+                        baseline.render_template_json(state, &options),
+                    ),
+                ] {
+                    assert_eq!(
+                        actual.unwrap(),
+                        expected
+                            .unwrap()
+                            .replace("ORDINARY", "STYLE")
+                            .replace("ordinary", "style"),
+                        "{source}: {state}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn nested_repeated_styles_reuse_immutable_artifacts_and_preserve_binding_indices() {
     let locator = common::make_locator(&[(
         "style-card",
-        r#"<style data-fast-style-nonce></style><span title="{{name}}">{{name}}</span>"#,
+        r#"<style></style><span title="{{name}}">{{name}}</span>"#,
     )]);
     let artifact = compile(
         r#"<f-repeat value="{{item in items}}"><style-card :name="{{item}}"><link rel=stylesheet data-fast-stylesheet=theme></style-card></f-repeat>"#,
@@ -184,12 +489,30 @@ fn nested_repeated_styles_reuse_immutable_artifacts_and_preserve_binding_indices
                 .unwrap()
         );
     }
+    let artifact = compile(
+        r#"<f-repeat value="{{item in items}}"><style-card :nonce="{{item.nonce}}"></style-card></f-repeat>"#,
+        &common::make_locator(&[("style-card", r#"<style nonce="{{nonce}}"></style>"#)]),
+    );
+    for markers_v2 in [false, true] {
+        let output = artifact
+            .render_entry_json(
+                r#"{"items":[{"nonce":"authored"},{},{"nonce":""}]}"#,
+                &NativeRenderOptions {
+                    markers_v2,
+                    ..options()
+                },
+            )
+            .unwrap();
+        assert_eq!(output.matches("nonce=\"authored\"").count(), 1);
+        assert_eq!(output.matches("nonce=\"request-nonce\"").count(), 1);
+        assert_eq!(output.matches("nonce=\"\"").count(), 1);
+    }
 }
 
 #[test]
 fn missing_invalid_values_fail_recoverably_only_when_used() {
     let artifact = compile(
-        r#"prefix<f-when value="{{show}}"><style data-fast-style-nonce></style><link rel=stylesheet data-fast-stylesheet=theme></f-when>"#,
+        r#"prefix<f-when value="{{show}}"><style></style><link rel=stylesheet data-fast-stylesheet=theme></f-when>"#,
         &common::make_locator(&[]),
     );
     for options in [
@@ -228,10 +551,7 @@ fn missing_invalid_values_fail_recoverably_only_when_used() {
             .render_entry_json(r#"{"show":true}"#, &self::options())
             .is_ok());
     }
-    let artifact = compile(
-        "<style data-fast-style-nonce></style>",
-        &common::make_locator(&[]),
-    );
+    let artifact = compile("<style></style>", &common::make_locator(&[]));
     assert!(artifact
         .render_entry_json(
             "{}",
@@ -304,16 +624,10 @@ fn stylesheet_urls_reject_unsafe_schemes_controls_and_ambiguous_spelling() {
 #[test]
 fn markers_are_validated_eagerly_with_authored_locations() {
     let invalid = [
-        "<div data-fast-style-nonce></div>",
         "<style data-fast-stylesheet=theme></style>",
-        "<link rel=stylesheet data-fast-style-nonce>",
-        "<style data-fast-style-nonce=unexpected></style>",
-        "<style data-fast-style-nonce nonce=old></style>",
-        "<style DATA-FAST-STYLE-NONCE ?NONCE='{{value}}'></style>",
-        "<style data-fast-style-nonce data-fast-style-nonce></style>",
-        "<style data-fast-style-nonce DATA-FAST-STYLESHEET=theme></style>",
         "<link rel=stylesheet data-fast-stylesheet=theme HREF=old>",
         "<link rel=stylesheet data-fast-stylesheet=theme :href=old>",
+        "<link rel=stylesheet data-fast-stylesheet=theme DATA-FAST-STYLESHEET=other>",
         "<link data-fast-stylesheet=theme>",
         "<link rel=preload data-fast-stylesheet=theme>",
         "<link rel='{{kind}} stylesheet' data-fast-stylesheet=theme>",
@@ -323,9 +637,9 @@ fn markers_are_validated_eagerly_with_authored_locations() {
         "<link rel=stylesheet data-fast-stylesheet='{{key}}'>",
         "<link rel=stylesheet data-fast-stylesheet='{key}'>",
         "<link rel=stylesheet data-fast-stylesheet='the\nme'>",
-        "<f-template data-fast-style-nonce></f-template>",
-        "<f-when value='{{show}}' data-fast-style-nonce note='<'>x</f-when>",
-        "<f-repeat value='{{item in items}}' data-fast-style-nonce note='<'>x</f-repeat>",
+        "<f-template data-fast-stylesheet=theme></f-template>",
+        "<f-when value='{{show}}' data-fast-stylesheet=theme note='<'>x</f-when>",
+        "<f-repeat value='{{item in items}}' data-fast-stylesheet=theme note='<'>x</f-repeat>",
         "<f-when value='{{never}}'><link rel=preload data-fast-stylesheet=theme></f-when>",
     ];
     for source in invalid {
@@ -341,7 +655,7 @@ fn markers_are_validated_eagerly_with_authored_locations() {
     let locator = common::make_locator_with_host_attrs(&[(
         "style-card",
         "",
-        &[("DATA-FAST-STYLE-NONCE", None)],
+        &[("DATA-FAST-STYLESHEET", None)],
     )]);
     assert!(compile_server_artifact("", &locator).is_err());
     let locator = Locator::from_template_definitions(HashMap::from([(
@@ -372,12 +686,20 @@ fn unmarked_markup_and_marker_lookalikes_are_unchanged() {
     }
     let source = r#"<code><style data-fast-style-nonce></style><link rel=stylesheet data-fast-stylesheet=theme></code>"#;
     let artifact = compile(source, &common::make_locator(&[]));
-    assert_eq!(
-        artifact
-            .render_entry_json("{}", &Default::default())
-            .unwrap(),
-        source
-    );
+    for options in [NativeRenderOptions::default(), options()] {
+        assert_eq!(artifact.render_entry_json("{}", &options).unwrap(), source);
+    }
+    let source = r#"<script>const text = '<STYLE></STYLE><style data-fast-style-nonce=ordinary></style>';</script><textarea><style></style><link data-fast-stylesheet=ignored></textarea><title><style></style></title><!-- <style></style><style data-fast-style-nonce> --><pre><code><style></style></code></pre>"#;
+    let artifact = compile(source, &common::make_locator(&[]));
+    for options in [
+        options(),
+        NativeRenderOptions {
+            style_nonce: Some("\ninvalid but unused".into()),
+            ..Default::default()
+        },
+    ] {
+        assert_eq!(artifact.render_entry_json("{}", &options).unwrap(), source);
+    }
     let source = "<title>{{title}}</title><textarea>{{value}}</textarea><script>{{script}}</script><!-- {{comment}} -->";
     let artifact = compile(source, &common::make_locator(&[]));
     let result = artifact
@@ -406,7 +728,7 @@ fn envelope(program: &Value, schema: u64) -> Vec<u8> {
 #[test]
 fn schema_three_style_operations_are_strict_and_eagerly_gated() {
     let bytes = compile_server_artifact(
-        "<style data-fast-style-nonce></style><link rel=stylesheet data-fast-stylesheet=theme>",
+        "<style></style><link rel=stylesheet data-fast-stylesheet=theme>",
         &common::make_locator(&[]),
     )
     .unwrap();
@@ -427,6 +749,9 @@ fn schema_three_style_operations_are_strict_and_eagerly_gated() {
     }
     for attribute in [
         json!({"type":"style-nonce"}),
+        json!({"type":"style-nonce","fallback":{"type":"attribute","name":"NONCE","path":["nonce"],"boolean":false,"primitive":false}}),
+        json!({"type":"style-nonce","fallback":{"type":"conditional","condition":{"type":"truthy","path":["nonce"]},"html":" NONCE"}}),
+        json!({"type":"style-nonce","fallback":{"type":"quoted","name":"nonce","parts":[{"type":"segment","path":["nonce"]}]}}),
         json!({"type":"stylesheet-url","key":"theme"}),
     ] {
         for schema in [1, 2, 3] {
@@ -442,6 +767,10 @@ fn schema_three_style_operations_are_strict_and_eagerly_gated() {
     }
     for attribute in [
         json!({"type":"style-nonce","key":"unexpected"}),
+        json!({"type":"style-nonce","fallback":null}),
+        json!({"type":"style-nonce","fallback":{"type":"style-nonce"}}),
+        json!({"type":"style-nonce","fallback":{"type":"attribute","name":"media","path":["value"],"boolean":false,"primitive":false}}),
+        json!({"type":"style-nonce","fallback":{"type":"conditional","condition":{"type":"truthy","path":["nonce"]},"html":" href"}}),
         json!({"type":"stylesheet-url"}),
         json!({"type":"stylesheet-url","key":""}),
         json!({"type":"stylesheet-url","key":" "}),
@@ -465,7 +794,7 @@ fn schema_three_style_operations_are_strict_and_eagerly_gated() {
         );
     }
     let plain =
-        compile_server_artifact("<style>fixed</style>", &common::make_locator(&[])).unwrap();
+        compile_server_artifact("<style nonce>fixed</style>", &common::make_locator(&[])).unwrap();
     let plain: Value = serde_json::from_slice(&plain).unwrap();
     for schema in [1, 2, 3] {
         assert_eq!(
@@ -473,7 +802,7 @@ fn schema_three_style_operations_are_strict_and_eagerly_gated() {
                 .unwrap()
                 .render_entry_json("{}", &Default::default())
                 .unwrap(),
-            "<style>fixed</style>"
+            "<style nonce>fixed</style>"
         );
     }
 }
@@ -481,7 +810,7 @@ fn schema_three_style_operations_are_strict_and_eagerly_gated() {
 #[test]
 fn escaped_styles_obey_exact_output_limits_and_recover_after_failures() {
     let artifact = compile(
-        "<style data-fast-style-nonce></style><link rel=stylesheet data-fast-stylesheet=theme>",
+        "<style></style><link rel=stylesheet data-fast-stylesheet=theme>",
         &common::make_locator(&[]),
     );
     for markers_v2 in [false, true] {

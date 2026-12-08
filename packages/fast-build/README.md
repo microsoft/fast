@@ -106,10 +106,10 @@ Rust hosts load the same bytes with `CompiledArtifact::load`; see the
 
 ## Request-scoped styles
 
-Opt individual elements into request-time style attributes in the compiled HTML:
+Use ordinary style elements and explicitly keyed stylesheet links in compiled HTML:
 
 ```html
-<style data-fast-style-nonce>:host { display: block; }</style>
+<style>:host { display: block; }</style>
 <link rel="stylesheet" data-fast-stylesheet="theme">
 ```
 
@@ -122,26 +122,35 @@ const bytes = program.renderEntryJson(state, {
 });
 ```
 
-The compiler records explicit attribute operations; the renderer writes escaped
-`nonce` and `href` attributes while generating HTML and consumes the opt-in markers.
-Unmarked elements are unchanged. Marked styles must not also declare `nonce`;
-marked stylesheet links require a static `rel` containing `stylesheet` and must
-not also declare `href`. Stylesheet keys must be nonempty static strings.
-Missing required request values fail with `invalid-options`, without partial HTML.
+When `styleNonce` is supplied, the renderer adds an escaped `nonce` to every
+compiled `<style>` element that would otherwise have no nonce. Existing authored
+nonces are preserved, including empty attributes and nonces emitted by bindings.
+If a nonce binding omits its attribute, the request nonce supplies the fallback.
+Omitting `styleNonce` leaves nonce attributes unchanged; no custom nonce marker
+is needed.
+
+The compiler records attribute operations; the renderer emits them during HTML
+generation rather than rewriting finished HTML. The `data-fast-stylesheet` marker
+is consumed and replaced with an escaped `href`. Marked stylesheet links require
+a static `rel` containing `stylesheet` and must not also declare `href`.
+Stylesheet keys must be nonempty static strings. Missing required stylesheet URLs
+or invalid used request values fail with `invalid-options`, without partial HTML.
 Request values do not persist on the program or change hydration binding counts.
-Semantic checks apply when a marked element is rendered; skipped branches do not
-require style values, and unused map entries do not select stylesheets.
+Semantic checks apply only when a request value is used; skipped branches do not
+require stylesheet URLs, and unused map entries do not select stylesheets.
 
 Nonces must be nonempty and contain no control characters. Stylesheet URLs must
 be nonempty relative or HTTP(S) URLs, without control characters, backslashes,
 or leading/trailing whitespace. Values are attribute-escaped, not interpreted as
 bindings. The application still owns permitted origins/paths, nonce generation,
-and the matching CSP response header. This API does not nonce unmarked styles,
-inline `style` attributes, or markup supplied through unescaped HTML bindings.
+and the matching CSP response header. Preserved authored nonces must also match
+that policy. This API does not nonce inline `style` attributes or markup supplied
+through unescaped HTML bindings.
 It does not configure client-created styles, replace styles after hydration, or
 provide a browser stylesheet lifecycle.
 
-See the [migration index](./docs/migration.md) before deploying newly compiled artifacts.
+Recompile legacy schema-1/2 artifacts to enable automatic nonces. See the
+[migration index](./docs/migration.md) before deploying newly compiled artifacts.
 
 ## Profiling native rendering
 

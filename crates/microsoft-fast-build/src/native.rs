@@ -23,7 +23,7 @@ pub enum AttributeNameStrategy {
 #[derive(Clone, Debug)]
 pub struct NativeRenderOptions {
     pub markers_v2: bool,
-    /// Per-request value used only by explicit style nonce markers.
+    /// Optional per-request nonce for compiled styles without an emitted authored nonce.
     pub style_nonce: Option<String>,
     /// Per-request URLs used only by explicitly keyed stylesheet links.
     pub stylesheet_urls: HashMap<String, String>,
@@ -966,18 +966,17 @@ impl<'a> Executor<'a> {
     ) -> Result<(), NativeRenderError> {
         match v {
             Attribute::Literal(value) => self.push(value),
-            Attribute::StyleNonce => {
-                let nonce = self
-                    .options
-                    .style_nonce
-                    .as_deref()
-                    .filter(|v| !v.is_empty() && !v.chars().any(char::is_control))
-                    .ok_or_else(|| {
-                        error(
-                            "invalid-options",
-                            "A nonempty style nonce without control characters is required",
-                        )
-                    })?;
+            Attribute::StyleNonce(Some(fallback)) => self.attr(fallback, root, loops),
+            Attribute::StyleNonce(None) => {
+                let Some(nonce) = self.options.style_nonce.as_deref() else {
+                    return Ok(());
+                };
+                if nonce.is_empty() || nonce.chars().any(char::is_control) {
+                    return Err(error(
+                        "invalid-options",
+                        "A nonempty style nonce without control characters is required",
+                    ));
+                }
                 self.push(" nonce=\"")?;
                 write_html_escaped(nonce, |span| self.push(span))?;
                 self.push("\"")
@@ -1112,9 +1111,19 @@ impl<'a> Executor<'a> {
         root: &Frame<'_>,
         loops: Loops<'_>,
     ) -> Result<(), NativeRenderError> {
+        // Authored recipes stay in place; the trailing bare nonce operation
+        // fills only after all of them have run once.
+        let mut authored_nonce = false;
         for value in values {
             self.tick()?;
+            if matches!(value, Attribute::StyleNonce(None)) && authored_nonce {
+                continue;
+            }
+            let before = self.out.len();
             self.attr(value, root, loops)?;
+            if matches!(value, Attribute::StyleNonce(Some(_))) {
+                authored_nonce |= self.out.len() != before;
+            }
         }
         Ok(())
     }

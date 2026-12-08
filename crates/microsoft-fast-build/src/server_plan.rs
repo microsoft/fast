@@ -44,7 +44,13 @@ fn encode_attribute(v: &V) -> V {
     match v[0].as_str().unwrap() {
         "literal" => json!({"type":"literal","html":v[1]}),
         "segment" => json!({"type":"segment","path":v[1]}),
-        "style-nonce" => json!({"type":"style-nonce"}),
+        "style-nonce" => {
+            if let Some(fallback) = v.get(1) {
+                json!({"type":"style-nonce","fallback":encode_attribute(fallback)})
+            } else {
+                json!({"type":"style-nonce"})
+            }
+        }
         "stylesheet-url" => json!({"type":"stylesheet-url","key":v[1]}),
         "attribute" => {
             json!({"type":"attribute","name":v[1],"path":v[2],"boolean":v[3],"primitive":v[4]})

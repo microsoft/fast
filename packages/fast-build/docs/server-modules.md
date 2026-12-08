@@ -131,11 +131,19 @@ is the closing tag delimiter. Attribute operations are literal text,
 `{ type: "attribute", name, path, boolean, primitive }`,
 `{ type: "conditional", condition, html }`, or `{ type: "quoted", name, parts }`.
 Quoted parts are literal operations or `{ type: "segment", path }`.
-Schema 3 additionally supports request style attributes compiled from explicit
-style/link markers: `{ type: "style-nonce" }` and
-`{ type: "stylesheet-url", key }`. They write an escaped nonce or keyed stylesheet
-URL without parsing output HTML or adding hydration bindings. Older schemas
-cannot carry these operations.
+Schema 3 additionally supports request style attributes for ordinary style
+elements and explicitly keyed stylesheet links: `{ type: "style-nonce" }` and
+`{ type: "stylesheet-url", key }`. Nonce emission is optional and fills only a
+missing nonce, preserving existing emitted attributes. These operations write
+escaped values without parsing output HTML or adding hydration bindings.
+Older schemas cannot carry them.
+
+`{ type: "style-nonce", fallback: attributeRecipe }` evaluates an authored nonce
+recipe in its original position. A later bare `style-nonce` in the same attribute
+list supplies the request nonce only if no authored recipe emitted an attribute.
+Fallbacks are restricted to ordinary `nonce` attribute/quoted recipes or
+conditional nonce attributes; they cannot contain recursive request operations.
+Static authored nonces need no request operation.
 
 Element descriptors have `{ name, body, closing, opening, props, entry, normal,
 count, defaults }`. `body` names the light-DOM template, `opening` is a
