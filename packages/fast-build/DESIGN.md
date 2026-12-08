@@ -80,6 +80,12 @@ selection and hydration counts retain executable boundaries. The standard
 DSD serializer selects nonempty authored `shadowrootmode`, defaulting to
 `"open"`; other forwarded attributes retain their serialization.
 
+Style composition runs before template compilation/conversion. A dedicated
+`server_ir/styles.rs` lowering hook handles style tags without adding style policy
+to ordinary attributes, component resolution or DSD serialization. Request nonce
+emission is explicitly selected by the per-call `style` context; composition and
+conversion never embed its request value.
+
 Compiled style opening tags retain optional nonce operations even without state
 bindings. A request nonce fills only missing nonce attributes; emitted authored
 nonces remain unchanged. When a bound nonce is omitted, the request nonce can

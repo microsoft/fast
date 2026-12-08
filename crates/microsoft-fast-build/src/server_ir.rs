@@ -1,5 +1,7 @@
 //! Compiler-owned executable representation. No source ranges or authored bodies
 //! survive lowering: both backends consume these same operations and operands.
+mod styles;
+
 use crate::attribute::{
     data_attr_to_dataset_key, is_boolean_attribute, kebab_to_camel, parse_element_attribute_parts,
     single_attribute_binding,
@@ -176,142 +178,54 @@ fn attribute(name: &str, val: Option<&str>, raw: &str, mode: u8) -> Value {
     literal(format!(" {raw}"))
 }
 
-fn attributes(raw: &str, strip: bool, mode: u8, style_markers: bool) -> Vec<Value> {
+fn attributes(raw: &str, strip: bool, mode: u8) -> Vec<Value> {
     let mut parts = Vec::new();
-    let nonce = style_markers && needs_style_nonce(raw);
     for attr in parse_element_attribute_parts(raw) {
         if !strip || !client_only(&attr.name) {
-            let recipe = attribute(&attr.name, attr.value.as_deref(), &attr.raw, mode);
-            if nonce
-                && (attr.name.eq_ignore_ascii_case("nonce")
-                    || (attr.name.eq_ignore_ascii_case("?nonce") && recipe[0] == "conditional"))
-            {
-                parts.push(json!(["style-nonce", recipe]));
-            } else {
-                append(&mut parts, recipe);
-            }
+            append(
+                &mut parts,
+                attribute(&attr.name, attr.value.as_deref(), &attr.raw, mode),
+            );
         }
-    }
-    if nonce {
-        parts.push(json!(["style-nonce"]));
     }
     parts
 }
 
-fn needs_style_nonce(raw: &str) -> bool {
-    crate::attribute::read_tag_name(raw, 0).is_some_and(|name| name.eq_ignore_ascii_case("style"))
-        && !parse_element_attribute_parts(raw).iter().any(|attr| {
-            attr.name.eq_ignore_ascii_case("nonce")
-                && attribute(&attr.name, attr.value.as_deref(), &attr.raw, 0)[0] == "literal"
-        })
-}
-
-fn literal_style_tag(raw: &str, nonce: bool) -> Vec<Value> {
-    if !nonce {
-        return vec![literal(raw)];
-    }
-    let mut at = raw.len() - usize::from(raw.ends_with('>'));
-    if raw[..at].ends_with('/') {
-        at -= 1;
-    }
-    while at > 0 && raw.as_bytes()[at - 1].is_ascii_whitespace() {
-        at -= 1;
-    }
-    vec![
-        literal(&raw[..at]),
-        json!(["style-nonce"]),
-        literal(&raw[at..]),
-    ]
-}
-
-// Record source contexts where HTML-looking style elements are literal data.
-// The ordinary scanner's legacy binding behavior remains unchanged.
-fn inert_style_ranges(source: &str) -> Vec<std::ops::Range<usize>> {
-    let mut ranges = Vec::new();
-    let code_mask = crate::code_escape::mask_code_sample_elements(source);
-    let mut pos = 0;
-    while let Some(relative) = source[pos..].find('<') {
-        let at = pos + relative;
-        if source[at..].starts_with("<!--") {
-            pos = source[at + 4..]
-                .find("-->")
-                .map_or(source.len(), |end| at + 4 + end + 3);
-            ranges.push(at..pos);
-            continue;
-        }
-        let Some(end) = crate::attribute::find_tag_end(source, at) else {
-            break;
-        };
-        let name = crate::attribute::read_tag_name(source, at).unwrap_or_default();
-        let code_sample = code_mask.as_bytes()[at] == b' ';
-        if code_sample {
-            ranges.push(at..end);
-        }
-        pos = end;
-        if source.as_bytes().get(at + 1) != Some(&b'/')
-            && ["script", "style", "textarea", "title"]
-                .iter()
-                .any(|tag| name.eq_ignore_ascii_case(tag))
-        {
-            let mut close = end;
-            pos = source.len();
-            while let Some(relative) = source[close..].find("</") {
-                close += relative;
-                let start = close + 2;
-                if crate::locator::starts_with_ascii_case_insensitive(
-                    source.as_bytes(),
-                    start,
-                    name.as_bytes(),
-                ) && crate::locator::is_html_tag_name_boundary(
-                    source.as_bytes().get(start + name.len()).copied(),
-                ) {
-                    pos = crate::attribute::find_tag_end(source, close).unwrap_or(source.len());
-                    break;
-                }
-                close = start;
-            }
-            ranges.push(end..pos);
-        }
-    }
-    ranges
-}
-
-fn resolved_tag(raw: &str, strip: bool, style_markers: bool) -> Vec<Value> {
+fn resolved_tag(raw: &str, strip: bool) -> Vec<Value> {
     let name = crate::attribute::read_tag_name(raw, 0).unwrap();
     let mut parts = vec![literal(format!("<{name}"))];
-    for attr in attributes(raw, strip, 0, style_markers) {
+    for attr in attributes(raw, strip, 0) {
         append(&mut parts, attr);
     }
     parts
 }
 
-fn tag(source: &str, tag: &Tag, style_markers: bool) -> Result<Value, RenderError> {
-    let raw = &source[tag.range.clone()];
-    let nonce = style_markers && needs_style_nonce(raw);
-    let ending = if raw.trim_end().ends_with("/>") {
+fn tag_ending(raw: &str) -> &str {
+    if raw.trim_end().ends_with("/>") {
         " />"
     } else if raw.trim_end().ends_with('>') {
         ">"
     } else {
         ""
-    };
+    }
+}
+
+fn tag(source: &str, tag: &Tag) -> Value {
+    let raw = &source[tag.range.clone()];
+    let ending = tag_ending(raw);
     let plain = if tag.double_bindings == 0 {
-        literal_style_tag(raw, nonce)
+        vec![literal(raw)]
     } else {
-        let mut parts = resolved_tag(raw, false, style_markers);
+        let mut parts = resolved_tag(raw, false);
         append(&mut parts, literal(ending));
         parts
     };
     let hydrated = if tag.total_bindings == 0 {
-        literal_style_tag(&tag.stripped, nonce)
+        vec![literal(&tag.stripped)]
     } else {
-        let mut parts = resolved_tag(raw, true, style_markers);
-        if tag.total_bindings == 0 {
-            append(&mut parts, literal(ending));
-        }
-        parts
+        resolved_tag(raw, true)
     };
-    Ok(json!({"plain":plain,"hydrated":hydrated,"count":tag.total_bindings,"ending":ending}))
+    json!({"plain":plain,"hydrated":hydrated,"count":tag.total_bindings,"ending":ending})
 }
 
 struct Lowerer<'a> {
@@ -342,9 +256,9 @@ impl Lowerer<'_> {
         source: &str,
         body: &Body,
         depth: usize,
-        style_markers: bool,
+        styles_enabled: bool,
     ) -> Result<usize, RenderError> {
-        self.plan(&source[body.range.clone()], depth, style_markers)
+        self.plan(&source[body.range.clone()], depth, styles_enabled)
             .map_err(|e| e.rebase(source, body.range.start))
     }
 
@@ -352,7 +266,7 @@ impl Lowerer<'_> {
         &mut self,
         source: &str,
         depth: usize,
-        style_markers: bool,
+        styles_enabled: bool,
     ) -> Result<usize, RenderError> {
         if depth > 128 {
             return Err(RenderError::InvalidTemplateMetadata {
@@ -361,21 +275,18 @@ impl Lowerer<'_> {
             .at(source, 0));
         }
         let mut ops = Vec::new();
-        let inert = inert_style_ranges(source);
-        let enabled_at = |at| style_markers && !inert.iter().any(|range| range.contains(&at));
+        let styles = styles::Context::new(source, styles_enabled);
         for instruction in InstructionCursor::new(source, Some(self.locator)) {
             let op = match instruction {
                 Instruction::Literal(range) => literal(&source[range]),
                 Instruction::Tag(t) => {
                     let raw = &source[t.range.clone()];
-                    let enabled = enabled_at(t.range.start);
-                    if t.total_bindings == 0
-                        && raw == t.stripped
-                        && (!enabled || !needs_style_nonce(raw))
-                    {
+                    if let Some(tag) = styles.lower_tag(&t) {
+                        json!(["tag", tag])
+                    } else if t.total_bindings == 0 && raw == t.stripped {
                         literal(raw)
                     } else {
-                        json!(["tag", tag(source, &t, enabled)?])
+                        json!(["tag", tag(source, &t)])
                     }
                 }
                 Instruction::Binding {
@@ -387,7 +298,7 @@ impl Lowerer<'_> {
                         source,
                         &when.body,
                         depth + 1,
-                        enabled_at(when.body.range.start),
+                        styles.enabled_at(when.body.range.start),
                     )?;
                     json!(["when", condition(&when.expression), body])
                 }
@@ -396,7 +307,7 @@ impl Lowerer<'_> {
                         source,
                         &repeat.body,
                         depth + 1,
-                        enabled_at(repeat.body.range.start),
+                        styles.enabled_at(repeat.body.range.start),
                     )?;
                     json!([
                         "repeat",
@@ -408,12 +319,19 @@ impl Lowerer<'_> {
                 }
                 Instruction::Element(element) => {
                     let authored = &source[element.at..element.after];
-                    let enabled = enabled_at(element.at);
+                    let enabled = styles.enabled_at(element.at);
                     let cache = usize::from(enabled);
                     let element_id = if let Some(id) = self.elements[cache].get(authored) {
                         *id
                     } else {
-                        let op = self.element(source, &element, depth + 1, enabled)?;
+                        let children = element.children.as_ref().ok_or_else(|| {
+                            RenderError::UnclosedDirective {
+                                tag: element.name.clone(),
+                                context: template_context(source, element.at),
+                            }
+                        })?;
+                        let body = self.body(source, children, depth + 1, enabled)?;
+                        let op = self.element(source, &element, children, body);
                         let element_id = self.intern(vec![op]);
                         self.elements[cache].insert(authored.into(), element_id);
                         element_id
@@ -450,21 +368,7 @@ impl Lowerer<'_> {
         Ok(self.intern(ops))
     }
 
-    fn element(
-        &mut self,
-        source: &str,
-        el: &Element,
-        depth: usize,
-        style_markers: bool,
-    ) -> Result<Value, RenderError> {
-        let children = el
-            .children
-            .as_ref()
-            .ok_or_else(|| RenderError::UnclosedDirective {
-                tag: el.name.clone(),
-                context: template_context(source, el.at),
-            })?;
-        let body = self.body(source, children, depth, style_markers)?;
+    fn element(&self, source: &str, el: &Element, children: &Body, body: usize) -> Value {
         let mut props = Vec::new();
         for (name, val) in &el.attrs {
             if name.starts_with('@')
@@ -538,17 +442,17 @@ impl Lowerer<'_> {
         let normal = if el.binding_count == 0 {
             vec![literal(crate::attribute::strip_client_only_attrs(&el.base))]
         } else {
-            resolved_tag(&el.base, true, style_markers)
+            resolved_tag(&el.base, true)
         };
         let mut entry = vec![literal(format!("<{}", el.name))];
-        for attr in attributes(&el.base, true, 1, style_markers) {
+        for attr in attributes(&el.base, true, 1) {
             append(&mut entry, attr);
         }
-        Ok(json!(["element", {
+        json!(["element", {
             "name":el.name, "body":body, "closing":&source[children.range.end..el.after],
-            "opening":tag(source, &el.opening, style_markers)?, "props":props, "entry":entry, "normal":normal,
+            "opening":tag(source, &el.opening), "props":props, "entry":entry, "normal":normal,
             "count":el.binding_count, "defaults":defaults
-        }]))
+        }])
     }
 }
 

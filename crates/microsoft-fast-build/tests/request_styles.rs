@@ -1,8 +1,8 @@
 mod common;
 
 use microsoft_fast_build::{
-    compile_server_artifact, CompiledArtifact, Locator, NativeRenderOptions, NativeStyleOptions,
-    PreparedState,
+    compile_server_artifact, compose_f_template_styles_with_options, parse_f_templates,
+    CompiledArtifact, Locator, NativeRenderOptions, NativeStyleOptions, PreparedState, Stylesheet,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -77,6 +77,59 @@ fn all_render_paths_escape_request_styles_without_hydration_bindings() {
                 .unwrap(),
             format!("<style-card>{shadow}</style-card>")
         );
+    }
+}
+
+#[test]
+fn configured_style_emission_preserves_authored_hosts_and_dsd_selection() {
+    let composed = compose_f_template_styles_with_options(
+        r#"<f-template name="style-card" shadowrootmode="closed" shadowrootdelegatesfocus><template><slot></slot></template></f-template>"#,
+        Stylesheet::Inline {
+            css: ":host{display:block}",
+            style_id: Some("card-v1"),
+        },
+    )
+    .unwrap();
+    let locator = Locator::from_metadata(parse_f_templates(composed.html())).unwrap();
+    let artifact = compile(
+        r#"<style-card nonce="host-authored"><style data-light>p{color:red}</style></style-card>"#,
+        &locator,
+    );
+    for markers_v2 in [false, true] {
+        for dsd in [None, Some(vec![]), Some(vec!["style-card".into()])] {
+            let baseline_options = NativeRenderOptions {
+                markers_v2,
+                dsd,
+                ..Default::default()
+            };
+            let baseline = artifact.render_entry_json("{}", &baseline_options).unwrap();
+            let styled = artifact
+                .render_entry_json(
+                    "{}",
+                    &NativeRenderOptions {
+                        style: options().style,
+                        ..baseline_options
+                    },
+                )
+                .unwrap();
+            assert_eq!(
+                styled,
+                baseline
+                    .replace(
+                        r#"<style data-fast-ssr-style="card-v1">"#,
+                        r#"<style data-fast-ssr-style="card-v1" nonce="request-nonce">"#,
+                    )
+                    .replace(
+                        "<style data-light>",
+                        r#"<style data-light nonce="request-nonce">"#,
+                    ),
+            );
+            assert!(styled.starts_with(r#"<style-card nonce="host-authored">"#));
+            if baseline.contains("<template") {
+                assert!(styled
+                    .contains(r#"<template shadowrootmode="closed" shadowrootdelegatesfocus>"#,));
+            }
+        }
     }
 }
 

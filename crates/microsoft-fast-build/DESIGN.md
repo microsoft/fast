@@ -29,6 +29,7 @@ Distribution and source-build details live in the
 | Module | Responsibility |
 |---|---|
 | `server_ir.rs` | Shared lowering: executable bodies, resolved attributes, paths, condition opcodes and symbolic component references |
+| `server_ir/styles.rs` | Isolated style-tag nonce lowering and literal-context exclusion |
 | `server_plan.rs` | Stable tagged wire encoding |
 | `native.rs` | Validated immutable artifact loading, native request execution, typed options and errors |
 | `native/plan.rs` | Validated wire-to-execution decoding, numeric reference resolution and typed native operations |
@@ -64,6 +65,14 @@ reparsed; repeat expression text is diagnostic-only.
 Adjacent invariant tags/literals coalesce only when hydrated output is identical.
 Dynamic attributes, whitespace differences, host semantics and marker counts
 retain executable operations.
+
+The style-specific lowering hook lives in `server_ir/styles.rs`, separate from
+ordinary attribute lowering, component host/default resolution and DSD generation.
+It consumes ordinary tag recipes and source context, never component resolution.
+Build-time composition in `f_template.rs` injects CSS before compilation or
+conversion; it does not supply request nonces. Converter output and DSD metadata
+need no nonce-specific resolution path. The per-render style context explicitly
+opts into nonce emission without adding a separate compiler configuration.
 
 Style elements lower to schema-3 request-attribute
 operations. Style tags retain optional nonce emission rather than coalescing into
