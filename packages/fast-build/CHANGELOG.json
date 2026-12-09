@@ -2,6 +2,29 @@
   "name": "@microsoft/fast-build",
   "entries": [
     {
+      "date": "Tue, 08 Dec 2026 23:41:36 GMT",
+      "version": "0.24.0",
+      "tag": "@microsoft/fast-build_v0.24.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "625875d00646eb6ddb60ecb3ba5dd1ed32e9558f",
+            "comment": "Add per-render style context for request-scoped nonces throughout compiled native rendering."
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "7e82d6e0f4354826d1dc15d84e420e0f62641c7a",
+            "comment": "Prepare release metadata and migration guidance for FAST Build 0.23.1."
+          }
+        ]
+      }
+    },
+    {
       "date": "Mon, 30 Nov 2026 21:44:27 GMT",
       "version": "0.23.1",
       "tag": "@microsoft/fast-build_v0.23.1",
