@@ -1,0 +1,7 @@
+{
+  "type": "none",
+  "comment": "Prepare FAST Test Harness 0.8.2 release metadata.",
+  "packageName": "@microsoft/fast-test-harness",
+  "email": "7559015+janechu@users.noreply.github.com",
+  "dependentChangeType": "none"
+}
