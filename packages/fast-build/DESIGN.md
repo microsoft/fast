@@ -9,6 +9,16 @@ Node source integrations use the exported resolver and
 [canonical component-source contract](./docs/component-sources/DESIGN.md).
 Build and Convert consume the same explicit `components` array as Test Harness;
 operation-specific requirements do not create another discovery schema.
+The resolver remains path-only. The CLI's private component loader validates
+authored HTML with WASM, then optionally composes configured CSS for server
+definitions through `compose_f_template_styles_with_options`. Both config-driven
+Build and native registry conversion select this preparation. The composed
+definition enters artifact inputs, so CSS edits invalidate persistent plans.
+Authored styles remain intact and compiled fallback styles use the existing
+request nonce operations.
+Browser conversion retains original HTML; TypeScript emits configured CSS as a
+separate module. No resolver, public compilation or runtime API performs implicit
+filesystem composition.
 
 `server.js` exposes build-time `compileServerArtifact` and
 `writeServerArtifact`. Compiler WASM delegates HTML parsing, metadata validation,
@@ -355,7 +365,7 @@ verify that each contains exactly one definition matching its `tagName`:
 
 | Function | Role |
 |----------|------|
-| `readComponentTemplate(component)` | Calls `wasm.parse_f_templates` and validates the explicit identity while retaining authored source and complete definition metadata. |
+| `readComponentTemplate(component, server?)` | Validates the explicit identity through `wasm.parse_f_templates`, retaining authored source. Server preparation composes configured CSS through WASM and parses the resulting definition metadata; browser conversion uses original source. |
 
 The `<f-template>` parsing logic lives exclusively in the Rust crate (`locator::parse_f_templates`) and is exposed via the `wasm.parse_f_templates` WASM export. The JS layer only handles warnings and file I/O; it contains no duplicate parsing logic.
 
