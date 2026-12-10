@@ -734,7 +734,19 @@ Configuration keys are `syntax`, `components`, `output`, and `overwrite`.
 TypeScript generation requires the class/module/output fields; HTML targets
 require only `tagName`, `template`, and `generated`; native artifacts require
 only `tagName` and `template`. `stylesheet` is optional and converted separately
-only for TypeScript generation. SSR preserves authored stylesheet markup.
+for TypeScript generation; the generated template uses the original HTML without
+injecting that CSS. Config-driven `fast build` and `fast convert --syntax=server-native`
+instead inline the configured CSS before authored shadow content, preserving
+authored styles. The generated `<style>` has a stable `data-fast-ssr-style`
+identity derived from the component tag and CSS content; CSS changes update the
+identity and invalidate retained server artifacts. No stylesheet URL or browser
+registration is inferred from its filesystem path.
+
+The existing request `style.nonce` option applies to these compiled inline
+styles when rendering an artifact. Client stylesheet registration and safe
+fallback removal remain application-owned; see
+[browser hydration and client-only styles](#browser-hydration-and-client-only-styles).
+Without `stylesheet`, server definitions remain unchanged.
 
 Build uses the same `components` array but never generates client modules.
 
