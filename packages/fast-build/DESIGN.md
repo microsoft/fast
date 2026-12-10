@@ -9,10 +9,11 @@ Node source integrations use the exported resolver and
 [canonical component-source contract](./docs/component-sources/DESIGN.md).
 Build and Convert consume the same explicit `components` array as Test Harness;
 operation-specific requirements do not create another discovery schema.
-The resolver remains path-only. The CLI's private component loader validates
-authored HTML with WASM, then optionally composes configured CSS for server
-definitions through `compose_f_template_styles_with_options`. Both config-driven
-Build and native registry conversion select this preparation. The composed
+The resolver remains path-only. The CLI's private `readComponentTemplate` loads
+and validates authored HTML with WASM. `prepareServerComponentTemplate` uses that
+source to compose configured CSS for server definitions through
+`compose_f_template_styles_with_options`. Both config-driven Build and native
+registry conversion select this preparation. The composed
 definition enters artifact inputs, so CSS edits invalidate persistent plans.
 Authored styles remain intact and compiled fallback styles use the existing
 request nonce operations.
@@ -365,7 +366,8 @@ verify that each contains exactly one definition matching its `tagName`:
 
 | Function | Role |
 |----------|------|
-| `readComponentTemplate(component, server?)` | Validates the explicit identity through `wasm.parse_f_templates`, retaining authored source. Server preparation composes configured CSS through WASM and parses the resulting definition metadata; browser conversion uses original source. |
+| `readComponentTemplate(component)` | Loads and validates authored HTML through `wasm.parse_f_templates`, returning the original source and definition metadata without stylesheet preparation. |
+| `prepareServerComponentTemplate(component)` | Uses the validated source to compose configured CSS through WASM and returns the server definition metadata; without a stylesheet, returns the authored definition. |
 
 The `<f-template>` parsing logic lives exclusively in the Rust crate (`locator::parse_f_templates`) and is exposed via the `wasm.parse_f_templates` WASM export. The JS layer only handles warnings and file I/O; it contains no duplicate parsing logic.
 
