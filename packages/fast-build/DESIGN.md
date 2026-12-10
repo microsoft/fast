@@ -12,11 +12,10 @@ operation-specific requirements do not create another discovery schema.
 The resolver remains path-only. The CLI's private component loader validates
 authored HTML with WASM, then optionally composes configured CSS for server
 definitions through `compose_f_template_styles_with_options`. Both config-driven
-Build and native registry conversion select this preparation. Its inline fallback
-identity is `fast-` plus a SHA-256 digest of the JSON-encoded tag name and CSS
-content, independent of filesystem location. The composed definition enters
-artifact inputs, so CSS edits invalidate persistent plans. Authored styles remain
-intact and compiled fallback styles use the existing request nonce operations.
+Build and native registry conversion select this preparation. The composed
+definition enters artifact inputs, so CSS edits invalidate persistent plans.
+Authored styles remain intact and compiled fallback styles use the existing
+request nonce operations.
 Browser conversion retains original HTML; TypeScript emits configured CSS as a
 separate module. No resolver, public compilation or runtime API performs implicit
 filesystem composition.

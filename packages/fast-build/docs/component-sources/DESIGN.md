@@ -41,11 +41,10 @@ class inspection, or runtime registration occurs.
 Other supplied fields remain metadata for operations that do not consume them.
 SSR neither generates client modules nor creates `generated` directories.
 The config-driven CLI Build and server-native conversion adapters consume
-`stylesheet` through the existing WASM composition API, inserting an identified
-inline SSR style before authored shadow content. The safe fallback identity is
-derived from the tag name and CSS content, not a configurable field or filesystem
-path. Existing authored styles are preserved, and the renderer's request nonce
-option applies to the compiled fallback. CSS content changes alter artifact inputs.
+`stylesheet` through the existing WASM composition API, inserting an inline SSR
+style before authored shadow content. Existing authored styles are preserved, and
+the renderer's request nonce option applies to the compiled fallback. CSS content
+changes alter artifact inputs.
 TypeScript conversion instead passes original HTML to the converter and emits
 the configured CSS separately. Omitting `stylesheet` leaves server definitions
 unchanged.

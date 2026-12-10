@@ -4,7 +4,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { createHash, randomUUID } = require("node:crypto");
+const { randomUUID } = require("node:crypto");
 const { resolveComponentSources } = require("../component-sources.js");
 
 const BUILD_WASM_MODULE = path.join(__dirname, "../wasm/microsoft_fast_build.js");
@@ -940,12 +940,9 @@ function readComponentTemplate(component, server = false) {
         if (server && component.stylesheet) {
             inputPath = component.stylesheet;
             const css = fs.readFileSync(component.stylesheet, "utf8");
-            const styleId = `fast-${createHash("sha256")
-                .update(JSON.stringify([component.tagName, css]))
-                .digest("hex")}`;
             inputPath = component.template;
             const composed = wasm.compose_f_template_styles_with_options(source, {
-                kind: "inline", css, styleId,
+                kind: "inline", css,
             });
             try {
                 definitions = JSON.parse(wasm.parse_f_templates(composed.html));

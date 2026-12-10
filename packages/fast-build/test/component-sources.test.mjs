@@ -327,22 +327,15 @@ test("build and native registry conversion reuse the manifest without generating
         /shadowrootmode="open".*Hello/s,
     );
     const output = () => fs.readFileSync(path.join(directory, config.output), "utf8");
-    const styleIdentity = html =>
-        html.match(/data-fast-ssr-style="([a-zA-Z0-9_-]+)"/)?.[1];
-    assert.match(
-        output(),
-        /<style data-fast-ssr-style="[^"]+">:host \{ display: block; \}<\/style>/,
-    );
+    assert.match(output(), /<style>:host \{ display: block; \}<\/style>/);
+    assert.doesNotMatch(output(), /data-fast-ssr-style/);
     assert.match(output(), /<style nonce="authored">h2 \{ color: red; \}<\/style>/);
-    const originalIdentity = styleIdentity(output());
-    assert.ok(originalIdentity);
     assert.equal(fs.existsSync(path.join(directory, component.generated)), false);
     const artifact = path.join(directory, config["server-artifact"]);
     const modified = fs.statSync(artifact).mtimeMs;
     fs.writeFileSync(path.join(directory, "state.json"), '{"title":"Updated"}');
     assert.equal(cli(directory, "build", config).status, 0);
     assert.equal(fs.statSync(artifact).mtimeMs, modified);
-    assert.equal(styleIdentity(output()), originalIdentity);
     assert.match(fs.readFileSync(path.join(directory, config.output), "utf8"), /Updated/);
     const previousArtifact = fs.readFileSync(artifact);
     fs.writeFileSync(
@@ -353,11 +346,10 @@ test("build and native registry conversion reuse the manifest without generating
     assert.equal(changed.status, 0, changed.stderr);
     assert.notDeepEqual(fs.readFileSync(artifact), previousArtifact);
     assert.match(output(), /display: grid/);
-    assert.notEqual(styleIdentity(output()), originalIdentity);
-    const changedIdentity = styleIdentity(output());
+    const cachedOutput = output();
     const uncached = cli(directory, "build", { ...config, "server-artifact": undefined });
     assert.equal(uncached.status, 0, uncached.stderr);
-    assert.equal(styleIdentity(output()), changedIdentity);
+    assert.equal(output(), cachedOutput);
     const registry = cli(directory, "convert", {
         syntax: "server-native",
         components: [component],
@@ -378,7 +370,7 @@ test("build and native registry conversion reuse the manifest without generating
             style: { nonce: 'request"&' },
         })
         .toString();
-    assert.equal(styleIdentity(rendered), styleIdentity(output()));
+    assert.doesNotMatch(rendered, /data-fast-ssr-style/);
     assert.match(rendered, /display: grid/);
     assert.match(rendered, /nonce="request&quot;&amp;"/);
     assert.match(rendered, /<style nonce="authored">h2 \{ color: red; \}<\/style>/);

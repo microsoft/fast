@@ -254,10 +254,7 @@ view from the converted template.
 On browsers supporting adopted stylesheets, FAST's default style strategy
 attaches the separately registered CSS through `adoptedStyleSheets`. The server
 inline stylesheet keeps DSD styled without JavaScript and during initialization.
-Keeping it is valid. Optional application-owned cleanup must wait for successful
-replacement style attachment **and** hydration completion, remove only identified
-generated fallbacks, and preserve authored styles. Retain the fallback if
-attachment fails.
+Keeping it is valid; no automatic stylesheet removal is performed.
 
 ## Optionally render per request
 

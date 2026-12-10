@@ -737,10 +737,8 @@ only `tagName` and `template`. `stylesheet` is optional and converted separately
 for TypeScript generation; the generated template uses the original HTML without
 injecting that CSS. Config-driven `fast build` and `fast convert --syntax=server-native`
 instead inline the configured CSS before authored shadow content, preserving
-authored styles. The generated `<style>` has a stable `data-fast-ssr-style`
-identity derived from the component tag and CSS content; CSS changes update the
-identity and invalidate retained server artifacts. No stylesheet URL or browser
-registration is inferred from its filesystem path.
+authored styles. CSS changes invalidate retained server artifacts.
+No stylesheet URL or browser registration is inferred from its filesystem path.
 
 The existing request `style.nonce` option applies to these compiled inline
 styles when rendering an artifact. Client stylesheet registration and safe
