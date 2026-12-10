@@ -40,9 +40,21 @@ class inspection, or runtime registration occurs.
 
 Other supplied fields remain metadata for operations that do not consume them.
 SSR neither generates client modules nor creates `generated` directories.
-Providing a filesystem stylesheet does not insert it into SSR markup, copy
-assets, or turn its filename into a public URL. Integrations own stylesheet
-delivery, composition, browser registration, hydration, and watch policy.
+The config-driven CLI Build and server-native conversion adapters consume
+`stylesheet` through the existing WASM composition API, inserting an identified
+inline SSR style before authored shadow content. The safe fallback identity is
+derived from the tag name and CSS content, not a configurable field or filesystem
+path. Existing authored styles are preserved, and the renderer's request nonce
+option applies to the compiled fallback. CSS content changes alter artifact inputs.
+TypeScript conversion instead passes original HTML to the converter and emits
+the configured CSS separately. Omitting `stylesheet` leaves server definitions
+unchanged.
+
+The source resolver itself only validates and resolves paths; it neither reads nor
+composes HTML/CSS. A stylesheet path does not copy assets, become a public URL,
+or register client styles. Other integrations own composition and delivery;
+browser registration, fallback removal, hydration, and watch policy remain
+application-owned.
 
 The CLI uses the existing Rust parser to require exactly one definition whose
 decoded `<f-template name>` equals `tagName`. The harness uses `tagName` as output

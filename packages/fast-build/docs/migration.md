@@ -3,6 +3,10 @@
 Migration guides cover the current publish, not a permanent history of changes.
 For current APIs and behavior, see the [native artifact contract](./server-modules.md).
 
+## Next publish
+
+- [Configured component stylesheets](./migration/configured-component-stylesheets.md)
+
 ## 0.24.0
 
 - [Request-scoped styles and schema-3 artifact deployment](./migration/request-scoped-styles.md)

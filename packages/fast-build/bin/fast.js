@@ -4,7 +4,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { resolveComponentSources } = require("../component-sources.js");
 
 const BUILD_WASM_MODULE = path.join(__dirname, "../wasm/microsoft_fast_build.js");
@@ -623,7 +623,7 @@ async function runConvert(args) {
         }
         const templates = Object.create(null);
         for (const component of resolved.components) {
-            templates[component.tagName] = readComponentTemplate(component).definition;
+            templates[component.tagName] = readComponentTemplate(component, true).definition;
         }
         const output = outputArg || "server.artifact.json";
         if (path.extname(output) !== ".json") {
@@ -789,7 +789,7 @@ async function runBuild(args) {
         });
         componentInputs = resolved.inputFiles;
         for (const component of resolved.components) {
-            templatesMap[component.tagName] = readComponentTemplate(component).definition;
+            templatesMap[component.tagName] = readComponentTemplate(component, true).definition;
         }
     } else if (templatesArg === undefined) {
         process.stderr.write(
@@ -923,20 +923,43 @@ function componentConfig(args, config) {
     return undefined;
 }
 
-/** @param {ResolvedComponentSource} component */
-function readComponentTemplate(component) {
+/**
+ * @param {ResolvedComponentSource} component
+ * @param {boolean} [server] Compose configured CSS only for server definitions.
+ */
+function readComponentTemplate(component, server = false) {
+    let inputPath = component.template;
     try {
         const source = fs.readFileSync(component.template, "utf8");
         const wasm = require(BUILD_WASM_MODULE);
         /** @type {FTemplateMetadata[]} */
-        const definitions = JSON.parse(wasm.parse_f_templates(source));
+        let definitions = JSON.parse(wasm.parse_f_templates(source));
         if (definitions.length !== 1 || definitions[0].name !== component.tagName) {
             throw new Error(`Component "${component.tagName}" template "${component.template}" must contain exactly one <f-template name="${component.tagName}"> definition.`);
+        }
+        if (server && component.stylesheet) {
+            inputPath = component.stylesheet;
+            const css = fs.readFileSync(component.stylesheet, "utf8");
+            const styleId = `fast-${createHash("sha256")
+                .update(JSON.stringify([component.tagName, css]))
+                .digest("hex")}`;
+            inputPath = component.template;
+            const composed = wasm.compose_f_template_styles_with_options(source, {
+                kind: "inline", css, styleId,
+            });
+            try {
+                definitions = JSON.parse(wasm.parse_f_templates(composed.html));
+            } finally {
+                composed.free();
+            }
         }
         const { name, ...definition } = definitions[0];
         return { source, definition };
     } catch (error) {
-        throw new Error(`${component.template}: ${error.message}`, { cause: error });
+        if (error.sourceKind === "css" && component.stylesheet) {
+            inputPath = component.stylesheet;
+        }
+        throw new Error(`${inputPath}: ${error.message}`, { cause: error });
     }
 }
 
