@@ -48,7 +48,7 @@ extends:
         templateContext:
           outputs:
             - output: pipelineArtifact
-              targetPath: $(Build.ArtifactStagingDirectory)
+              targetPath: $(Build.SourcesDirectory)/sites/benchmarks/server/dist
               artifactName: benchmark-site
 
         steps:
