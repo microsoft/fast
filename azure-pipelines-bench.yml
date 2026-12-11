@@ -45,6 +45,11 @@ extends:
     - stage: Stage
       jobs:
       - job: HostJob
+        templateContext:
+          outputs:
+            - output: pipelineArtifact
+              targetPath: $(Build.ArtifactStagingDirectory)
+              artifactName: benchmark-site
 
         steps:
           - template: FAST.Benchmarks.PipelineTemplate.yml@fastPipelines  # Template reference
