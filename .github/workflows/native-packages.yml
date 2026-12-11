@@ -28,7 +28,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.18.0
           architecture: ${{ matrix.arch }}
@@ -83,7 +83,7 @@ jobs:
         with:
           name: unqualified-native-${{ matrix.target }}
           path: publish_artifacts_native/
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.18.0
           architecture: ${{ matrix.arch }}
@@ -98,7 +98,7 @@ jobs:
         run: |
           node -e "if (process.arch !== process.env.EXPECTED_ARCH || process.platform !== process.env.EXPECTED_PLATFORM) throw new Error('Qualification must run on the actual target architecture')"
           node --test packages/fast-build/test/native-loader.test.mjs packages/fast-build/test/native-package.test.mjs
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           architecture: ${{ matrix.arch }}
@@ -106,7 +106,7 @@ jobs:
         run: |
           node -e "if (process.arch !== process.env.EXPECTED_ARCH || process.platform !== process.env.EXPECTED_PLATFORM) throw new Error('Qualification must run on the actual target architecture')"
           node --test packages/fast-build/test/native-loader.test.mjs packages/fast-build/test/native-package.test.mjs
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           architecture: ${{ matrix.arch }}
