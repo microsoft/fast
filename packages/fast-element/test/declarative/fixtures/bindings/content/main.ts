@@ -4,11 +4,9 @@ import { DOM, DOMAspect } from "@microsoft/fast-element/dom.js";
 import { DOMPolicy } from "@microsoft/fast-element/dom-policy.js";
 import { FASTElement } from "@microsoft/fast-element/fast-element.js";
 import { enableHydration } from "@microsoft/fast-element/hydration.js";
-import { observable } from "@microsoft/fast-element/observable.js";
 
 const trustedHTML = "<p>Hello world</p>";
 const createHTML = (value: string) => value;
-(window as any).htmlPolicyCalls = 0;
 
 DOM.setPolicy(
     DOMPolicy.create({
@@ -21,13 +19,9 @@ DOM.setPolicy(
                     [DOMAspect.property]: {
                         innerHTML(_tagName, _aspect, _aspectName, sink) {
                             return (target, name, value, ...rest) => {
-                                (window as any).htmlPolicyCalls++;
-                                if (
-                                    value !== trustedHTML &&
-                                    value !== "<p>Updated HTML</p>"
-                                ) {
+                                if (value !== trustedHTML) {
                                     throw new Error(
-                                        "Only the content fixture's trusted HTML values are allowed.",
+                                        "Only the content fixture's static HTML is allowed.",
                                     );
                                 }
 
@@ -51,7 +45,6 @@ TestElement.define({
 });
 
 class TestElementUnescaped extends FASTElement {
-    @observable
     public html = trustedHTML;
 }
 TestElementUnescaped.define({
