@@ -5,13 +5,31 @@
         <property-element><template shadowrootmode="open"><input aria-label="Name" data-fe="1">
         <property-child class="client" data-fe="1"><template shadowrootmode="open"><span><!--fe:b-->default<!--fe:/b--></span></template></property-child>
         <property-child class="server" data-fe="1"><template shadowrootmode="open"><span><!--fe:b-->Ada<!--fe:/b--></span></template></property-child>
-        <property-child class="composite" text="Hello Ada / welcome!" data-fe="1"><template shadowrootmode="open"><span><!--fe:b-->Hello Ada / welcome!<!--fe:/b--></span></template></property-child></template></property-element>
+        <property-child class="composite" text="Hello Ada / welcome!" data-fe="1"><template shadowrootmode="open"><span><!--fe:b-->Hello Ada / welcome!<!--fe:/b--></span></template></property-child>
+        <section class="nullable">
+            <span class="profile-name"><!--fe:b--><!--fe:/b--></span>
+            <span class="city" data-fe="1"></span>
+            <div class="profile-property" data-fe="1">Client visibility</div>
+            <!--fe:b--><!--fe:/b-->
+            <!--fe:b--><!--fe:/b-->
+            <button type="button" data-fe="1">Record city</button>
+            <output><!--fe:b--><!--fe:/b--></output>
+        </section></template></property-element>
 <f-template name="property-element">
     <template>
         <input aria-label="Name" :value="{name}">
         <property-child class="client" :text="{name}"></property-child>
         <property-child class="server" :text="{{name}}"></property-child>
         <property-child class="composite" text="Hello {{name}} / {{suffix}}!"></property-child>
+        <section class="nullable">
+            <span class="profile-name">{{profile.name}}</span>
+            <span class="city" title="{{profile.address.city}}"></span>
+            <div class="profile-property" :hidden="{profile.visible}">Client visibility</div>
+            <f-when value="{{profile.visible}}"><b class="profile-visible">visible</b></f-when>
+            <f-repeat value="{{item in profile.items}}"><i class="profile-item">{{item.name}}</i></f-repeat>
+            <button type="button" @click="{record(profile.address.city)}">Record city</button>
+            <output>{{city}}</output>
+        </section>
     </template>
 </f-template>
 <f-template name="property-child">

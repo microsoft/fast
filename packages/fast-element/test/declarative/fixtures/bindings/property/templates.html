@@ -4,6 +4,15 @@
         <property-child class="client" :text="{name}"></property-child>
         <property-child class="server" :text="{{name}}"></property-child>
         <property-child class="composite" text="Hello {{name}} / {{suffix}}!"></property-child>
+        <section class="nullable">
+            <span class="profile-name">{{profile.name}}</span>
+            <span class="city" title="{{profile.address.city}}"></span>
+            <div class="profile-property" :hidden="{profile.visible}">Client visibility</div>
+            <f-when value="{{profile.visible}}"><b class="profile-visible">visible</b></f-when>
+            <f-repeat value="{{item in profile.items}}"><i class="profile-item">{{item.name}}</i></f-repeat>
+            <button type="button" @click="{record(profile.address.city)}">Record city</button>
+            <output>{{city}}</output>
+        </section>
     </template>
 </f-template>
 <f-template name="property-child">

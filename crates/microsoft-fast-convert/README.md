@@ -29,6 +29,8 @@ an ancestor alias.
 
 Single-brace client-only property bindings such as `:value="{name}"` also
 convert to reactive TypeScript property bindings.
+Data paths tolerate missing or null intermediate values and null repeat items.
+This does not enable authored optional chaining or change event-handler calls.
 
 The `fast-v3-ts` target preserves the existing declarative element filters:
 
