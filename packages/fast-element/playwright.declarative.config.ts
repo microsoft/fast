@@ -1,26 +1,36 @@
 import { defineConfig, devices } from "@playwright/test";
+import { convertedFixtures } from "./scripts/declarative/build-fixtures.utilities.js";
 
 export default defineConfig({
     testDir: "./test/declarative/fixtures",
     testMatch: "**/*.spec.ts",
     retries: 3,
     projects: [
+        ["chromium", "Desktop Chrome"],
+        ["firefox", "Desktop Firefox"],
+        ["webkit", "Desktop Safari"],
+    ].flatMap(([name, device]) => [
         {
-            name: "chromium",
-            use: { ...devices["Desktop Chrome"] },
+            name,
+            use: { ...devices[device], baseURL: "http://localhost:5174" },
         },
         {
-            name: "firefox",
-            use: { ...devices["Desktop Firefox"] },
+            name: `${name}-converted`,
+            testMatch: convertedFixtures.map(fixture => `**/${fixture}/*.spec.ts`),
+            use: { ...devices[device], baseURL: "http://localhost:5175" },
+        },
+    ]),
+    webServer: [
+        {
+            command: "npm run test-server:declarative",
+            port: 5174,
+            reuseExistingServer: !process.env.CI,
         },
         {
-            name: "webkit",
-            use: { ...devices["Desktop Safari"] },
+            command: "npm run test-server:declarative -- --port 5175",
+            port: 5175,
+            env: { FAST_TEMPLATE_MODE: "converted" },
+            reuseExistingServer: !process.env.CI,
         },
     ],
-    webServer: {
-        command: "npm run test-server:declarative",
-        port: 5174,
-        reuseExistingServer: true,
-    },
 });
