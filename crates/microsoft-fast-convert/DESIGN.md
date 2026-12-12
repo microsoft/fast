@@ -192,6 +192,14 @@ target's output file with the other's.
 
 ## FAST v3 TypeScript conversion
 
+The expression module intentionally accepts identifier-only dot segments:
+ASCII letters, `_`, or `$` initially, then ASCII alphanumerics, `_`, or `$`.
+It does not accept numeric/dashed segments, brackets, or authored optional
+chaining. The early unsupported-substring guard is not quote-aware, so `?.`,
+`[`, `]`, and `=>` also reject quoted literal text. String-literal checks are
+structural, not a complete JavaScript escape parser; generated TypeScript still
+requires application compilation. Node-filter selector parsing is independent.
+
 The TypeScript target defaults to `export const template = html\`…\`;` and imports only helpers used by the converted template. It supports text and attribute bindings, `f-repeat`, `f-when`, `f-ref`, `f-children`, `f-slotted`, and event handler calls using `$e`/`$c`. This target never produces warnings; `fast-v3-ts` conversions always return an empty `ConvertOutput::warnings`.
 
 Literal-text scanning advances on UTF-8 character boundaries, including when

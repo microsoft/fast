@@ -734,6 +734,12 @@ The `fast-v3-ts` target preserves `f-slotted` and `f-children` element filters:
 `{items filter elements(li, p)}` restricts them by CSS selector. Generated
 directives use filter options and import `elements` automatically.
 
+`fast-v3-ts` supports only identifier-based dot paths, not arbitrary JavaScript,
+numeric/dashed path segments, brackets, or authored optional chaining.
+Expression validation also rejects `?.`, `[`, `]`, and `=>` inside quoted
+strings. See the [expression subset guide](./docs/template-expressions.md) for
+supported syntax, repeat scopes, and string-validation limits.
+
 ### Convert configuration file
 
 `fast-convert.config.json` follows the same precedence and config-relative path

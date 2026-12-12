@@ -377,6 +377,12 @@ The `<f-template>` parsing logic lives exclusively in the Rust crate (`locator::
 
 ## Browser converter output rules
 
+The Rust expression parser defines the TypeScript target's restricted grammar.
+Node does not normalize or expand paths. Numeric/dashed segments, brackets,
+and authored optional chaining remain unsupported; substring validation also
+applies inside quoted literals. Consumer restrictions are documented in the
+[expression subset guide](./docs/template-expressions.md).
+
 `fast convert` accepts target `syntax` and explicit `components`. The resolver
 validates paths and derives output filenames from tag names. TypeScript output
 imports the configured class with a derived type-only module specifier and
