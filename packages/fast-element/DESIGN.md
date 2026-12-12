@@ -207,6 +207,8 @@ attributes, nested context events, and client-created instances in both modes.
 It also verifies implicit host bindings at multiple repeat depths.
 The property fixture distinguishes client-only single braces from SSR-capable
 double braces, then verifies hydration and reactive property updates in both modes.
+Its composite attribute case also checks child SSR state and escaping through
+reflected attributes.
 
 When SSR markup cannot be reconciled with the client template (a recovery path
 above does not apply), hydration throws either `HydrationBindingError`

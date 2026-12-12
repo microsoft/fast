@@ -116,6 +116,22 @@ fn append(ops: &mut Vec<Value>, op: Value) {
     ops.push(op);
 }
 
+fn interpolation(text: &str) -> Vec<Value> {
+    let mut parts = Vec::new();
+    let mut at = 0;
+    while let Some(relative) = text[at..].find("{{") {
+        let start = at + relative;
+        let Some(end) = text[start + 2..].find("}}").map(|v| start + 2 + v) else {
+            break;
+        };
+        parts.push(literal(&text[at..start]));
+        parts.push(json!(["segment", path(&text[start + 2..end])]));
+        at = end + 2;
+    }
+    parts.push(literal(&text[at..]));
+    parts
+}
+
 // 0: ordinary tag; 1: entry host; 2: template host defaults.
 fn attribute(name: &str, val: Option<&str>, raw: &str, mode: u8) -> Value {
     if let Some(bare) = name.strip_prefix('?') {
@@ -150,19 +166,7 @@ fn attribute(name: &str, val: Option<&str>, raw: &str, mode: u8) -> Value {
             ]);
         }
         if text.contains("{{") {
-            let mut parts = Vec::new();
-            let mut at = 0;
-            while let Some(relative) = text[at..].find("{{") {
-                let start = at + relative;
-                let Some(end) = text[start + 2..].find("}}").map(|v| start + 2 + v) else {
-                    break;
-                };
-                parts.push(literal(&text[at..start]));
-                parts.push(json!(["segment", path(&text[start + 2..end])]));
-                at = end + 2;
-            }
-            parts.push(literal(&text[at..]));
-            return json!(["quoted", name, parts]);
+            return json!(["quoted", name, interpolation(text)]);
         }
         if mode != 0 {
             return literal(format!(
@@ -389,8 +393,15 @@ impl Lowerer<'_> {
             }
             let operand = match val {
                 None => json!(["value", value(crate::JsonValue::Bool(true))]),
-                Some(text) if text.starts_with("{{") && text.ends_with("}}") => {
+                Some(text)
+                    if text.starts_with("{{")
+                        && text.ends_with("}}")
+                        && single_attribute_binding(text).is_some() =>
+                {
                     json!(["path", path(&text[2..text.len() - 2])])
+                }
+                Some(text) if text.contains("{{") => {
+                    json!(["interpolated", interpolation(text)])
                 }
                 Some(text) => {
                     let trimmed = text.trim();

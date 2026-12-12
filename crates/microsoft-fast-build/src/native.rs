@@ -9,7 +9,8 @@ use std::sync::Arc;
 mod context;
 mod plan;
 use plan::{
-    Attribute, Comparison, Component, Condition, Dynamic, Operand, Operation, Plan, Segment, Tag,
+    Attribute, Comparison, Component, Condition, Dynamic, Operand, Operation, Plan, PropertyValue,
+    Segment, Tag,
 };
 
 /// Attribute-to-state mapping for custom element attributes.
@@ -865,6 +866,43 @@ impl<'a> Executor<'a> {
     fn remaining_bytes(&self) -> usize {
         self.output_limit.saturating_sub(self.out.len())
     }
+    fn interpolated(
+        &self,
+        parts: &[plan::Part],
+        root: &Frame<'_>,
+        loops: Loops<'_>,
+    ) -> Result<Option<J>, NativeRenderError> {
+        let mut length = 0usize;
+        for part in parts {
+            let size = match part {
+                plan::Part::Literal(text) | plan::Part::QuotedLiteral(text) => text.len(),
+                plan::Part::Segment(path) => {
+                    let value = get(root, loops, path);
+                    if matches!(value.as_deref(), None | Some(J::Null)) {
+                        return Ok(None);
+                    }
+                    text(value.as_deref()).len()
+                }
+            };
+            length = length.saturating_add(size);
+        }
+        if length > self.options.max_output_bytes {
+            return Err(error(
+                "render-limit",
+                "Interpolated property byte limit exceeded",
+            ));
+        }
+        let mut value = String::with_capacity(length);
+        for part in parts {
+            match part {
+                plan::Part::Literal(text) | plan::Part::QuotedLiteral(text) => value.push_str(text),
+                plan::Part::Segment(path) => {
+                    value.push_str(&text(get(root, loops, path).as_deref()))
+                }
+            }
+        }
+        Ok(Some(J::String(value)))
+    }
     fn push(&mut self, text: &str) -> Result<(), NativeRenderError> {
         if text.len() > self.remaining_bytes() {
             return Err(error("render-limit", "Output byte limit exceeded"));
@@ -1278,7 +1316,7 @@ impl<'a> Executor<'a> {
                         let path = props
                             .iter()
                             .find_map(|prop| match &prop.value {
-                                Operand::Path(path) => Some(path),
+                                PropertyValue::Direct(Operand::Path(path)) => Some(path),
                                 _ => None,
                             })
                             .unwrap();
@@ -1295,10 +1333,13 @@ impl<'a> Executor<'a> {
                         let path = &prop.keys[strategy];
                         let key = path[0].key.as_str();
                         let val = match &prop.value {
-                            Operand::Path(path) if width != 0 => common
+                            PropertyValue::Direct(Operand::Path(path)) if width != 0 => common
                                 .as_ref()
                                 .and_then(|value| nested(value, &path[width..])),
-                            _ => operand(&prop.value, root, loops),
+                            PropertyValue::Direct(value) => operand(value, root, loops),
+                            PropertyValue::Interpolated(parts) => {
+                                self.interpolated(parts, root, loops)?.map(Cow::Owned)
+                            }
                         }
                         .unwrap_or(Cow::Owned(J::Null));
                         if prop.group.is_none() {
@@ -1738,6 +1779,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn interpolated_properties_validate_missing_segments_before_allocation_limits() {
+        let artifact = CompiledArtifact::load(
+            &crate::compile_server_artifact(
+                "",
+                &crate::Locator::from_templates(Default::default()),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let root = Frame {
+            base: None,
+            values: ScopeValues::new(0),
+            parent: None,
+        };
+        let options = NativeRenderOptions {
+            max_output_bytes: 3,
+            ..Default::default()
+        };
+        let executor = Executor::new(&artifact.plan, &options);
+        let mut parts = vec![plan::Part::Literal("four".into())];
+        assert_eq!(
+            executor.interpolated(&parts, &root, None).unwrap_err().code,
+            "render-limit"
+        );
+        parts.push(plan::Part::Segment(vec![Segment {
+            key: "missing".into(),
+            array_index: None,
+        }]));
+        assert!(executor
+            .interpolated(&parts, &root, None)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
