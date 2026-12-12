@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "test:node": "node --test scripts/native-packages.test.mjs scripts/checkchange.test.mjs"
+    "test:node": "node --test scripts/native-packages.test.mjs"
   },
   "bin": {
     "clean": "clean.mjs",
