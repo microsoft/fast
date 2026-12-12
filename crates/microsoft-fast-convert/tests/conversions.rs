@@ -93,7 +93,7 @@ fn fast_v3_ts_converts_repeat() {
 
     assert_eq!(
         output.output,
-        "import { html } from \"@microsoft/fast-element/html.js\";\nimport { repeat } from \"@microsoft/fast-element/repeat.js\";\n\nexport const template = html`<template>${repeat(x => x.items, x => html`<span>${x => x.name}</span>`)}</template>`;\n"
+        "import { html } from \"@microsoft/fast-element/html.js\";\nimport { repeat } from \"@microsoft/fast-element/repeat.js\";\n\nexport const template = html`<template>${repeat(x => x.items, x => html`<span>${x => x?.name}</span>`)}</template>`;\n"
     );
 }
 
@@ -171,6 +171,20 @@ fn fast_v3_ts_converts_event_e_and_c_arguments() {
 }
 
 #[test]
+fn fast_v3_ts_resolves_data_paths_without_dereferencing_missing_values() {
+    let input = fast_template(
+        r#"<template>{{profile.address.city}}<f-repeat value="{{item in items}}">{{item.name}}</f-repeat><button @click="{record(profile.address.city)}"></button></template>"#,
+    );
+    let output = convert_template(&input, "fast-v3-ts").unwrap().output;
+    assert!(output.contains("x => x.profile?.address?.city"), "{output}");
+    assert!(output.contains("x => x?.name"), "{output}");
+    assert!(
+        output.contains("x.record(x.profile?.address?.city)"),
+        "{output}"
+    );
+}
+
+#[test]
 fn fast_v3_ts_converts_client_only_property_bindings() {
     let input = fast_template(
         r#"<template><input :value="{name}"><my-child :value="{{name}}"></my-child></template>"#,
@@ -189,17 +203,17 @@ fn fast_v3_ts_resolves_host_bindings_at_each_repeat_depth() {
         r#"<template><f-repeat value="{{item in items}}"><span title="{{title}}">{{item.name}}/{{title}}</span><f-repeat value="{{child in extras}}"><f-when value="{{show}}">{{title}}</f-when></f-repeat></f-repeat></template>"#,
     );
     let output = convert_template(&input, "fast-v3-ts").unwrap().output;
-    assert!(output.contains("(x, c) => c.parent.title"), "{output}");
-    assert!(output.contains("(x, c) => c.parent.extras"), "{output}");
+    assert!(output.contains("(x, c) => c.parent?.title"), "{output}");
+    assert!(output.contains("(x, c) => c.parent?.extras"), "{output}");
     assert!(
-        output.contains("(x, c) => c.parentContext.parent.show"),
+        output.contains("(x, c) => c.parentContext?.parent?.show"),
         "{output}"
     );
     assert!(
-        output.contains("(x, c) => c.parentContext.parent.title"),
+        output.contains("(x, c) => c.parentContext?.parent?.title"),
         "{output}"
     );
-    assert!(output.contains("x => x.name"), "{output}");
+    assert!(output.contains("x => x?.name"), "{output}");
 }
 
 #[test]
@@ -209,7 +223,7 @@ fn fast_v3_ts_preserves_execution_context_paths() {
     );
     let output = convert_template(&input, "fast-v3-ts").unwrap().output;
     assert!(output.contains("(x, c) => x.handle(c.event)"), "{output}");
-    assert!(output.contains("(x, c) => c.parent.title"), "{output}");
+    assert!(output.contains("(x, c) => c.parent?.title"), "{output}");
     assert!(
         output.contains("(x, c) => c.parent.handle(c.event)"),
         "{output}"
@@ -225,7 +239,7 @@ fn fast_v3_ts_maps_nested_repeat_event_parent_chain() {
 
     assert_eq!(
         output.output,
-        "import { html } from \"@microsoft/fast-element/html.js\";\nimport { repeat } from \"@microsoft/fast-element/repeat.js\";\n\nexport const template = html`<template>${repeat(x => x.items, x => html`${repeat(x => x.children, x => html`<button @click=\"${(x, c) => c.parentContext.parent.handleClick(c.event)}\">${x => x.name}</button>`)}`)}</template>`;\n"
+        "import { html } from \"@microsoft/fast-element/html.js\";\nimport { repeat } from \"@microsoft/fast-element/repeat.js\";\n\nexport const template = html`<template>${repeat(x => x.items, x => html`${repeat(x => x?.children, x => html`<button @click=\"${(x, c) => c.parentContext.parent.handleClick(c.event)}\">${x => x?.name}</button>`)}`)}</template>`;\n"
     );
 }
 

@@ -1,0 +1,7 @@
+{
+  "type": "patch",
+  "comment": "Preserve null-safe declarative data lookup in converted templates.",
+  "packageName": "@microsoft/fast-build",
+  "email": "7559015+janechu@users.noreply.github.com",
+  "dependentChangeType": "none"
+}

@@ -220,6 +220,10 @@ the binding context parameter, including parent-context data paths, handler
 owners, and `$c.event` arguments. Ordinary host bindings inside repeats use the
 same parent-context chain as root event handlers. Current item aliases remain
 source-relative; implicit ancestor aliases are rejected.
+Data-path emission guards intermediate segments and nullable repeat sources with
+optional access. Event arguments share data-path lowering, while handler targets
+retain their owner and invocation semantics. Authored optional chaining remains
+outside the accepted grammar.
 
 ## CSS stylesheet conversion
 
