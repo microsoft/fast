@@ -160,6 +160,7 @@ module.exports = {
         "src/tests/",
         "src/fixtures/**",
         "**/test/declarative/fixtures/**",
+        "**/DESIGN.md",
         // This one is especially important (otherwise dependabot would be blocked by change file requirements)
         "package-lock.json",
     ],
