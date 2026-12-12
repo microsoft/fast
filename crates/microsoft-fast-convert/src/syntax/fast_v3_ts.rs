@@ -17,9 +17,16 @@ pub(crate) const METADATA: SyntaxMetadata = SyntaxMetadata {
 };
 
 pub(crate) fn convert(template: &str, options: &ConvertOptions) -> Result<String, ConvertError> {
-    let type_source_root = options.type_source.as_deref().and_then(|source| source.split('.').next());
+    let type_source_root = options
+        .type_source
+        .as_deref()
+        .and_then(|source| source.split('.').next());
     let mut state = TsState {
-        elements_helper: if type_source_root == Some("elements") { "_elements" } else { "elements" },
+        elements_helper: if type_source_root == Some("elements") {
+            "_elements"
+        } else {
+            "elements"
+        },
         ..TsState::default()
     };
     let body = convert_segment(template, &mut state, &[])?;
@@ -27,13 +34,19 @@ pub(crate) fn convert(template: &str, options: &ConvertOptions) -> Result<String
     let mut output = String::new();
     let template_type = if type_source_root == Some("ElementViewTemplate") {
         "_ElementViewTemplate"
-    } else { "ElementViewTemplate" };
+    } else {
+        "ElementViewTemplate"
+    };
     output.push_str("import { html } from \"@microsoft/fast-element/html.js\";\n");
     if options.typed {
         let imported = if template_type == "ElementViewTemplate" {
             template_type.to_string()
-        } else { format!("ElementViewTemplate as {template_type}") };
-        output.push_str(&format!("import type {{ {imported} }} from \"@microsoft/fast-element\";\n"));
+        } else {
+            format!("ElementViewTemplate as {template_type}")
+        };
+        output.push_str(&format!(
+            "import type {{ {imported} }} from \"@microsoft/fast-element\";\n"
+        ));
     }
     if state.repeat {
         output.push_str("import { repeat } from \"@microsoft/fast-element/repeat.js\";\n");
@@ -56,7 +69,9 @@ pub(crate) fn convert(template: &str, options: &ConvertOptions) -> Result<String
         } else {
             "elements as _elements"
         };
-        output.push_str(&format!("import {{ {imported} }} from \"@microsoft/fast-element\";\n"));
+        output.push_str(&format!(
+            "import {{ {imported} }} from \"@microsoft/fast-element\";\n"
+        ));
     }
     if let (Some(type_source), Some(type_source_import)) = (
         options.type_source.as_deref(),
@@ -64,7 +79,10 @@ pub(crate) fn convert(template: &str, options: &ConvertOptions) -> Result<String
     ) {
         output.push_str(&format!(
             "import type {{ {} }} from \"{}\";\n",
-            type_source.split('.').next().expect("Type source was validated"),
+            type_source
+                .split('.')
+                .next()
+                .expect("Type source was validated"),
             escape_js_string(type_source_import)
         ));
     }
@@ -96,13 +114,21 @@ pub(crate) fn convert(template: &str, options: &ConvertOptions) -> Result<String
 /// messages stay centralized alongside the other `ConvertError` variants.
 pub(crate) fn convert_stylesheet(stylesheet: &str, export_name: &str, typed: bool) -> String {
     let mut output = String::new();
-    let style_type = if export_name == "ElementStyles" { "_ElementStyles" } else { "ElementStyles" };
+    let style_type = if export_name == "ElementStyles" {
+        "_ElementStyles"
+    } else {
+        "ElementStyles"
+    };
     output.push_str("import { css } from \"@microsoft/fast-element/css.js\";\n");
     if typed {
-        let imported = if style_type == "ElementStyles" { style_type.to_string() } else {
+        let imported = if style_type == "ElementStyles" {
+            style_type.to_string()
+        } else {
             format!("ElementStyles as {style_type}")
         };
-        output.push_str(&format!("import type {{ {imported} }} from \"@microsoft/fast-element\";\n"));
+        output.push_str(&format!(
+            "import type {{ {imported} }} from \"@microsoft/fast-element\";\n"
+        ));
     }
     output.push('\n');
     output.push_str("export const ");
@@ -137,7 +163,9 @@ fn convert_segment(
 
     while pos < template.len() {
         if let Some(end) = crate::html::style_element_end(template, pos) {
-            out.push_str(&escape_ts_literal_with_carriage_returns(&template[pos..end]));
+            out.push_str(&escape_ts_literal_with_carriage_returns(
+                &template[pos..end],
+            ));
             pos = end;
             continue;
         }
@@ -425,7 +453,11 @@ fn append_f_attribute(
         let filter = if selector.is_empty() {
             format!("{}()", state.elements_helper)
         } else {
-            format!("{}(\"{}\")", state.elements_helper, escape_js_string(selector))
+            format!(
+                "{}(\"{}\")",
+                state.elements_helper,
+                escape_js_string(selector)
+            )
         };
         out.push_str(&format!(
             " ${{{helper}({{ property: \"{property}\", filter: {filter} }})}}"

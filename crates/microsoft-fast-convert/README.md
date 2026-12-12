@@ -17,6 +17,11 @@ property binding, just as in the declarative runtime. Configure an appropriate
 FAST DOM policy for trusted HTML; conversion does not sanitize HTML or grant sink
 access. Triple braces inside attribute values are unsupported.
 
+The `fast-v3-ts` target preserves explicit `$c` paths, including `$c.parent.title`,
+`$c.parentContext.parent.title`, and event handler owners/arguments such as
+`$c.parent.handle($c.event)`. These refer to FAST's execution context, not a `$c`
+property on the source object.
+
 The `fast-v3-ts` target preserves the existing declarative element filters:
 
 ```html
