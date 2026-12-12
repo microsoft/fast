@@ -9,6 +9,7 @@ import {
     resolveComponentSources,
     validateComponentSources,
 } from "../component-sources.js";
+import { loadNativeHost } from "../native-host.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -217,7 +218,9 @@ test("component conversion generates real typed HTML/CSS modules and ignores unl
     assert.match(html, /import type \{ MyCard \} from ["']\.\.\/card.js["']/);
     assert.match(html, /html<MyCard>/);
     assert.match(html, /ElementViewTemplate<MyCard>/);
+    assert.doesNotMatch(html, /display: block|data-fast-ssr-style|<style/);
     assert.match(css, /ElementStyles/);
+    assert.match(css, /display: block/);
     assert.deepEqual(fs.readdirSync(generated).sort(), [
         "my-card.styles.ts",
         "my-card.template.ts",
@@ -306,6 +309,10 @@ test("conversion failures preflight the complete batch before replacing generate
 
 test("build and native registry conversion reuse the manifest without generating or executing client code", t => {
     const { directory, component } = fixture(t);
+    fs.writeFileSync(
+        path.join(directory, component.template),
+        '<f-template name="my-card"><template><style nonce="authored">h2 { color: red; }</style><h2>{{title}}</h2></template></f-template>',
+    );
     const config = {
         components: [component],
         entry: "index.html",
@@ -319,6 +326,10 @@ test("build and native registry conversion reuse the manifest without generating
         fs.readFileSync(path.join(directory, config.output), "utf8"),
         /shadowrootmode="open".*Hello/s,
     );
+    const output = () => fs.readFileSync(path.join(directory, config.output), "utf8");
+    assert.match(output(), /<style>:host \{ display: block; \}<\/style>/);
+    assert.doesNotMatch(output(), /data-fast-ssr-style/);
+    assert.match(output(), /<style nonce="authored">h2 \{ color: red; \}<\/style>/);
     assert.equal(fs.existsSync(path.join(directory, component.generated)), false);
     const artifact = path.join(directory, config["server-artifact"]);
     const modified = fs.statSync(artifact).mtimeMs;
@@ -326,6 +337,19 @@ test("build and native registry conversion reuse the manifest without generating
     assert.equal(cli(directory, "build", config).status, 0);
     assert.equal(fs.statSync(artifact).mtimeMs, modified);
     assert.match(fs.readFileSync(path.join(directory, config.output), "utf8"), /Updated/);
+    const previousArtifact = fs.readFileSync(artifact);
+    fs.writeFileSync(
+        path.join(directory, component.stylesheet),
+        ":host { display: grid; }",
+    );
+    const changed = cli(directory, "build", config);
+    assert.equal(changed.status, 0, changed.stderr);
+    assert.notDeepEqual(fs.readFileSync(artifact), previousArtifact);
+    assert.match(output(), /display: grid/);
+    const cachedOutput = output();
+    const uncached = cli(directory, "build", { ...config, "server-artifact": undefined });
+    assert.equal(uncached.status, 0, uncached.stderr);
+    assert.equal(output(), cachedOutput);
     const registry = cli(directory, "convert", {
         syntax: "server-native",
         components: [component],
@@ -337,12 +361,86 @@ test("build and native registry conversion reuse the manifest without generating
             .inputs.entry,
         "",
     );
+    const Program = loadNativeHost(process.env.FAST_NATIVE_ADDON);
+    const program = new Program(
+        fs.readFileSync(path.join(directory, "cache/registry.json")),
+    );
+    const rendered = program
+        .renderHostJson("my-card", Buffer.from('{"title":"Registry"}'), {
+            style: { nonce: 'request"&' },
+        })
+        .toString();
+    assert.doesNotMatch(rendered, /data-fast-ssr-style/);
+    assert.match(rendered, /display: grid/);
+    assert.match(rendered, /nonce="request&quot;&amp;"/);
+    assert.match(rendered, /<style nonce="authored">h2 \{ color: red; \}<\/style>/);
+    assert.match(rendered, /Registry/);
     const protectedInput = cli(directory, "build", {
         ...config,
         output: component.template,
     });
     assert.notEqual(protectedInput.status, 0);
     assert.match(protectedInput.stderr, /must not replace authored component inputs/);
+});
+
+test("unsafe configured CSS fails both server paths before replacing outputs", t => {
+    const { directory, component } = fixture(t);
+    const other = {
+        tagName: "other-card",
+        template: "src/other.html",
+        stylesheet: "src/other.css",
+    };
+    fs.writeFileSync(
+        path.join(directory, other.template),
+        '<f-template name="other-card"><template>Other</template></f-template>',
+    );
+    fs.copyFileSync(
+        path.join(directory, component.stylesheet),
+        path.join(directory, other.stylesheet),
+    );
+    const build = {
+        components: [component, other],
+        entry: "index.html",
+        output: "output.html",
+        "server-artifact": "cache/page.json",
+    };
+    const convert = {
+        syntax: "server-native",
+        components: [component, other],
+        output: "cache/registry.json",
+        overwrite: true,
+    };
+    const operations = [
+        ["build", build],
+        ["convert", convert],
+    ];
+    for (const [command, config] of operations) {
+        const result = cli(directory, command, config);
+        assert.equal(result.status, 0, result.stderr);
+    }
+    const outputs = ["output.html", "cache/page.json", "cache/registry.json"].map(
+        filename => [
+            path.join(directory, filename),
+            fs.readFileSync(path.join(directory, filename)),
+        ],
+    );
+    fs.writeFileSync(
+        path.join(directory, other.stylesheet),
+        ':host { content: "</StYlE>"; }',
+    );
+    fs.writeFileSync(
+        path.join(directory, component.stylesheet),
+        ":host { display: grid; }",
+    );
+    for (const [command, config] of operations) {
+        const result = cli(directory, command, config);
+        assert.notEqual(result.status, 0);
+        assert.ok(result.stderr.includes(path.join(directory, other.stylesheet)));
+        assert.match(result.stderr, /style/i);
+        for (const [filename, content] of outputs) {
+            assert.deepEqual(fs.readFileSync(filename), content);
+        }
+    }
 });
 
 test("HTML targets use target-owned suffixes and SSR accepts minimal records", t => {
@@ -366,6 +464,22 @@ test("HTML targets use target-owned suffixes and SSR accepts minimal records", t
         state: "state.json",
     });
     assert.equal(built.status, 0, built.stderr);
+    assert.doesNotMatch(
+        fs.readFileSync(path.join(directory, "output.html"), "utf8"),
+        /<style|data-fast-ssr-style/,
+    );
+    const registry = cli(directory, "convert", {
+        components: [{ tagName: component.tagName, template: component.template }],
+        syntax: "server-native",
+        output: "registry.json",
+    });
+    assert.equal(registry.status, 0, registry.stderr);
+    const Program = loadNativeHost(process.env.FAST_NATIVE_ADDON);
+    const program = new Program(fs.readFileSync(path.join(directory, "registry.json")));
+    assert.doesNotMatch(
+        program.renderHostJson("my-card", Buffer.from("{}")).toString(),
+        /<style|data-fast-ssr-style/,
+    );
 });
 
 test("legacy selectors remain executable but deprecated, and cannot mix with components", t => {

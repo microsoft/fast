@@ -623,7 +623,7 @@ async function runConvert(args) {
         }
         const templates = Object.create(null);
         for (const component of resolved.components) {
-            templates[component.tagName] = readComponentTemplate(component).definition;
+            templates[component.tagName] = prepareServerComponentTemplate(component);
         }
         const output = outputArg || "server.artifact.json";
         if (path.extname(output) !== ".json") {
@@ -789,7 +789,7 @@ async function runBuild(args) {
         });
         componentInputs = resolved.inputFiles;
         for (const component of resolved.components) {
-            templatesMap[component.tagName] = readComponentTemplate(component).definition;
+            templatesMap[component.tagName] = prepareServerComponentTemplate(component);
         }
     } else if (templatesArg === undefined) {
         process.stderr.write(
@@ -937,6 +937,40 @@ function readComponentTemplate(component) {
         return { source, definition };
     } catch (error) {
         throw new Error(`${component.template}: ${error.message}`, { cause: error });
+    }
+}
+
+/** @param {ResolvedComponentSource} component */
+function prepareServerComponentTemplate(component) {
+    const { source, definition } = readComponentTemplate(component);
+    if (!component.stylesheet) {
+        return definition;
+    }
+
+    let css;
+    try {
+        css = fs.readFileSync(component.stylesheet, "utf8");
+    } catch (error) {
+        throw new Error(`${component.stylesheet}: ${error.message}`, { cause: error });
+    }
+
+    try {
+        const wasm = require(BUILD_WASM_MODULE);
+        const composed = wasm.compose_f_template_styles_with_options(source, {
+            kind: "inline", css,
+        });
+        try {
+            const [{ name, ...styledDefinition }] = JSON.parse(
+                wasm.parse_f_templates(composed.html),
+            );
+            return styledDefinition;
+        } finally {
+            composed.free();
+        }
+    } catch (error) {
+        const filename =
+            error.sourceKind === "css" ? component.stylesheet : component.template;
+        throw new Error(`${filename}: ${error.message}`, { cause: error });
     }
 }
 
