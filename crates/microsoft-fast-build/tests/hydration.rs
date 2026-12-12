@@ -26,6 +26,30 @@ fn empty() -> JsonValue {
 }
 
 #[test]
+fn composite_attributes_seed_resolved_child_state() {
+    let locator = make_locator(&[
+        (
+            "parent-element",
+            r#"<child-element text="Hello {{name}} / {{suffix}}!"></child-element><f-repeat value="{{item in items}}"><child-element text="{{item}}/{{suffix}}"></child-element></f-repeat>"#,
+        ),
+        ("child-element", "<span>{{text}}</span>"),
+    ]);
+    let root = hand_root(vec![
+        ("name", str_val("<&\"")),
+        ("suffix", str_val("ok")),
+        ("items", arr_val(vec![str_val("one")])),
+    ]);
+    let result =
+        render_with_locator("<parent-element></parent-element>", &root, &locator, None).unwrap();
+    assert!(
+        result.contains("<!--fe:b-->Hello &lt;&amp;&quot; / ok!<!--fe:/b-->"),
+        "{result}"
+    );
+    assert!(result.contains("<!--fe:b-->one/ok<!--fe:/b-->"), "{result}");
+    assert!(!result.contains("{{"), "{result}");
+}
+
+#[test]
 fn client_only_properties_do_not_override_child_server_state() {
     let locator = make_locator(&[
         (
