@@ -171,6 +171,25 @@ fn fast_v3_ts_converts_event_e_and_c_arguments() {
 }
 
 #[test]
+fn fast_v3_ts_resolves_host_bindings_at_each_repeat_depth() {
+    let input = fast_template(
+        r#"<template><f-repeat value="{{item in items}}"><span title="{{title}}">{{item.name}}/{{title}}</span><f-repeat value="{{child in extras}}"><f-when value="{{show}}">{{title}}</f-when></f-repeat></f-repeat></template>"#,
+    );
+    let output = convert_template(&input, "fast-v3-ts").unwrap().output;
+    assert!(output.contains("(x, c) => c.parent.title"), "{output}");
+    assert!(output.contains("(x, c) => c.parent.extras"), "{output}");
+    assert!(
+        output.contains("(x, c) => c.parentContext.parent.show"),
+        "{output}"
+    );
+    assert!(
+        output.contains("(x, c) => c.parentContext.parent.title"),
+        "{output}"
+    );
+    assert!(output.contains("x => x.name"), "{output}");
+}
+
+#[test]
 fn fast_v3_ts_preserves_execution_context_paths() {
     let input = fast_template(
         r#"<template><button @click="{handle($c.event)}"></button><f-repeat value="{{item in items}}"><b>{{$c.parent.title}}</b><button @click="{$c.parent.handle($c.event)}"></button></f-repeat></template>"#,
