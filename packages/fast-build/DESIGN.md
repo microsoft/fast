@@ -53,6 +53,11 @@ See the [host contract](./docs/native-node-host.md).
 
 ## Native plans and requests
 
+Native compilation and conversion reject unsupported FAST directive casing with
+authored diagnostics, rather than normalizing HTML spellings. Compiler/CLI
+negative fixtures cover rejected source; the existing shared declarative browser
+fixtures retain lowercase directives in both template modes.
+
 Explicit `$c` paths are resolved by the native execution-context module instead
 of JSON-key lookup. Host parent-data paths retain frame overrides without
 materializing host objects; synthetic context prefixes do not participate in JSON-prefix

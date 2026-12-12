@@ -187,6 +187,10 @@ overrides and null masking without materializing host objects. Context paths byp
 ordinary JSON-prefix reuse. Positioning fields match the default non-positioning
 declarative repeat contexts; event objects and whole execution contexts remain
 client-only.
+Compilation validates FAST directive casing before source scanning/lowering,
+including registered template bodies. Validation preserves ordinary HTML/SVG
+names and skips comments, raw-text and RCDATA bodies; it reports authored
+locations instead of normalizing spelling.
 String display borrows strings. Repeats borrow collections/items and link
 stack-local alias/index frames to their enclosing frame, reusing the artifact's
 alias path without copying names or outer loop payloads. Recursive scopes are

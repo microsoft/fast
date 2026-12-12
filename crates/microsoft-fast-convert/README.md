@@ -32,6 +32,11 @@ convert to reactive TypeScript property bindings.
 Data paths tolerate missing or null intermediate values and null repeat items.
 This does not enable authored optional chaining or change event-handler calls.
 
+FAST directive names (`f-when`, `f-repeat`, `f-ref`, `f-slotted`, `f-children`)
+and directive `value` attributes must be lowercase. Unsupported casing raises
+`invalid-directive-casing` rather than silently relying on browser normalization.
+Ordinary HTML/SVG names are not normalized by this check.
+
 The `fast-v3-ts` target preserves the existing declarative element filters:
 
 ```html
@@ -174,6 +179,7 @@ validation errors. Context fields are now boxed `ErrorContext` values. See the
 | `unclosed-element` | No matching closing element |
 | `unclosed-tag` | Opening tag has no terminating `>` |
 | `missing-value-attribute` | Directive lacks its required value |
+| `invalid-directive-casing` | FAST directive names must be lowercase |
 | `invalid-directive-value` | Directive value lacks double-brace delimiters |
 | `invalid-repeat-expression` | Repeat value is not `item in items` |
 | `unclosed-binding` | Binding lacks closing delimiters |
