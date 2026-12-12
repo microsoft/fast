@@ -149,16 +149,23 @@ fn unsupported_expression_function_call_is_rejected() {
 
 #[test]
 fn malformed_unescaped_content_is_rejected() {
-    for (body, code) in [("{{{markup", "unclosed-binding"), ("{{{ }}}", "empty-binding")] {
-        let error = convert_template(&fast_template(&format!("<template>{body}</template>")), "fast-v3-ts").unwrap_err();
+    for (body, code) in [
+        ("{{{markup", "unclosed-binding"),
+        ("{{{ }}}", "empty-binding"),
+    ] {
+        let error = convert_template(
+            &fast_template(&format!("<template>{body}</template>")),
+            "fast-v3-ts",
+        )
+        .unwrap_err();
         assert_eq!(error.code(), code);
     }
 }
 
 #[test]
-fn root_binding_inside_repeat_is_rejected() {
+fn ancestor_alias_inside_repeat_is_rejected() {
     let input = fast_template(
-        r#"<template><f-repeat value="{{item in items}}"><span>{{title}}</span></f-repeat></template>"#,
+        r#"<template><f-repeat value="{{item in items}}"><f-repeat value="{{child in item.children}}"><span>{{item.title}}</span></f-repeat></f-repeat></template>"#,
     );
     let err = convert_template(&input, "fast-v3-ts").unwrap_err();
     assert!(matches!(err, ConvertError::UnsupportedExpression { .. }));
