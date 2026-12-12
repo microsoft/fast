@@ -483,6 +483,7 @@ pub(crate) fn lower(entry: &str, locator: &Locator) -> Result<Value, RenderError
         elements: Default::default(),
     };
     let source = crate::code_escape::escape_code_sample_elements(entry);
+    crate::attribute::validate_directive_casing(&source).map_err(|e| e.authored(entry))?;
     let entry_id = compiler
         .plan(&source, 0, true)
         .map_err(|e| e.authored(entry))?;
@@ -490,6 +491,12 @@ pub(crate) fn lower(entry: &str, locator: &Locator) -> Result<Value, RenderError
     names.sort_unstable();
     let mut components = serde_json::Map::new();
     for name in names {
+        crate::attribute::validate_directive_casing(locator.get_template(name).unwrap()).map_err(
+            |e| {
+                e.authored(locator.authored_template(name).unwrap())
+                    .in_template(name)
+            },
+        )?;
         let shadow = compiler
             .plan(locator.get_template(name).unwrap(), 0, true)
             .map_err(|e| {

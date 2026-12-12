@@ -3,6 +3,8 @@ use std::fmt;
 /// An error encountered while rendering a FAST HTML template.
 #[derive(Debug)]
 pub enum RenderError {
+    /// A FAST directive name uses unsupported HTML casing.
+    InvalidDirectiveCasing { name: String, context: ErrorContext },
     /// Invalid stylesheet composition options or source mapping coordinates.
     InvalidComposition { message: String },
     /// Template metadata has an unsupported version, missing name or duplicate name.
@@ -108,6 +110,7 @@ impl RenderError {
     /// A stable, machine-readable error code.
     pub fn code(&self) -> &'static str {
         match self.kind() {
+            Self::InvalidDirectiveCasing { .. } => "invalid-directive-casing",
             Self::InvalidComposition { .. } => "invalid-composition",
             Self::InvalidTemplateMetadata { .. } => "invalid-template-metadata",
             Self::UnknownTemplate { .. } => "missing-template",
@@ -167,6 +170,7 @@ impl RenderError {
 
     fn context(&self) -> Option<&ErrorContextData> {
         match self {
+            Self::InvalidDirectiveCasing { context, .. } => Some(&context.inner),
             Self::UnclosedBinding { context, .. }
             | Self::UnclosedUnescapedBinding { context, .. }
             | Self::EmptyBinding { context }
@@ -183,6 +187,7 @@ impl RenderError {
 
     fn context_mut(&mut self) -> Option<&mut ErrorContextData> {
         match self {
+            Self::InvalidDirectiveCasing { context, .. } => Some(&mut context.inner),
             Self::UnclosedBinding { context, .. }
             | Self::UnclosedUnescapedBinding { context, .. }
             | Self::EmptyBinding { context }
@@ -243,6 +248,10 @@ impl RenderError {
 impl fmt::Display for RenderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidDirectiveCasing { name, context } => write!(
+                f, "FAST directive '{name}' must use lowercase '{}'; template: \"{context}\"",
+                name.to_ascii_lowercase()
+            ),
             Self::InvalidComposition { message } => write!(f, "invalid composition: {message}"),
             Self::Located { error, .. } => error.fmt(f),
             Self::InvalidTemplateMetadata { message } => write!(f, "invalid template metadata: {message}"),

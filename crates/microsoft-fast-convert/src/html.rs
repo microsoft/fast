@@ -30,6 +30,69 @@ pub(crate) fn parse_template_document(template: &str) -> Result<ParsedTemplate, 
         }
     }
 
+    fn validate_directive_casing(source: &str) -> Result<(), ConvertError> {
+        let mut pos = 0;
+        while let Some(relative) = source[pos..].find('<') {
+            let at = pos + relative;
+            if source[at..].starts_with("<!--") {
+                pos = source[at..]
+                    .find("-->")
+                    .map_or(source.len(), |end| at + end + 3);
+                continue;
+            }
+            let Some(end) = find_tag_end(source, at) else {
+                break;
+            };
+            pos = end;
+            let Some(name) = read_tag_name(source, at) else {
+                continue;
+            };
+            let directive = ["f-when", "f-repeat"]
+                .iter()
+                .any(|key| name.eq_ignore_ascii_case(key));
+            let attrs = parse_attributes(&source[at..end]);
+            for authored in std::iter::once(name.as_str()).filter(|_| directive).chain(
+                attrs.iter().map(|attr| attr.name.as_str()).filter(|key| {
+                    ["f-ref", "f-slotted", "f-children"]
+                        .iter()
+                        .any(|name| key.eq_ignore_ascii_case(name))
+                        || (directive && key.eq_ignore_ascii_case("value"))
+                }),
+            ) {
+                if authored.bytes().any(|byte| byte.is_ascii_uppercase()) {
+                    return Err(ConvertError::InvalidDirectiveCasing {
+                        name: authored.into(),
+                        context: template_context(source, at),
+                    });
+                }
+            }
+            if ["style", "script", "textarea", "title"]
+                .iter()
+                .any(|key| name.eq_ignore_ascii_case(key))
+            {
+                let needle = format!("</{name}");
+                let close = source[pos..]
+                    .as_bytes()
+                    .windows(needle.len())
+                    .enumerate()
+                    .find(|(offset, bytes)| {
+                        bytes.eq_ignore_ascii_case(needle.as_bytes())
+                            && source
+                                .as_bytes()
+                                .get(pos + offset + needle.len())
+                                .is_none_or(|byte| {
+                                    byte.is_ascii_whitespace() || matches!(byte, b'/' | b'>')
+                                })
+                    })
+                    .map(|(offset, _)| pos + offset);
+                pos = close
+                    .and_then(|close| find_tag_end(source, close))
+                    .unwrap_or(source.len());
+            }
+        }
+        Ok(())
+    }
+
     let f_template_start = f_templates[0];
     let f_template_end =
         find_tag_end(template, f_template_start).ok_or_else(|| ConvertError::UnclosedTag {
@@ -83,6 +146,12 @@ pub(crate) fn parse_template_document(template: &str) -> Result<ParsedTemplate, 
         .into_iter()
         .filter(|attr| attr.name != "name")
         .collect();
+
+    validate_directive_casing(&body[inner_start..inner_close_end]).map_err(|error| {
+        error
+            .rebase(template, f_template_end + inner_start)
+            .in_template(name)
+    })?;
 
     Ok(ParsedTemplate {
         _name: name.to_string(),
