@@ -40,10 +40,7 @@ pub enum ConvertError {
     /// A double-brace binding has no expression.
     EmptyBinding { context: ErrorContext },
     /// An `f-*` attribute is not supported by the converter.
-    UnsupportedFAttribute {
-        attribute: String,
-        context: ErrorContext,
-    },
+    UnsupportedFAttribute { attribute: String, context: ErrorContext },
     /// An `f-*` element is not supported by the converter.
     UnsupportedFElement { tag: String, context: ErrorContext },
     /// A declarative expression is outside the supported converter grammar.
@@ -70,10 +67,7 @@ pub enum ConvertError {
     TypeSourceImportRequiresTypeSource,
     /// A FAST event context token has no WebUI equivalent (`$c`, or
     /// unsupported traversal such as `$c.parent`).
-    UnsupportedEventContext {
-        value: String,
-        context: ErrorContext,
-    },
+    UnsupportedEventContext { value: String, context: ErrorContext },
     /// The outer `<f-template>` and inner `<template>` declare conflicting
     /// shadow-root attribute values.
     ConflictingShadowRootMode {
@@ -84,10 +78,7 @@ pub enum ConvertError {
     /// The outer `<f-template>` wrapper declares an attribute (other than
     /// `name` or a `shadowroot`-prefixed attribute) that the converter does
     /// not know how to transfer onto the inner `<template>`.
-    UnsupportedPublisherAttribute {
-        attribute: String,
-        context: ErrorContext,
-    },
+    UnsupportedPublisherAttribute { attribute: String, context: ErrorContext },
     /// An attribute value is not in the expected braced form (e.g. `f-ref`
     /// must be a single-braced `{expr}`).
     InvalidAttributeValue {
@@ -96,10 +87,7 @@ pub enum ConvertError {
         context: ErrorContext,
     },
     /// A validation error annotated with its authored HTML location.
-    Located {
-        error: Box<ConvertError>,
-        context: ErrorContext,
-    },
+    Located { error: Box<ConvertError>, context: ErrorContext },
 }
 
 /// One-based UTF-16 coordinates and a UTF-16 highlight length.
@@ -133,14 +121,9 @@ impl fmt::Display for ErrorContext {
 
 impl From<String> for ErrorContext {
     fn from(snippet: String) -> Self {
-        Self {
-            inner: Box::new(ErrorContextData {
-                snippet,
-                source: None,
-                range: 0..0,
-                template_name: None,
-            }),
-        }
+        Self { inner: Box::new(ErrorContextData {
+            snippet, source: None, range: 0..0, template_name: None,
+        }) }
     }
 }
 
@@ -198,16 +181,8 @@ impl ConvertError {
         let mut previous_cr = false;
         for ch in source[..context.range.start].chars() {
             match ch {
-                '\r' => {
-                    line += 1;
-                    column = 1;
-                }
-                '\n' => {
-                    if !previous_cr {
-                        line += 1;
-                    }
-                    column = 1;
-                }
+                '\r' => { line += 1; column = 1; }
+                '\n' => { if !previous_cr { line += 1; } column = 1; }
                 _ => column += ch.len_utf16(),
             }
             previous_cr = ch == '\r';
@@ -275,10 +250,7 @@ impl ConvertError {
             *context = *location.inner;
             self
         } else {
-            Self::Located {
-                error: Box::new(self),
-                context: location,
-            }
+            Self::Located { error: Box::new(self), context: location }
         }
     }
 
@@ -293,10 +265,7 @@ impl ConvertError {
     }
 
     pub(crate) fn original_open_tag(
-        mut self,
-        source: &str,
-        original_end: usize,
-        rewritten_end: usize,
+        mut self, source: &str, original_end: usize, rewritten_end: usize,
     ) -> Self {
         if let Some(context) = self.context_mut() {
             context.range = if context.range.start >= rewritten_end {
@@ -452,26 +421,18 @@ pub(crate) fn template_context(template: &str, at: usize) -> ErrorContext {
     let highlight_end = if tail.starts_with('<') {
         crate::html::find_tag_end(template, at).unwrap_or(at + 1)
     } else if tail.starts_with("{{{") {
-        tail[3..]
-            .find("}}}")
-            .map(|end| at + 3 + end + 3)
-            .unwrap_or(at + 3)
+        tail[3..].find("}}}").map(|end| at + 3 + end + 3).unwrap_or(at + 3)
     } else if tail.starts_with("{{") {
-        tail[2..]
-            .find("}}")
-            .map(|end| at + 2 + end + 2)
-            .unwrap_or(at + 2)
+        tail[2..].find("}}").map(|end| at + 2 + end + 2).unwrap_or(at + 2)
     } else {
         at + tail.chars().next().map(char::len_utf8).unwrap_or(0)
     };
-    ErrorContext {
-        inner: Box::new(ErrorContextData {
-            snippet: template_snippet(template, at),
-            source: Some(template.to_string()),
-            range: at..highlight_end,
-            template_name: None,
-        }),
-    }
+    ErrorContext { inner: Box::new(ErrorContextData {
+        snippet: template_snippet(template, at),
+        source: Some(template.to_string()),
+        range: at..highlight_end,
+        template_name: None,
+    }) }
 }
 
 pub(crate) fn template_snippet(template: &str, at: usize) -> String {
