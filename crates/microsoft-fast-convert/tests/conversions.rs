@@ -81,7 +81,7 @@ fn fast_v3_ts_converts_unescaped_content_to_a_property_binding() {
     assert!(convert_template(&input, "fast-v3-ts")
         .unwrap()
         .output
-        .contains("<div :innerHTML=\"${x => x.markup}\"></div>"));
+        .contains("<div :innerHTML=\"${x => x?.markup}\"></div>"));
 }
 
 #[test]
