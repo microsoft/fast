@@ -26,6 +26,26 @@ fn empty() -> JsonValue {
 }
 
 #[test]
+fn client_only_properties_do_not_override_child_server_state() {
+    let locator = make_locator(&[
+        (
+            "parent-element",
+            r#"<child-element :text="{name}"></child-element><child-element :text="{{name}}"></child-element>"#,
+        ),
+        ("child-element", "<span>{{text}}</span>"),
+    ]);
+    let root = hand_root(vec![("name", str_val("Ada")), ("text", str_val("default"))]);
+    let result =
+        render_with_locator("<parent-element></parent-element>", &root, &locator, None).unwrap();
+    assert!(
+        result.contains("<!--fe:b-->default<!--fe:/b-->"),
+        "{result}"
+    );
+    assert!(result.contains("<!--fe:b-->Ada<!--fe:/b-->"), "{result}");
+    assert!(!result.contains("{name}"), "{result}");
+}
+
+#[test]
 fn test_hydration_markers_v2() {
     let locator = make_locator(&[(
         "test-element",
