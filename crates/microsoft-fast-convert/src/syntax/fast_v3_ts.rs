@@ -151,25 +151,13 @@ fn convert_segment(
         }
 
         if template[pos..].starts_with("{{{") {
-            let start = pos + 3;
-            let end = template[start..]
-                .find("}}}")
-                .map(|relative| start + relative)
-                .ok_or_else(|| ConvertError::UnclosedBinding {
-                    context: template_context(template, pos),
-                })?;
-            let expression = template[start..end].trim();
-            if expression.is_empty() {
-                return Err(ConvertError::EmptyBinding {
-                    context: template_context(template, pos),
-                });
-            }
-            out.push_str(&format!(
-                "<div :innerHTML=\"${{{}}}\"></div>",
-                expression_to_arrow(expression, scopes, template, pos)?
-            ));
-            pos = end + 3;
-            continue;
+            return Err(ConvertError::UnsupportedExpression {
+                expr: "{{{…}}}".to_string(),
+                reason:
+                    "triple-brace unescaped bindings are not supported by fast-v3-ts conversion"
+                        .to_string(),
+                context: template_context(template, pos),
+            });
         }
 
         if template[pos..].starts_with("{{") {
