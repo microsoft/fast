@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en-US">
+    <head><meta charset="utf-8"><title>Property bindings</title></head>
+    <body>
+        <property-element><template shadowrootmode="open"><input aria-label="Name" data-fe="1">
+        <property-child class="client" data-fe="1"><template shadowrootmode="open"><span><!--fe:b-->default<!--fe:/b--></span></template></property-child>
+        <property-child class="server" data-fe="1"><template shadowrootmode="open"><span><!--fe:b-->Ada<!--fe:/b--></span></template></property-child></template></property-element>
+<f-template name="property-element">
+    <template>
+        <input aria-label="Name" :value="{name}">
+        <property-child class="client" :text="{name}"></property-child>
+        <property-child class="server" :text="{{name}}"></property-child>
+    </template>
+</f-template>
+<f-template name="property-child">
+    <template><span>{{text}}</span></template>
+</f-template>
+
+        <script type="module" src="./main.ts"></script>
+    </body>
+</html>

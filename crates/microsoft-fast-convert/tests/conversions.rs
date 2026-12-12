@@ -171,6 +171,19 @@ fn fast_v3_ts_converts_event_e_and_c_arguments() {
 }
 
 #[test]
+fn fast_v3_ts_converts_client_only_property_bindings() {
+    let input = fast_template(
+        r#"<template><input :value="{name}"><my-child :value="{{name}}"></my-child></template>"#,
+    );
+    let output = convert_template(&input, "fast-v3-ts").unwrap().output;
+    assert_eq!(
+        output.matches(r#":value="${x => x.name}""#).count(),
+        2,
+        "{output}"
+    );
+}
+
+#[test]
 fn fast_v3_ts_resolves_host_bindings_at_each_repeat_depth() {
     let input = fast_template(
         r#"<template><f-repeat value="{{item in items}}"><span title="{{title}}">{{item.name}}/{{title}}</span><f-repeat value="{{child in extras}}"><f-when value="{{show}}">{{title}}</f-when></f-repeat></f-repeat></template>"#,

@@ -396,6 +396,14 @@ fn append_converted_attribute(
         }
     }
 
+    if attr.name.starts_with(':') {
+        if let Some(binding) = attr.value.as_deref().and_then(strip_single_brace) {
+            let converted = expression_to_arrow(binding, scopes, template, at)?;
+            out.push_str(&format!(" {}=\"${{{converted}}}\"", attr.name));
+            return Ok(());
+        }
+    }
+
     if let Some(value) = attr.value.as_deref() {
         if value.contains("{{") {
             let converted = convert_attribute_value(value, template, at, scopes)?;

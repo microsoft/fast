@@ -373,6 +373,14 @@ impl Lowerer<'_> {
         for (name, val) in &el.attrs {
             if name.starts_with('@')
                 || name.starts_with('?')
+                || (name.starts_with(':')
+                    && val.as_deref().is_some_and(|text| {
+                        let text = text.trim();
+                        text.starts_with('{')
+                            && !text.starts_with("{{")
+                            && text.ends_with('}')
+                            && crate::json::parse(text).is_err()
+                    }))
                 || ["f-ref", "f-slotted", "f-children"]
                     .iter()
                     .any(|key| name.eq_ignore_ascii_case(key))
