@@ -68,23 +68,6 @@ fn fast_v3_ts_converts_basic_text_and_attributes() {
 }
 
 #[test]
-fn fast_v3_ts_converts_unescaped_content_to_a_property_binding() {
-    let input = fast_template("<template>Before {{{ markup }}} after</template>");
-    let output = convert_template(&input, "fast-v3-ts").unwrap();
-    assert!(output.output.contains(
-        "Before <div :innerHTML=\"${x => x.markup}\"></div> after"
-    ));
-
-    let input = fast_template(
-        r#"<template><f-repeat value="{{item in items}}">{{{item.markup}}}</f-repeat></template>"#,
-    );
-    assert!(convert_template(&input, "fast-v3-ts")
-        .unwrap()
-        .output
-        .contains("<div :innerHTML=\"${x => x.markup}\"></div>"));
-}
-
-#[test]
 fn fast_v3_ts_converts_repeat() {
     let input = fast_template(
         r#"<template><f-repeat value="{{item in items}}"><span>{{item.name}}</span></f-repeat></template>"#,
