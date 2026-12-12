@@ -247,7 +247,8 @@ fn convert_segment(
             }
         }
 
-        let next_special = find_next_special(template, pos + 1).unwrap_or(template.len());
+        let next = pos + template[pos..].chars().next().unwrap().len_utf8();
+        let next_special = find_next_special(template, next).unwrap_or(template.len());
         out.push_str(&escape_ts_literal(&template[pos..next_special]));
         pos = next_special;
     }

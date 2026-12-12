@@ -194,6 +194,9 @@ target's output file with the other's.
 
 The TypeScript target defaults to `export const template = html\`…\`;` and imports only helpers used by the converted template. It supports text and attribute bindings, `f-repeat`, `f-when`, `f-ref`, `f-children`, `f-slotted`, and event handler calls using `$e`/`$c`. This target never produces warnings; `fast-v3-ts` conversions always return an empty `ConvertOutput::warnings`.
 
+Literal-text scanning advances on UTF-8 character boundaries, including when
+non-ASCII text starts immediately after a tag or binding.
+
 Repeat bodies use the same local alias mapping as FAST declarative templates: `{{item.name}}` inside `item in items` becomes `x => x.name`. Event handlers inside repeats map root handlers through FAST's repeat context chain (`c.parent`, `c.parentContext.parent`, and so on).
 
 Literal template content is escaped for TypeScript template literals by escaping backticks, literal `${` sequences, and backslashes.
@@ -212,8 +215,9 @@ that helper if it would collide with the supplied source type.
 
 Execution-context paths are lowered independently of source aliases: `$c` becomes
 the binding context parameter, including parent-context data paths, handler
-owners, and `$c.event` arguments. Ordinary root bindings inside repeats retain
-their separate scope validation.
+owners, and `$c.event` arguments. Ordinary host bindings inside repeats use the
+same parent-context chain as root event handlers. Current item aliases remain
+source-relative; implicit ancestor aliases are rejected.
 
 ## CSS stylesheet conversion
 

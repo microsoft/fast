@@ -204,6 +204,7 @@ tests with unsupported syntax use Playwright skips in the converted projects;
 the PR implementing that syntax removes the corresponding skips.
 The execution-context fixture covers parent-source data, composite context
 attributes, nested context events, and client-created instances in both modes.
+It also verifies implicit host bindings at multiple repeat depths.
 
 When SSR markup cannot be reconciled with the client template (a recovery path
 above does not apply), hydration throws either `HydrationBindingError`
