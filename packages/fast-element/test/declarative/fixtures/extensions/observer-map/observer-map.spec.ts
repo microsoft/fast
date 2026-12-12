@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("ObserverMap", async () => {
+    test.beforeEach(() => {
+        test.skip(
+            test.info().project.name.startsWith("declarative-fast-convert"),
+            "Host bindings in repeats and nullable paths are enabled in #7893 and #7896.",
+        );
+    });
     test.beforeEach(async ({ page }) => {
         const hydrationCompleted = page.waitForFunction(
             () => (window as any).hydrationCompleted === true,

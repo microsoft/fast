@@ -48,6 +48,29 @@ Fixtures are organized into five categories:
 
 Fixtures are auto-discovered by scanning category directories for subdirectories that contain `entry.html`, `templates.html`, `state.json`, and `fast-build.config.json`. Both the build script and the Vite config pick up new fixtures automatically — no registration step is needed.
 
+### Converted-template coverage
+
+The declarative Playwright configuration runs every fixture in `declarative` and
+`declarative-fast-convert` projects, with Firefox and WebKit variants. The same
+specs exercise the authored runtime and actual `fast-convert` `fast-v3-ts` modules.
+Both modes hydrate the same native `fast-build` DSD; the converted mode never
+substitutes declarative bindings when a conversion fails.
+
+Vite selects separate static runtime entry points. The converted-template
+resolver first resolves the authored publisher to retain its schema
+and schema extensions, then returns the generated module's template instead of the
+declarative template. Component definitions and application state remain unchanged.
+All fixture templates are converted during the build. Conversion diagnostics
+are recorded beside generated modules, never replaced with declarative templates.
+Use Playwright's `test.skip` for existing tests that exercise unsupported syntax,
+limited to converted projects where appropriate. Remove each skip in the PR that
+implements the missing behavior.
+
+For SSR or conversion fixes, extend the relevant declarative fixture. Import
+`test` and `expect` directly from `@playwright/test`. Assert server output with
+JavaScript disabled where applicable, preserve DOM identity through hydration,
+and exercise updates and newly created client instances.
+
 ---
 
 ## When to add or update a fixture
