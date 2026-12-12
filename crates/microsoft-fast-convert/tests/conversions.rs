@@ -219,13 +219,13 @@ fn fast_v3_ts_maps_nested_repeat_event_parent_chain() {
 #[test]
 fn fast_v3_ts_escapes_template_literal_content() {
     let input = fast_template(
-        "<template><span data-text=\"a ` ${ b \\ c\">literal ` ${ \\</span></template>",
+        "<template><span data-text=\"a ` ${ b \\ c\">\u{2b50} literal ` ${ \\</span></template>",
     );
     let output = convert_template(&input, "fast-v3-ts").unwrap();
 
     assert_eq!(
         output.output,
-        "import { html } from \"@microsoft/fast-element/html.js\";\n\nexport const template = html`<template><span data-text=\"a \\` \\${ b \\\\ c\">literal \\` \\${ \\\\</span></template>`;\n"
+        "import { html } from \"@microsoft/fast-element/html.js\";\n\nexport const template = html`<template><span data-text=\"a \\` \\${ b \\\\ c\">\u{2b50} literal \\` \\${ \\\\</span></template>`;\n"
     );
 }
 
