@@ -17,11 +17,14 @@ pub(crate) const METADATA: SyntaxMetadata = SyntaxMetadata {
 };
 
 pub(crate) fn convert(template: &str, options: &ConvertOptions) -> Result<String, ConvertError> {
-    let mut state = TsState::default();
+    let type_source_root = options.type_source.as_deref().and_then(|source| source.split('.').next());
+    let mut state = TsState {
+        elements_helper: if type_source_root == Some("elements") { "_elements" } else { "elements" },
+        ..TsState::default()
+    };
     let body = convert_segment(template, &mut state, &[])?;
 
     let mut output = String::new();
-    let type_source_root = options.type_source.as_deref().and_then(|source| source.split('.').next());
     let template_type = if type_source_root == Some("ElementViewTemplate") {
         "_ElementViewTemplate"
     } else { "ElementViewTemplate" };
@@ -46,6 +49,14 @@ pub(crate) fn convert(template: &str, options: &ConvertOptions) -> Result<String
     }
     if state.slotted {
         output.push_str("import { slotted } from \"@microsoft/fast-element/slotted.js\";\n");
+    }
+    if state.elements {
+        let imported = if state.elements_helper == "elements" {
+            "elements"
+        } else {
+            "elements as _elements"
+        };
+        output.push_str(&format!("import {{ {imported} }} from \"@microsoft/fast-element\";\n"));
     }
     if let (Some(type_source), Some(type_source_import)) = (
         options.type_source.as_deref(),
@@ -112,6 +123,8 @@ struct TsState {
     ref_attr: bool,
     children: bool,
     slotted: bool,
+    elements: bool,
+    elements_helper: &'static str,
 }
 
 fn convert_segment(
@@ -381,20 +394,45 @@ fn append_f_attribute(
             context: template_context(template, at),
         })?;
     let normalized = normalize_f_attribute_value(&value);
-    if normalized.is_empty() || !is_path(normalized) {
+    let parsed = if helper == "ref" {
+        is_path(normalized).then_some((normalized, None))
+    } else {
+        parse_node_directive_value(normalized)
+    };
+    let Some((property, selector)) = parsed else {
         return Err(ConvertError::UnsupportedFAttribute {
             attribute: attr.name,
             context: template_context(template, at),
         });
-    }
+    };
 
     *flag(state) = true;
-    out.push_str(&format!(
-        " ${{{}(\"{}\")}}",
-        helper,
-        escape_js_string(normalized)
-    ));
+    let property = escape_js_string(property);
+    if let Some(selector) = selector {
+        state.elements = true;
+        let filter = if selector.is_empty() {
+            format!("{}()", state.elements_helper)
+        } else {
+            format!("{}(\"{}\")", state.elements_helper, escape_js_string(selector))
+        };
+        out.push_str(&format!(
+            " ${{{helper}({{ property: \"{property}\", filter: {filter} }})}}"
+        ));
+    } else {
+        out.push_str(&format!(" ${{{helper}(\"{property}\")}}"));
+    }
     Ok(())
+}
+
+fn parse_node_directive_value(value: &str) -> Option<(&str, Option<&str>)> {
+    let (property, selector) = match value.split_once(" filter ") {
+        Some((property, filter)) => (
+            property,
+            Some(filter.strip_prefix("elements(")?.strip_suffix(')')?),
+        ),
+        None => (value, None),
+    };
+    is_path(property).then_some((property, selector))
 }
 
 fn convert_attribute_value(

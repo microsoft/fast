@@ -198,6 +198,13 @@ Repeat bodies use the same local alias mapping as FAST declarative templates: `{
 
 Literal template content is escaped for TypeScript template literals by escaping backticks, literal `${` sequences, and backslashes.
 
+Node-observation values have a dedicated parser shared by `f-slotted` and
+`f-children`; `f-ref` remains path-only. A `filter elements()` suffix emits
+directive options with an element-only filter, while `filter elements(selector)`
+passes the selector as an escaped JavaScript string, not an expression.
+The conversion state emits one `elements` import only when needed and aliases
+that helper if it would collide with the supplied source type.
+
 ## CSS stylesheet conversion
 
 `convert_stylesheet(stylesheet, syntax, export_name)` is a separate, filesystem-free

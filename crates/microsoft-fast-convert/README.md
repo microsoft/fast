@@ -12,6 +12,19 @@ The Rust APIs below operate on already loaded strings.
 - `webui-framework-prerelease` — converts FAST's declarative syntax into the Microsoft WebUI Framework's own declarative runtime syntax (transferring Shadow/Light DOM policy from the outer `<f-template>` onto the inner `<template>`). It converts `<f-repeat>` to `<for>`, `<f-when>` to `<if>`, `f-ref` to a braced `w-ref`, and FAST's `$e` event argument to bare `e`. `f-slotted`/`f-children` are stripped from the output with a warning, since WebUI Framework has no equivalent; every other unsupported construct (unknown `f-*`, `$c` event context, non-braced `f-ref`, conflicting shadow-root modes) remains a hard error. The target's name reflects the WebUI Framework project's own current prerelease status, not the stability of this target's implementation.
 - `fast-v3-ts` — emits TypeScript source that imports FAST helpers and exports `template` as an `html` tagged template.
 
+The `fast-v3-ts` target preserves the existing declarative element filters:
+
+```html
+<slot f-slotted="{items filter elements()}"></slot>
+<slot f-slotted="{items filter elements(li, p)}"></slot>
+<ul f-children="{items filter elements(li)}"></ul>
+```
+
+Filtered directives emit `{ property, filter: elements(...) }` options and import
+`elements` automatically. Selectors are CSS text without surrounding JavaScript
+quotes. Unfiltered directives retain their property-name shorthand; arbitrary
+JavaScript filter predicates are not supported.
+
 ## Rust usage
 
 ```rust

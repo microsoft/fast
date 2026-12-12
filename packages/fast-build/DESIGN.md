@@ -368,6 +368,10 @@ validates paths and derives output filenames from tag names. TypeScript output
 imports the configured class with a derived type-only module specifier and
 annotates template/style exports with FAST types.
 
+Rust's TypeScript target lowers `f-slotted` and `f-children` element filters into
+node-observation options and imports `elements` only when used. Node passes
+authored directive values through without parsing or evaluating filter text.
+
 | Syntax | Output extension | Default suffix |
 |--------|------------------|----------------|
 | `webui-prerelease` | `.html` | `.webui.html` |
