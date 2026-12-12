@@ -206,6 +206,44 @@ pub(super) enum Part {
     Segment(Path),
 }
 
+fn parts(v: &V) -> Result<Vec<Part>> {
+    collect(array(v)?.iter().map(|p| {
+        Ok(match string(&p["type"])? {
+            "literal" => {
+                fields(p, &["type", "html"])?;
+                let text = string(&p["html"])?;
+                if text.contains('"') {
+                    Part::QuotedLiteral(text.into())
+                } else {
+                    Part::Literal(text.into())
+                }
+            }
+            "segment" => {
+                fields(p, &["type", "path"])?;
+                Part::Segment(path(&p["path"])?)
+            }
+            _ => return Err(()),
+        })
+    }))
+}
+
+#[derive(Debug)]
+pub(super) enum PropertyValue {
+    Direct(Operand),
+    Interpolated(Vec<Part>),
+}
+
+impl PropertyValue {
+    fn load(v: &V) -> Result<Self> {
+        if v["type"] == "interpolated" {
+            fields(v, &["type", "parts"])?;
+            Ok(Self::Interpolated(parts(&v["parts"])?))
+        } else {
+            Ok(Self::Direct(Operand::load(v)?))
+        }
+    }
+}
+
 fn common_prefix<'a>(mut paths: impl Iterator<Item = &'a [Segment]>) -> u8 {
     let Some(first) = paths.next() else {
         return 0;
@@ -288,24 +326,7 @@ impl Attribute {
             "quoted" => {
                 fields(v, &["type", "name", "parts"])?;
                 let name = string(&v["name"])?.into();
-                let parts = collect(array(&v["parts"])?.iter().map(|p| {
-                    Ok(match string(&p["type"])? {
-                        "literal" => {
-                            fields(p, &["type", "html"])?;
-                            let text = string(&p["html"])?;
-                            if text.contains('"') {
-                                Part::QuotedLiteral(text.into())
-                            } else {
-                                Part::Literal(text.into())
-                            }
-                        }
-                        "segment" => {
-                            fields(p, &["type", "path"])?;
-                            Part::Segment(path(&p["path"])?)
-                        }
-                        _ => return Err(()),
-                    })
-                }))?;
+                let parts = parts(&v["parts"])?;
                 let prefix = common_prefix(parts.iter().filter_map(|part| match part {
                     Part::Segment(path) => Some(path.as_slice()),
                     _ => None,
@@ -371,7 +392,7 @@ impl Tag {
 pub(super) struct Property {
     pub keys: [Path; 2],
     pub group: Option<String>,
-    pub value: Operand,
+    pub value: PropertyValue,
 }
 
 fn property_roots(properties: &[Property], strategy: usize) -> u8 {
@@ -542,7 +563,7 @@ impl Loader<'_> {
                                 } else {
                                     Some(string(&p["dataset"])?.into())
                                 },
-                                value: Operand::load(&p["value"])?,
+                                value: PropertyValue::load(&p["value"])?,
                             })
                         }))?,
                         property_roots: [0; 2],
@@ -557,7 +578,7 @@ impl Loader<'_> {
                     element.operand_prefix =
                         common_prefix(element.props.iter().filter_map(|property| {
                             match &property.value {
-                                Operand::Path(path) => Some(path.as_slice()),
+                                PropertyValue::Direct(Operand::Path(path)) => Some(path.as_slice()),
                                 _ => None,
                             }
                         }));
@@ -625,6 +646,17 @@ fn value_bytes(v: &V) -> Result<usize> {
 fn operand_bytes(v: &V) -> Result<usize> {
     if v["type"] == "path" {
         sequence_bytes([Ok(6), json_bytes(&v["path"])])
+    } else if v["type"] == "interpolated" {
+        sequence_bytes([
+            json_bytes(&v["type"]),
+            sequence_bytes(array(&v["parts"])?.iter().map(|p| {
+                if p["type"] == "literal" {
+                    attribute_bytes(p)
+                } else {
+                    sequence_bytes([Ok(9), json_bytes(&p["path"])])
+                }
+            })),
+        ])
     } else {
         sequence_bytes([Ok(7), value_bytes(&v["value"])])
     }
@@ -1196,7 +1228,7 @@ mod tests {
         };
         tightly_sized(path);
         assert_eq!(path[1].array_index, Some(0));
-        let Operand::Value(value) = &element.props[0].value else {
+        let PropertyValue::Direct(Operand::Value(value)) = &element.props[0].value else {
             panic!("static operand was not decoded");
         };
         let J::Object(object) = value else {

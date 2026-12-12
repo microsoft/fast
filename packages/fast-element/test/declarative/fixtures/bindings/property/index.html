@@ -4,12 +4,14 @@
     <body>
         <property-element><template shadowrootmode="open"><input aria-label="Name" data-fe="1">
         <property-child class="client" data-fe="1"><template shadowrootmode="open"><span><!--fe:b-->default<!--fe:/b--></span></template></property-child>
-        <property-child class="server" data-fe="1"><template shadowrootmode="open"><span><!--fe:b-->Ada<!--fe:/b--></span></template></property-child></template></property-element>
+        <property-child class="server" data-fe="1"><template shadowrootmode="open"><span><!--fe:b-->Ada<!--fe:/b--></span></template></property-child>
+        <property-child class="composite" text="Hello Ada / welcome!" data-fe="1"><template shadowrootmode="open"><span><!--fe:b-->Hello Ada / welcome!<!--fe:/b--></span></template></property-child></template></property-element>
 <f-template name="property-element">
     <template>
         <input aria-label="Name" :value="{name}">
         <property-child class="client" :text="{name}"></property-child>
         <property-child class="server" :text="{{name}}"></property-child>
+        <property-child class="composite" text="Hello {{name}} / {{suffix}}!"></property-child>
     </template>
 </f-template>
 <f-template name="property-child">

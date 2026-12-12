@@ -150,6 +150,8 @@ provide a browser stylesheet lifecycle.
 Single-brace property bindings such as `:value="{name}"` run only in the browser.
 They do not seed a custom element's server state. Use `:value="{{name}}"` when
 the property must also supply server-rendered child state.
+Composite attributes such as `label="Hello {{name}}!"` forward their resolved
+string to child server state rather than their literal template expression.
 
 ### Execution-context data
 

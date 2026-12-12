@@ -22,6 +22,8 @@ fn encode_value(v: &V) -> V {
 fn encode_operand(v: &V) -> V {
     if v[0] == "path" {
         json!({"type":"path","path":v[1]})
+    } else if v[0] == "interpolated" {
+        json!({"type":"interpolated","parts":encode_attributes(&v[1])})
     } else {
         json!({"type":"value","value":encode_value(&v[1])})
     }

@@ -203,6 +203,10 @@ Own-null properties, including missing bound operands, mask parent fallback.
 Client-only single-brace property paths are omitted during lowering, rather than
 becoming literal child-state overrides. Double-brace property operands and
 existing static JSON operands retain their server-state behavior.
+Composite property values have a separate validated interpolation recipe. They
+resolve against the incoming frame and loop aliases before child scopes reset;
+the resulting string is escaped only when its child sink renders. Missing/null
+segments mask the property, and intermediate allocation obeys the output budget.
 Elements also prepare a byte-sized common-prefix length for their path operands;
 static operands do not participate. Execution resolves a reusable prefix once
 against the incoming frame and uses its borrowed value for each property suffix.

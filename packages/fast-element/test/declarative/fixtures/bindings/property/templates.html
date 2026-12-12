@@ -3,6 +3,7 @@
         <input aria-label="Name" :value="{name}">
         <property-child class="client" :text="{name}"></property-child>
         <property-child class="server" :text="{{name}}"></property-child>
+        <property-child class="composite" text="Hello {{name}} / {{suffix}}!"></property-child>
     </template>
 </f-template>
 <f-template name="property-child">
