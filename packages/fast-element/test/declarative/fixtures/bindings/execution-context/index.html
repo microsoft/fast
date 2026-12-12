@@ -10,9 +10,14 @@
             <span class="context-attribute" title="0/HOST" data-fe="1"></span>
             <!--fe:b--><b class="visible">shown</b><!--fe:/b-->
             <!--fe:b--><!--fe:r-->
+                <span class="implicit-nested"><!--fe:b-->HOST<!--fe:/b--></span>
                 <span class="nested"><!--fe:b-->one<!--fe:/b-->/<!--fe:b-->HOST<!--fe:/b--></span>
                 <button type="button" class="nested-event" data-fe="1">Nested event</button>
             <!--fe:/r--><!--fe:/b-->
+            <span class="implicit-parent" title="HOST" data-fe="1"><!--fe:b-->HOST<!--fe:/b--></span>
+            <!--fe:b-->
+                <small class="host-visible">host shown</small>
+            <!--fe:/b-->
         <!--fe:/r--><!--fe:/b--></template></context-element>
 <f-template name="context-element">
     <template>
@@ -24,9 +29,14 @@
             <span class="context-attribute" title="{{$c.index}}/{{$c.parent.title}}"></span>
             <f-when value="{{$c.parent.show}}"><b class="visible">shown</b></f-when>
             <f-repeat value="{{child in item.children}}">
+                <span class="implicit-nested">{{title}}</span>
                 <span class="nested">{{$c.parent.name}}/{{$c.parentContext.parent.title}}</span>
                 <button type="button" class="nested-event" @click="{$c.parentContext.parent.handle($c.event)}">Nested event</button>
             </f-repeat>
+            <span class="implicit-parent" title="{{title}}">{{title}}</span>
+            <f-when value="{{show}}">
+                <small class="host-visible">host shown</small>
+            </f-when>
         </f-repeat>
     </template>
 </f-template>
