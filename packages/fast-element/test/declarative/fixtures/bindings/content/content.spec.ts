@@ -1,13 +1,53 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("f-template", async () => {
-    test("preserves server DOM through hydration and escapes reactive text", async ({
+    test("updates raw HTML in hydrated and client-created instances", async ({
         page,
-    }, testInfo) => {
-        test.skip(
-            testInfo.project.name.startsWith("declarative-fast-convert"),
-            "Intentionally skipped: {{{...}}} is server-only; do not inject raw HTML.",
-        );
+    }) => {
+        await page.goto("/fixtures/bindings/content/");
+        await page.waitForFunction(() => (window as any).hydrationCompleted === true);
+        const hydrated = page.locator("test-element-unescaped");
+        expect(
+            await hydrated.evaluate(
+                element => element.shadowRoot!.querySelector("div")?.innerHTML,
+            ),
+        ).toBe("<p>Hello world</p>");
+        expect(
+            await page.evaluate(() => (window as any).htmlPolicyCalls),
+        ).toBeGreaterThan(0);
+        await page.evaluate(() => {
+            document.body.append(document.createElement("test-element-unescaped"));
+        });
+        const instances = page.locator("test-element-unescaped");
+        await expect(instances).toHaveCount(2);
+        await instances.evaluateAll(elements => {
+            for (const element of elements) {
+                (element as HTMLElement & { html: string }).html = "<p>Updated HTML</p>";
+            }
+        });
+        for (const instance of await instances.all()) {
+            await expect(instance.locator("div > p")).toHaveText("Updated HTML");
+        }
+    });
+
+    test("renders the raw HTML property target without JavaScript", async ({
+        browser,
+        baseURL,
+    }) => {
+        const page = await browser.newPage({ baseURL, javaScriptEnabled: false });
+        try {
+            await page.goto("/fixtures/bindings/content/");
+            await expect(
+                page.locator("test-element-unescaped").locator("div > p"),
+            ).toHaveText("Hello world");
+        } finally {
+            await page.close();
+        }
+    });
+
+    test("preserves server binding targets through hydration and escapes reactive text", async ({
+        page,
+    }) => {
         const errors: string[] = [];
         page.on("pageerror", error => errors.push(error.message));
         let release!: () => void;
@@ -39,6 +79,7 @@ test.describe("f-template", async () => {
                         node => node.nodeType === Node.TEXT_NODE,
                     ),
                     paragraph,
+                    rawTarget: paragraph.parentElement,
                 };
             });
             expect(
@@ -59,16 +100,16 @@ test.describe("f-template", async () => {
         }
         await page.waitForFunction(() => (window as any).hydrationCompleted === true);
         expect(
-            await serverNodes.evaluate(({ host, root, text, paragraph }) => ({
+            await serverNodes.evaluate(({ host, root, text, rawTarget }) => ({
                 root: host.shadowRoot === root,
                 text: text?.parentNode === root && text.textContent === "Hello world",
-                paragraph:
-                    paragraph ===
+                rawTarget:
+                    rawTarget ===
                     document
                         .querySelector("test-element-unescaped")!
-                        .shadowRoot!.querySelector("p"),
+                        .shadowRoot!.querySelector("div"),
             })),
-        ).toEqual({ root: true, text: true, paragraph: true });
+        ).toEqual({ root: true, text: true, rawTarget: true });
 
         const text = "caf\u00e9 \u{1f600} &<>\"'\n  spaced";
         await page.locator("test-element").evaluate((element, value) => {
@@ -106,11 +147,7 @@ test.describe("f-template", async () => {
         await expect(await customElement.getAttribute("text")).toEqual("Hello pluto");
         await expect(customElement).toHaveText("Hello pluto");
     });
-    test("create an unescaped binding", async ({ page }, testInfo) => {
-        test.skip(
-            testInfo.project.name.startsWith("declarative-fast-convert"),
-            "Intentionally skipped: {{{...}}} is server-only; do not inject raw HTML.",
-        );
+    test("create an unescaped binding", async ({ page }) => {
         const errors: string[] = [];
         page.on("pageerror", error => errors.push(error.message));
         const hydrationCompleted = page.waitForFunction(
