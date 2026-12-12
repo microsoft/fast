@@ -53,6 +53,11 @@ See the [host contract](./docs/native-node-host.md).
 
 ## Native plans and requests
 
+Explicit `$c` paths are resolved by the native execution-context module instead
+of JSON-key lookup. Host parent-data paths retain frame overrides without
+materializing host objects; synthetic context prefixes do not participate in JSON-prefix
+reuse. Event and context objects are client-only.
+
 The stable wire schema is independent of private execution layout and compiler
 fingerprints. Components refer to complete DSD templates; optional host-default
 metadata derives host wrappers without duplicating shared content. Loading

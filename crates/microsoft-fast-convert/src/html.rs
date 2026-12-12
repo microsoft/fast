@@ -25,7 +25,9 @@ pub(crate) fn parse_template_document(template: &str) -> Result<ParsedTemplate, 
     match f_templates.len() {
         0 => return Err(ConvertError::MissingFTemplate),
         1 => {}
-        count => return Err(ConvertError::MultipleFTemplates { count }.at(template, f_templates[1])),
+        count => {
+            return Err(ConvertError::MultipleFTemplates { count }.at(template, f_templates[1]))
+        }
     }
 
     let f_template_start = f_templates[0];
@@ -34,27 +36,36 @@ pub(crate) fn parse_template_document(template: &str) -> Result<ParsedTemplate, 
             context: template_context(template, f_template_start),
         })?;
     let f_template_tag = &template[f_template_start..f_template_end];
-    let name =
-        read_attribute_value(f_template_tag, "name")
-            .ok_or_else(|| ConvertError::MissingFTemplateName.at(template, f_template_start))?;
+    let name = read_attribute_value(f_template_tag, "name")
+        .ok_or_else(|| ConvertError::MissingFTemplateName.at(template, f_template_start))?;
     let name = name.trim();
     if name.is_empty() {
         return Err(ConvertError::EmptyFTemplateName.at(template, f_template_start));
     }
 
     let (f_template_close, _) = find_matching_close(template, f_template_start, "f-template")
-        .ok_or_else(|| ConvertError::UnclosedElement {
-            tag: "f-template".to_string(),
-            context: template_context(template, f_template_start),
-        }.in_template(name))?;
+        .ok_or_else(|| {
+            ConvertError::UnclosedElement {
+                tag: "f-template".to_string(),
+                context: template_context(template, f_template_start),
+            }
+            .in_template(name)
+        })?;
     let body = &template[f_template_end..f_template_close];
 
     let inner_templates = find_open_tags(body, "template");
     match inner_templates.len() {
-        0 => return Err(ConvertError::MissingInnerTemplate.at(template, f_template_start).in_template(name)),
+        0 => {
+            return Err(ConvertError::MissingInnerTemplate
+                .at(template, f_template_start)
+                .in_template(name))
+        }
         1 => {}
-        count => return Err(ConvertError::MultipleInnerTemplates { count }
-            .at(template, f_template_end + inner_templates[1]).in_template(name)),
+        count => {
+            return Err(ConvertError::MultipleInnerTemplates { count }
+                .at(template, f_template_end + inner_templates[1])
+                .in_template(name))
+        }
     }
 
     let inner_start = inner_templates[0];
@@ -174,9 +185,13 @@ pub(crate) fn style_element_end(template: &str, at: usize) -> Option<usize> {
     while let Some(relative) = template[pos..].find("</") {
         let close = pos + relative;
         let name = close + 2;
-        if template.as_bytes().get(name..name + 5)
+        if template
+            .as_bytes()
+            .get(name..name + 5)
             .is_some_and(|value| value.eq_ignore_ascii_case(b"style"))
-            && template.as_bytes().get(name + 5)
+            && template
+                .as_bytes()
+                .get(name + 5)
                 .is_none_or(|byte| byte.is_ascii_whitespace() || matches!(byte, b'/' | b'>'))
         {
             return Some(find_tag_end(template, close).unwrap_or(template.len()));

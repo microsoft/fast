@@ -1,0 +1,16 @@
+<f-template name="context-element">
+    <template>
+        <output>{{count}}</output>
+        <button type="button" class="root" @click="{handle($c.event)}">Root event</button>
+        <f-repeat value="{{item in items}}">
+            <span class="parent">{{$c.parent.title}}</span>
+            <span class="position">{{$c.index}}/{{$c.length}}</span>
+            <span class="context-attribute" title="{{$c.index}}/{{$c.parent.title}}"></span>
+            <f-when value="{{$c.parent.show}}"><b class="visible">shown</b></f-when>
+            <f-repeat value="{{child in item.children}}">
+                <span class="nested">{{$c.parent.name}}/{{$c.parentContext.parent.title}}</span>
+                <button type="button" class="nested-event" @click="{$c.parentContext.parent.handle($c.event)}">Nested event</button>
+            </f-repeat>
+        </f-repeat>
+    </template>
+</f-template>
