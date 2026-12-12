@@ -27,6 +27,9 @@ Other paths (for example `title`) select the component source, including nested
 repeats. To access an ancestor item, use an explicit `$c.parent` path rather than
 an ancestor alias.
 
+Single-brace client-only property bindings such as `:value="{name}"` also
+convert to reactive TypeScript property bindings.
+
 The `fast-v3-ts` target preserves the existing declarative element filters:
 
 ```html
