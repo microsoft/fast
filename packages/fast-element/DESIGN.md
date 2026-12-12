@@ -493,6 +493,11 @@ range using removed views, unused views from earlier splices, or new views.
 Unused removed views are disposed after the batch. Mutation workloads are
 documented in the [benchmark guide](../../sites/benchmarks/README.md#repeat-mutation-workloads).
 
+`observerMap` notifies live immediate array owners as well as root owners after
+mutations. Each array registration tracks its live initialized records. Reset
+notifications initialize newcomers without reassigning retained records or invoking
+their change callbacks. Removed records leave the tracking set.
+
 The `render` directive in `src/templating/render.ts` uses `RenderInstruction`
 registrations to resolve templates for arbitrary model types. Registrations are
 keyed by model constructor and instruction name. Registering another instruction
