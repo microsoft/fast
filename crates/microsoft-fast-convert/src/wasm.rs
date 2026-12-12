@@ -100,12 +100,9 @@ pub fn convert_stylesheet(
         stylesheet,
         syntax,
         export_name,
-        &ConvertOptions {
-            typed: typed.unwrap_or(false),
-            ..ConvertOptions::default()
-        },
+        &ConvertOptions { typed: typed.unwrap_or(false), ..ConvertOptions::default() },
     )
-    .map_err(convert_error)
+        .map_err(convert_error)
 }
 
 /// Convert one FAST declarative template string to the requested syntax,
