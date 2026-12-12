@@ -9,8 +9,6 @@ const packageName = "@microsoft/fast-element";
 const packageRoot = join(__dirname, "../..");
 const distRoot = `${normalizePath(join(packageRoot, "dist/esm"))}/`;
 const sourceRoot = `${normalizePath(join(packageRoot, "src"))}/`;
-const convertedRoot = normalizePath(join(packageRoot, "temp/converted-templates"));
-const convertedTemplateId = "\0fast-converted-fixture-template";
 
 function discoverFixtureInputs(): Record<string, string> {
     const inputs: Record<string, string> = {
@@ -37,18 +35,18 @@ function discoverFixtureInputs(): Record<string, string> {
     return inputs;
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
     plugins: [
         {
             name: "fast-element-source",
             enforce: "pre",
             async resolveId(id, importer) {
                 if (
-                    process.env.FAST_TEMPLATE_MODE === "converted" &&
+                    mode === "fast-convert" &&
                     id === `${packageName}/declarative.js` &&
                     importer?.startsWith(normalizePath(fixturesDir))
                 ) {
-                    return convertedTemplateId;
+                    return join(__dirname, "template-fast-convert.ts");
                 }
                 if (id !== packageName && !id.startsWith(`${packageName}/`)) {
                     return;
@@ -66,24 +64,6 @@ export default defineConfig({
 
                 const sourcePath = resolvedPath.slice(distRoot.length, -".js".length);
                 return `${sourceRoot}${sourcePath}.ts`;
-            },
-            load(id) {
-                if (id !== convertedTemplateId) {
-                    return;
-                }
-                return `
-                    import { declarativeTemplate as original } from ${JSON.stringify(`${sourceRoot}declarative/template.ts`)};
-                    export function declarativeTemplate() {
-                        const resolve = original();
-                        return async definition => {
-                            await resolve(definition);
-                            const fixture = location.pathname.replace(/^\\/fixtures\\//, "").replace(/\\/(?:index\\.html)?$/, "");
-                            const { template } = await import(/* @vite-ignore */ ${JSON.stringify(`/@fs${convertedRoot}/`)} + fixture + "/" + definition.name + ".ts");
-                            (globalThis.convertedTemplateNames ??= []).push(definition.name);
-                            return template;
-                        };
-                    }
-                `;
             },
         },
         {
@@ -105,4 +85,4 @@ export default defineConfig({
             input: discoverFixtureInputs(),
         },
     },
-});
+}));

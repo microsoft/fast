@@ -82,7 +82,13 @@ test.describe("f-template", async () => {
 
         expect(message).toEqual("click,click");
     });
-    test("create an event attribute with $c.event argument", async ({ page }) => {
+    test("create an event attribute with $c.event argument", async ({
+        page,
+    }, testInfo) => {
+        test.skip(
+            testInfo.project.name.startsWith("declarative-fast-convert"),
+            "Explicit execution-context paths are enabled in #7892.",
+        );
         const hydrationCompleted = page.waitForFunction(
             () => (window as any).hydrationCompleted === true,
         );
