@@ -3,7 +3,11 @@ import { expect, test } from "@playwright/test";
 test.describe("f-template", async () => {
     test("preserves server DOM through hydration and escapes reactive text", async ({
         page,
-    }) => {
+    }, testInfo) => {
+        test.skip(
+            testInfo.project.name.startsWith("declarative-fast-convert"),
+            "Raw HTML conversion is enabled in #7891.",
+        );
         const errors: string[] = [];
         page.on("pageerror", error => errors.push(error.message));
         let release!: () => void;
@@ -102,7 +106,11 @@ test.describe("f-template", async () => {
         await expect(await customElement.getAttribute("text")).toEqual("Hello pluto");
         await expect(customElement).toHaveText("Hello pluto");
     });
-    test("create an unescaped binding", async ({ page }) => {
+    test("create an unescaped binding", async ({ page }, testInfo) => {
+        test.skip(
+            testInfo.project.name.startsWith("declarative-fast-convert"),
+            "Raw HTML conversion is enabled in #7891.",
+        );
         const errors: string[] = [];
         page.on("pageerror", error => errors.push(error.message));
         const hydrationCompleted = page.waitForFunction(
