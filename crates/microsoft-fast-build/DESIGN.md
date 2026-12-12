@@ -200,6 +200,9 @@ dataset fields and colliding names count once, so up to four roots remain inline
 regardless of the number of authored properties. Larger scopes reserve the bounded
 count only on first insertion; further distinct roots grow the map normally.
 Own-null properties, including missing bound operands, mask parent fallback.
+Client-only single-brace property paths are omitted during lowering, rather than
+becoming literal child-state overrides. Double-brace property operands and
+existing static JSON operands retain their server-state behavior.
 Elements also prepare a byte-sized common-prefix length for their path operands;
 static operands do not participate. Execution resolves a reusable prefix once
 against the incoming frame and uses its borrowed value for each property suffix.

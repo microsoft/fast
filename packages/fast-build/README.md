@@ -145,6 +145,12 @@ through unescaped HTML bindings.
 It does not configure client-created styles, replace styles after hydration, or
 provide a browser stylesheet lifecycle.
 
+### Property bindings
+
+Single-brace property bindings such as `:value="{name}"` run only in the browser.
+They do not seed a custom element's server state. Use `:value="{{name}}"` when
+the property must also supply server-rendered child state.
+
 ### Execution-context data
 
 SSR resolves `$c.parent` data and nested `parentContext` traversals inside repeats.
