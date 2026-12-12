@@ -294,17 +294,7 @@ function updateTokenList(
 const sinkLookup: Record<DOMAspect, UpdateTarget> = {
     [DOMAspect.attribute]: DOM.setAttribute,
     [DOMAspect.booleanAttribute]: DOM.setBooleanAttribute,
-    [DOMAspect.property]: (t, a, v, controller) => {
-        if (
-            a === "innerHTML" &&
-            isHydratable(controller) &&
-            controller.hydrationStage !== HydrationStage.hydrated &&
-            (t as Element).innerHTML === v
-        ) {
-            return;
-        }
-        t[a] = v;
-    },
+    [DOMAspect.property]: (t, a, v) => (t[a] = v),
     [DOMAspect.content]: updateContent,
     [DOMAspect.tokenList]: updateTokenList,
     [DOMAspect.event]: () => void 0,

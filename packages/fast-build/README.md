@@ -145,13 +145,6 @@ through unescaped HTML bindings.
 It does not configure client-created styles, replace styles after hydration, or
 provide a browser stylesheet lifecycle.
 
-### Raw HTML hydration
-
-Triple-brace content bindings (`{{{markup}}}`) render a `div` property target in
-hydrated output, matching both declarative templates and `fast-v3-ts` conversion.
-Client updates require an application-configured FAST DOM policy authorizing the
-trusted `innerHTML` value; rendering and conversion do not sanitize it.
-
 ### Browser hydration and client-only styles
 
 The server nonce authorizes generated HTML, not future DOM operations. Hydration

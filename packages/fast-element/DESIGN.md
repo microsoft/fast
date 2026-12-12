@@ -203,10 +203,6 @@ the static converted-template entry point without generating scripts. Existing
 tests with unsupported syntax use Playwright skips in the converted projects;
 the PR implementing that syntax removes the corresponding skips.
 
-Raw-HTML hydration targets match the declarative `div`/`innerHTML` transform.
-The property sink retains matching server descendants during the initial
-hydration bind, after applying DOM-policy guards. Later changes assign normally.
-
 When SSR markup cannot be reconciled with the client template (a recovery path
 above does not apply), hydration throws either `HydrationBindingError`
 (after the DOM walk, when a binding factory has no resolved target) or
