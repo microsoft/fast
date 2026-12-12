@@ -32,9 +32,15 @@ steps:
 
   - bash: |
       set -euo pipefail
-      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --target wasm32-unknown-unknown
+      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --component rustfmt --target wasm32-unknown-unknown
       echo "##vso[task.prependpath]$HOME/.cargo/bin"
     displayName: "Install Rust toolchain"
+
+  - bash: |
+      set -euo pipefail
+      cargo fmt --manifest-path crates/microsoft-fast-build/Cargo.toml -- --check
+      cargo fmt --manifest-path crates/microsoft-fast-convert/Cargo.toml -- --check
+    displayName: "Check Rust formatting"
 
   - script: |
       npm ci
