@@ -22,10 +22,12 @@ pub(crate) fn convert(
             fast_v3_ts::convert(&parsed.template, options).map(ConvertOutput::without_warnings)
         }
         Syntax::WebuiFrameworkPrerelease => webui_framework_prerelease::convert(&parsed),
-    }.map_err(|error| {
-        let error = if matches!(error.kind(),
+    }
+    .map_err(|error| {
+        let error = if matches!(
+            error.kind(),
             ConvertError::UnsupportedPublisherAttribute { .. }
-            | ConvertError::ConflictingShadowRootMode { .. }
+                | ConvertError::ConflictingShadowRootMode { .. }
         ) {
             error.at(template, parsed.publisher_start)
         } else {
@@ -59,7 +61,11 @@ pub(crate) fn convert_stylesheet(
         });
     }
 
-    Ok(fast_v3_ts::convert_stylesheet(stylesheet, export_name, typed))
+    Ok(fast_v3_ts::convert_stylesheet(
+        stylesheet,
+        export_name,
+        typed,
+    ))
 }
 
 fn validate_options(

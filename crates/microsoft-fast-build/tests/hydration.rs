@@ -757,7 +757,7 @@ fn test_hydration_nested_element_missing_attr_binding_omits_attribute() {
 
 // ── Unescaped triple-brace ────────────────────────────────────────────────────
 
-/// `{{{html}}}` unescaped binding also gets hydration markers.
+/// Raw HTML uses the same property target as the declarative client template.
 #[test]
 fn test_hydration_triple_brace() {
     let locator = make_locator(&[("test-element", "{{{html}}}")]);
@@ -770,11 +770,23 @@ fn test_hydration_triple_brace() {
     )
     .unwrap();
 
-    assert!(result.contains("<!--fe:b-->"), "start: {result}");
-    assert!(result.contains("<!--fe:/b-->"), "end: {result}");
     assert!(
-        result.contains("bold-content"),
-        "unescaped content: {result}"
+        result.contains(r#"<div data-fe="1">bold-content</div>"#),
+        "{result}"
+    );
+    assert!(!result.contains("<!--fe:b-->"), "{result}");
+
+    let config = RenderConfig::new().with_markers_v2(true);
+    let result = render_with_locator(
+        "<test-element></test-element>",
+        &root,
+        &locator,
+        Some(&config),
+    )
+    .unwrap();
+    assert!(
+        result.contains("<div data-fe-b-0><b>bold</b></div>"),
+        "{result}"
     );
 }
 
