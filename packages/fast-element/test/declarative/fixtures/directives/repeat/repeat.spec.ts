@@ -99,11 +99,7 @@ test.describe("f-template", async () => {
     });
     test("create a repeat directive over an array of strings with an observable decorator", async ({
         page,
-    }, testInfo) => {
-        test.skip(
-            testInfo.project.name.startsWith("declarative-fast-convert"),
-            "Host bindings inside repeats are enabled in #7893.",
-        );
+    }) => {
         const hydrationCompleted = page.waitForFunction(
             () => (window as any).hydrationCompleted === true,
         );
@@ -129,11 +125,7 @@ test.describe("f-template", async () => {
     });
     test("create a repeat directive over an array of strings with observer map", async ({
         page,
-    }, testInfo) => {
-        test.skip(
-            testInfo.project.name.startsWith("declarative-fast-convert"),
-            "Host bindings inside repeats are enabled in #7893.",
-        );
+    }) => {
         const hydrationCompleted = page.waitForFunction(
             () => (window as any).hydrationCompleted === true,
         );

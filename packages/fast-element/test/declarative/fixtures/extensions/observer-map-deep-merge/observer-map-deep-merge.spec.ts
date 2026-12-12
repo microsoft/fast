@@ -1,12 +1,6 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("Deep Merge Test Fixture", () => {
-    test.beforeEach(() => {
-        test.skip(
-            test.info().project.name.startsWith("declarative-fast-convert"),
-            "Host bindings inside repeats are enabled in #7893.",
-        );
-    });
     test("should render initial state correctly", async ({ page }) => {
         const hydrationCompleted = page.waitForFunction(
             () => (window as any).hydrationCompleted === true,
