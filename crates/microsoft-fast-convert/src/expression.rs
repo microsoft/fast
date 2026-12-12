@@ -27,8 +27,9 @@ pub(crate) fn expression_to_arrow(
     context: &str,
     at: usize,
 ) -> Result<String, ConvertError> {
+    let arguments = if expr.contains("$c") { "(x, c)" } else { "x" };
     Ok(format!(
-        "x => {}",
+        "{arguments} => {}",
         expression_to_js(expr, scopes, context, at)?
     ))
 }
@@ -183,6 +184,9 @@ fn path_to_js(
     at: usize,
     allow_root_from_repeat: bool,
 ) -> Result<String, ConvertError> {
+    if path == "$c" || path.starts_with("$c.") {
+        return Ok(format!("c{}", &path[2..]));
+    }
     let mut parts = path.split('.');
     let head = parts.next().unwrap_or_default();
     let rest = parts.collect::<Vec<_>>().join(".");
@@ -227,6 +231,9 @@ fn event_handler_target(
     context: &str,
     at: usize,
 ) -> Result<String, ConvertError> {
+    if path == "$c" || path.starts_with("$c.") {
+        return Ok(format!("c{}", &path[2..]));
+    }
     let mut parts = path.split('.');
     let head = parts.next().unwrap_or_default();
     let rest = parts.collect::<Vec<_>>().join(".");

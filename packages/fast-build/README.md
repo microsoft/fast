@@ -145,6 +145,13 @@ through unescaped HTML bindings.
 It does not configure client-created styles, replace styles after hydration, or
 provide a browser stylesheet lifecycle.
 
+### Execution-context data
+
+SSR resolves `$c.parent` data and nested `parentContext` traversals inside repeats.
+`fast-v3-ts` preserves the same paths and `$c.event` handler arguments. Execution
+contexts and DOM events themselves remain client objects, not server JSON state.
+Positioning fields follow declarative repeats' default non-positioning behavior.
+
 ### Browser hydration and client-only styles
 
 The server nonce authorizes generated HTML, not future DOM operations. Hydration

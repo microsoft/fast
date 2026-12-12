@@ -114,11 +114,7 @@ test.describe("Nested Elements Hydration", () => {
 test.describe("f-repeat event binding", async () => {
     test("event handler inside f-repeat should have host element as this", async ({
         page,
-    }, testInfo) => {
-        test.skip(
-            testInfo.project.name.startsWith("declarative-fast-convert"),
-            "Explicit execution-context paths are enabled in #7892.",
-        );
+    }) => {
         const hydrationCompleted = page.waitForFunction(
             () => (window as any).hydrationCompleted === true,
         );

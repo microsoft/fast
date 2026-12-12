@@ -210,6 +210,11 @@ passes the selector as an escaped JavaScript string, not an expression.
 The conversion state emits one `elements` import only when needed and aliases
 that helper if it would collide with the supplied source type.
 
+Execution-context paths are lowered independently of source aliases: `$c` becomes
+the binding context parameter, including parent-context data paths, handler
+owners, and `$c.event` arguments. Ordinary root bindings inside repeats retain
+their separate scope validation.
+
 ## CSS stylesheet conversion
 
 `convert_stylesheet(stylesheet, syntax, export_name)` is a separate, filesystem-free
