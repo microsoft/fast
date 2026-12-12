@@ -17,6 +17,10 @@ is `fast-server-native` semantic schema 3, normally persisted as `server.artifac
 It contains literal writes, named templates, typed operands and symbolic component
 references, not source to evaluate. There is one compiler and one native executor.
 
+Hydrated raw-HTML bindings use the same `div`/`innerHTML` property target as
+declarative and converted templates. Attribute markers preserve that target for
+reactive updates without interpreting inserted HTML as template syntax.
+
 `native-host.mjs` resolves an installed platform Node-API addon by default;
 an optional caller-supplied path selects a custom addon.
 The required Node execution backend delegates to the crate's fresh-JSON methods;

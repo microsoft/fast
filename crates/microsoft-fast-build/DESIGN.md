@@ -62,6 +62,10 @@ private definitions directly and caches each definition's DSD markup in place.
 The wire contains literal writes, segmented paths, typed values, conditions,
 repeats and template/component references. Literal markup is output data, never
 reparsed; repeat expression text is diagnostic-only.
+With hydration enabled, unescaped content bindings emit a `div` property target
+and one attribute marker, matching the declarative client's `innerHTML` transform.
+They do not emit content boundaries or scan the inserted HTML for bindings.
+Unmarked rendering retains direct unescaped output.
 Adjacent invariant tags/literals coalesce only when hydrated output is identical.
 Dynamic attributes, whitespace differences, host semantics and marker counts
 retain executable operations.
