@@ -100,6 +100,36 @@ fn unsupported_f_attribute_is_rejected() {
 }
 
 #[test]
+fn invalid_node_directive_filters_are_rejected() {
+    for attribute in ["f-slotted", "f-children"] {
+        for value in [
+            "{items filter custom()}",
+            "{items filter elements(}",
+            "{items filter elements(li) trailing}",
+            "{ filter elements()}",
+        ] {
+            let input = fast_template(&format!(
+                r#"<template><slot {attribute}="{value}"></slot></template>"#
+            ));
+            let error = convert_template(&input, "fast-v3-ts").unwrap_err();
+            assert!(matches!(
+                error.kind(),
+                ConvertError::UnsupportedFAttribute { attribute: name, .. } if name == attribute
+            ));
+        }
+    }
+
+    let input = fast_template(
+        r#"<template><div f-ref="{items filter elements()}"></div></template>"#,
+    );
+    let error = convert_template(&input, "fast-v3-ts").unwrap_err();
+    assert!(matches!(
+        error.kind(),
+        ConvertError::UnsupportedFAttribute { attribute, .. } if attribute == "f-ref"
+    ));
+}
+
+#[test]
 fn unsupported_expression_function_call_is_rejected() {
     let input = fast_template(r#"<template>{{formatName(name)}}</template>"#);
     let err = convert_template(&input, "fast-v3-ts").unwrap_err();

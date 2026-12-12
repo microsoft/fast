@@ -707,6 +707,11 @@ For TypeScript generation, `clientModule` and `className` produce type-only
 imports and explicit FAST export types. Normal TypeScript checking verifies
 the named class and binding properties. Client code is not evaluated.
 
+The `fast-v3-ts` target preserves `f-slotted` and `f-children` element filters:
+`{items filter elements()}` selects elements, and
+`{items filter elements(li, p)}` restricts them by CSS selector. Generated
+directives use filter options and import `elements` automatically.
+
 ### Convert configuration file
 
 `fast-convert.config.json` follows the same precedence and config-relative path

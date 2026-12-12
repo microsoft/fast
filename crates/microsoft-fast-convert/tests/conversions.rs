@@ -107,6 +107,40 @@ fn fast_v3_ts_converts_f_attribute_mappings() {
 }
 
 #[test]
+fn fast_v3_ts_converts_node_directive_element_filters() {
+    for (attribute, helper, tag) in [
+        ("f-slotted", "slotted", "slot"),
+        ("f-children", "children", "div"),
+    ] {
+        for (selector, filter) in [
+            ("", "elements()"),
+            ("li", r#"elements("li")"#),
+            ("li, p", r#"elements("li, p")"#),
+            (":is(li, p)", r#"elements(":is(li, p)")"#),
+            (r#"[data-kind="li"]"#, r#"elements("[data-kind=\"li\"]")"#),
+            (r".foo\:bar", r#"elements(".foo\\:bar")"#),
+        ] {
+            let input = fast_template(&format!(
+                "<template><{tag} {attribute}='{{items filter elements({selector})}}'></{tag}></template>"
+            ));
+            let output = convert_template(&input, "fast-v3-ts").unwrap();
+
+            assert_eq!(
+                output.output,
+                format!(
+                    "import {{ html }} from \"@microsoft/fast-element/html.js\";\n\
+                     import {{ {helper} }} from \"@microsoft/fast-element/{helper}.js\";\n\
+                     import {{ elements }} from \"@microsoft/fast-element\";\n\n\
+                     export const template = html`<template><{tag} ${{{helper}({{ property: \"items\", filter: {filter} }})}}></{tag}></template>`;\n"
+                ),
+                "{attribute} with selector {selector:?}"
+            );
+            assert!(output.warnings.is_empty());
+        }
+    }
+}
+
+#[test]
 fn fast_v3_ts_converts_event_e_and_c_arguments() {
     let input = fast_template(
         r#"<template><button @click="{handleClick($e)}" @mouseover="{handleOver($c)}"></button></template>"#,

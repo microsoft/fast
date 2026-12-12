@@ -150,4 +150,44 @@ describe("fast convert --type-source", () => {
             "Expected a type error for a directive property name absent from TSource",
         );
     });
+
+    it("type-checks filtered node directives, including a source type named elements", () => {
+        const inputPath = path.join(outputDir, "filtered.html");
+        const sourcePath = path.join(outputDir, "filtered-card.ts");
+        fs.writeFileSync(
+            sourcePath,
+            `${FIXTURE_ELEMENT_SOURCE}\nexport { FixtureCard as elements };\n`,
+            "utf8",
+        );
+        fs.writeFileSync(
+            inputPath,
+            `<f-template name="filtered-card"><template>
+                <div f-ref="{root}"></div>
+                <slot f-slotted="{slottedNodes filter elements()}"></slot>
+                <slot f-slotted='{slottedNodes filter elements(:is(li, [data-kind="item"]))}'></slot>
+                <ul f-children="{children filter elements()}"></ul>
+                <ul f-children="{children filter elements(li)}"></ul>
+            </template></f-template>`,
+            "utf8",
+        );
+
+        for (const typeSource of ["FixtureCard", "elements"]) {
+            const outputPath = path.join(outputDir, `${typeSource}.filtered.template.ts`);
+            runConvert([
+                "--syntax=fast-v3-ts",
+                `--templates=${inputPath}`,
+                `--output=${outputPath}`,
+                `--type-source=${typeSource}`,
+                "--type-source-import=./filtered-card.js",
+                "--typed",
+            ]);
+
+            const diagnostics = typeCheck([outputPath, sourcePath]);
+            assert.equal(
+                diagnostics.length,
+                0,
+                `Expected no type errors for ${typeSource}, got:\n${formatDiagnostics(diagnostics)}`,
+            );
+        }
+    });
 });
