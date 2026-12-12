@@ -76,6 +76,7 @@ await Promise.all(
         "dot-syntax",
         "ref-slotted",
         "repeat",
+        "repeat-mutations",
         "when",
     ].map(loadScenario),
 );

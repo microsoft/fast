@@ -185,4 +185,4 @@ npm run serve
 
 This starts Vite on `http://localhost:5173` with hot reload.
 
-Hydration scenarios compile server ESM once during Vite configuration and reuse its render functions for varying per-node state. WASM is used only for build-time parsing/compilation, not rendering.
+During Vite configuration, hydration scenarios compile a server artifact for each template and reuse its native render program for varying per-node state. WASM parses templates at build time; it does not render them.
