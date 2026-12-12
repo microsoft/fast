@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::Arc;
+mod context;
 mod plan;
 use plan::{
     Attribute, Comparison, Component, Condition, Dynamic, Operand, Operation, Plan, Segment, Tag,
@@ -627,6 +628,9 @@ fn nested<'a>(value: &'a J, path: &[Segment]) -> Option<Cow<'a, J>> {
 }
 
 fn get<'a>(root: &'a Frame<'a>, mut loops: Loops<'a>, path: &[Segment]) -> Option<Cow<'a, J>> {
+    if path[0].key == "$c" {
+        return context::get(root, loops, &path[1..]);
+    }
     while let Some(current) = loops {
         if path[0].key == "$index" {
             return nested(&current.index, &path[1..]);
@@ -638,6 +642,10 @@ fn get<'a>(root: &'a Frame<'a>, mut loops: Loops<'a>, path: &[Segment]) -> Optio
         }
         loops = current.parent;
     }
+    get_frame(root, path)
+}
+
+fn get_frame<'a>(root: &'a Frame<'a>, path: &[Segment]) -> Option<Cow<'a, J>> {
     let mut frame = Some(root);
     while let Some(current) = frame {
         if let Some(value) = current.values.get(path[0].key.as_str()) {
@@ -663,6 +671,9 @@ fn get<'a>(root: &'a Frame<'a>, mut loops: Loops<'a>, path: &[Segment]) -> Optio
 }
 
 fn prefix_reusable(mut loops: Loops<'_>, prefix: &[Segment]) -> bool {
+    if prefix.first().is_some_and(|segment| segment.key == "$c") {
+        return false;
+    }
     // A longer alias can select different data for paths sharing a shorter prefix.
     while let Some(current) = loops {
         if current.prefix.len() > prefix.len()

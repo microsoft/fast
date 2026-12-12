@@ -171,6 +171,20 @@ fn fast_v3_ts_converts_event_e_and_c_arguments() {
 }
 
 #[test]
+fn fast_v3_ts_preserves_execution_context_paths() {
+    let input = fast_template(
+        r#"<template><button @click="{handle($c.event)}"></button><f-repeat value="{{item in items}}"><b>{{$c.parent.title}}</b><button @click="{$c.parent.handle($c.event)}"></button></f-repeat></template>"#,
+    );
+    let output = convert_template(&input, "fast-v3-ts").unwrap().output;
+    assert!(output.contains("(x, c) => x.handle(c.event)"), "{output}");
+    assert!(output.contains("(x, c) => c.parent.title"), "{output}");
+    assert!(
+        output.contains("(x, c) => c.parent.handle(c.event)"),
+        "{output}"
+    );
+}
+
+#[test]
 fn fast_v3_ts_maps_nested_repeat_event_parent_chain() {
     let input = fast_template(
         r#"<template><f-repeat value="{{item in items}}"><f-repeat value="{{child in item.children}}"><button @click="{handleClick($e)}">{{child.name}}</button></f-repeat></f-repeat></template>"#,

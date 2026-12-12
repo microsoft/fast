@@ -33,6 +33,7 @@ Distribution and source-build details live in the
 | `server_plan.rs` | Stable tagged wire encoding |
 | `native.rs` | Validated immutable artifact loading, native request execution, typed options and errors |
 | `native/plan.rs` | Validated wire-to-execution decoding, numeric reference resolution and typed native operations |
+| `native/context.rs` | Explicit execution-context traversal and parent-source data lookup |
 | `plan.rs` | Structural cursor, source ranges, parsed tags/conditions/repeats |
 | `directive.rs` | Forward event scanner, repeat grammar, static DSD serialization |
 | `expression.rs` | Operator scanning for compile-time condition lowering |
@@ -180,6 +181,12 @@ synthetic array lengths need owned values, while static operands borrow artifact
 Object-root lookup probes the first key once, then traverses its value. A present
 root key masks parent fallback even when a descendant is missing or null;
 only absent root keys continue to enclosing frames.
+`$c.parent` selects the immediate enclosing repeat source; `parentContext` walks
+execution contexts rather than JSON keys. Host parent-data paths preserve own
+overrides and null masking without materializing host objects. Context paths bypass
+ordinary JSON-prefix reuse. Positioning fields match the default non-positioning
+declarative repeat contexts; event objects and whole execution contexts remain
+client-only.
 String display borrows strings. Repeats borrow collections/items and link
 stack-local alias/index frames to their enclosing frame, reusing the artifact's
 alias path without copying names or outer loop payloads. Recursive scopes are
