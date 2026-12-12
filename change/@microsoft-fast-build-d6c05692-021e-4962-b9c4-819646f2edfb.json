@@ -1,6 +1,6 @@
 {
   "type": "patch",
-  "comment": "Align raw HTML SSR and TypeScript conversion with declarative templates.",
+  "comment": "Support triple-brace content bindings in TypeScript template conversion.",
   "packageName": "@microsoft/fast-build",
   "email": "7559015+janechu@users.noreply.github.com",
   "dependentChangeType": "none"

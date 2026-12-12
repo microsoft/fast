@@ -1189,15 +1189,6 @@ impl<'a> Executor<'a> {
                 Operation::Call(id) => self.body(*id, root, loops, scope, entry, depth + 1)?,
                 Operation::Dynamic(op) => {
                     let op = op.as_ref();
-                    if let Dynamic::Binding(path, false) = op {
-                        if scope.is_some() {
-                            self.push("<div")?;
-                            self.marker(scope, 1, ">")?;
-                            self.value(get(root, loops, path).as_deref(), false)?;
-                            self.push("</div>")?;
-                            continue;
-                        }
-                    }
                     // Repeat validation precedes opening hydration markers.
                     let collection = if let Dynamic::Repeat { path, .. } = op {
                         get(root, loops, path)
