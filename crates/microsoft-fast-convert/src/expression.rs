@@ -27,11 +27,13 @@ pub(crate) fn expression_to_arrow(
     context: &str,
     at: usize,
 ) -> Result<String, ConvertError> {
-    let arguments = if expr.contains("$c") { "(x, c)" } else { "x" };
-    Ok(format!(
-        "{arguments} => {}",
-        expression_to_js(expr, scopes, context, at)?
-    ))
+    let body = expression_to_js(expr, scopes, context, at)?;
+    let arguments = if body == "c" || body.contains("c.") {
+        "(x, c)"
+    } else {
+        "x"
+    };
+    Ok(format!("{arguments} => {body}"))
 }
 
 pub(crate) fn event_handler_to_arrow(
@@ -127,7 +129,7 @@ fn expression_to_js(
     }
 
     if is_path(expr) {
-        return path_to_js(expr, scopes, context, at, false);
+        return path_to_js(expr, scopes, context, at);
     }
 
     let reason = if expr.contains('(') || expr.contains(')') {
@@ -182,7 +184,6 @@ fn path_to_js(
     scopes: &[RepeatScope],
     context: &str,
     at: usize,
-    allow_root_from_repeat: bool,
 ) -> Result<String, ConvertError> {
     if path == "$c" || path.starts_with("$c.") {
         return Ok(format!("c{}", &path[2..]));
@@ -211,15 +212,7 @@ fn path_to_js(
             });
         }
 
-        if allow_root_from_repeat {
-            return Ok(format!("{}.{}", repeat_parent_context(scopes.len()), path));
-        }
-
-        return Err(ConvertError::UnsupportedExpression {
-            expr: path.to_string(),
-            reason: "root access from inside f-repeat is not supported for bindings".to_string(),
-            context: template_context(context, at),
-        });
+        return Ok(format!("{}.{}", repeat_parent_context(scopes.len()), path));
     }
 
     Ok(format!("x.{path}"))
@@ -276,7 +269,7 @@ fn event_argument_to_js(
         "" => Ok(String::new()),
         "$e" => Ok("c.event".to_string()),
         "$c" => Ok("c".to_string()),
-        _ if is_path(arg) && !scopes.is_empty() => path_to_js(arg, scopes, context, at, true),
+        _ if is_path(arg) && !scopes.is_empty() => path_to_js(arg, scopes, context, at),
         _ => expression_to_js(arg, scopes, context, at),
     }
 }

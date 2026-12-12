@@ -171,6 +171,25 @@ fn fast_v3_ts_converts_event_e_and_c_arguments() {
 }
 
 #[test]
+fn fast_v3_ts_resolves_host_bindings_at_each_repeat_depth() {
+    let input = fast_template(
+        r#"<template><f-repeat value="{{item in items}}"><span title="{{title}}">{{item.name}}/{{title}}</span><f-repeat value="{{child in extras}}"><f-when value="{{show}}">{{title}}</f-when></f-repeat></f-repeat></template>"#,
+    );
+    let output = convert_template(&input, "fast-v3-ts").unwrap().output;
+    assert!(output.contains("(x, c) => c.parent.title"), "{output}");
+    assert!(output.contains("(x, c) => c.parent.extras"), "{output}");
+    assert!(
+        output.contains("(x, c) => c.parentContext.parent.show"),
+        "{output}"
+    );
+    assert!(
+        output.contains("(x, c) => c.parentContext.parent.title"),
+        "{output}"
+    );
+    assert!(output.contains("x => x.name"), "{output}");
+}
+
+#[test]
 fn fast_v3_ts_preserves_execution_context_paths() {
     let input = fast_template(
         r#"<template><button @click="{handle($c.event)}"></button><f-repeat value="{{item in items}}"><b>{{$c.parent.title}}</b><button @click="{$c.parent.handle($c.event)}"></button></f-repeat></template>"#,
@@ -200,13 +219,13 @@ fn fast_v3_ts_maps_nested_repeat_event_parent_chain() {
 #[test]
 fn fast_v3_ts_escapes_template_literal_content() {
     let input = fast_template(
-        "<template><span data-text=\"a ` ${ b \\ c\">literal ` ${ \\</span></template>",
+        "<template><span data-text=\"a ` ${ b \\ c\">\u{2b50} literal ` ${ \\</span></template>",
     );
     let output = convert_template(&input, "fast-v3-ts").unwrap();
 
     assert_eq!(
         output.output,
-        "import { html } from \"@microsoft/fast-element/html.js\";\n\nexport const template = html`<template><span data-text=\"a \\` \\${ b \\\\ c\">literal \\` \\${ \\\\</span></template>`;\n"
+        "import { html } from \"@microsoft/fast-element/html.js\";\n\nexport const template = html`<template><span data-text=\"a \\` \\${ b \\\\ c\">\u{2b50} literal \\` \\${ \\\\</span></template>`;\n"
     );
 }
 

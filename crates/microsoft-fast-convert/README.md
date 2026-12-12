@@ -22,6 +22,11 @@ The `fast-v3-ts` target preserves explicit `$c` paths, including `$c.parent.titl
 `$c.parent.handle($c.event)`. These refer to FAST's execution context, not a `$c`
 property on the source object.
 
+Inside a repeat, the current alias (for example `item.name`) selects the item.
+Other paths (for example `title`) select the component source, including nested
+repeats. To access an ancestor item, use an explicit `$c.parent` path rather than
+an ancestor alias.
+
 The `fast-v3-ts` target preserves the existing declarative element filters:
 
 ```html

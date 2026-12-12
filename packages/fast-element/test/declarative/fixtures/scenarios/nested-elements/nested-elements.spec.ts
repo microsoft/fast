@@ -24,11 +24,7 @@ test.describe("Nested Elements Hydration", () => {
         expect(hydrationComplete).toBe(true);
     });
 
-    test("should pass parent attribute to child elements", async ({ page }, testInfo) => {
-        test.skip(
-            testInfo.project.name.startsWith("declarative-fast-convert"),
-            "Host bindings inside repeats are enabled in #7893.",
-        );
+    test("should pass parent attribute to child elements", async ({ page }) => {
         const hydrationCompleted = page.waitForFunction(
             () => (window as any).hydrationCompleted === true,
         );
@@ -143,11 +139,7 @@ test.describe("f-repeat event binding", async () => {
         await expect(customElement).toHaveJSProperty("clickedItemName", "Alpha");
     });
 
-    test("f-when with c.parent condition inside f-repeat", async ({ page }, testInfo) => {
-        test.skip(
-            testInfo.project.name.startsWith("declarative-fast-convert"),
-            "Host bindings inside repeats are enabled in #7893.",
-        );
+    test("f-when with c.parent condition inside f-repeat", async ({ page }) => {
         const hydrationCompleted = page.waitForFunction(
             () => (window as any).hydrationCompleted === true,
         );
