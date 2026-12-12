@@ -102,7 +102,7 @@ For additional details on branch management, read the [branch guide](./BRANCH_GU
 
 #### Change Files
 
-Any pull request which includes changes within the `packages/*` directory requires a corresponding change file. Before pushing your changes to create a pull request, be sure you have included the necessary change file(s). To generate a change file, run `npm run change` in the root of the repository. The generated file will be checked into the repo automatically for you as part of the process.
+Any pull request which includes changes within the `packages/*` directory requires a corresponding change file, except changes limited to the ignored paths in `beachball.config.js`. These include `DESIGN.md` files and declarative test fixtures. README and source changes still require change files. Before pushing your changes to create a pull request, be sure you have included the necessary change file(s). To generate a change file, run `npm run change` in the root of the repository. The generated file will be checked into the repo automatically for you as part of the process.
 
 :::note
 When working across feature branches, you'll need to target the branch using the following command: `npm run change --branch origin/{branch-name}`.
