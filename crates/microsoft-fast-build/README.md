@@ -19,6 +19,11 @@ Custom-element server state receives resolved double-brace property values and
 composite attributes such as `label="Hello {{name}}!"`. Single-brace property
 paths such as `:label="{name}"` are client-only and do not override child state.
 
+Write FAST directive names (`f-when`, `f-repeat`, `f-ref`, `f-slotted`,
+`f-children`) and directive `value` attributes in lowercase. Unsupported casing
+fails with `invalid-directive-casing`; it is not normalized like browser HTML.
+Ordinary HTML and SVG attribute spelling is not changed by this check.
+
 ### Compile and deploy native Rust artifacts
 
 ```rust

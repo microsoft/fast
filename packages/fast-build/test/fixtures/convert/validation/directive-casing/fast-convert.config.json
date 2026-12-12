@@ -1,0 +1,6 @@
+{
+    "syntax": "fast-v3-ts",
+    "templates": "template.html",
+    "output": "../../../../.fixture-output/validation/directive-casing.ts",
+    "overwrite": false
+}
