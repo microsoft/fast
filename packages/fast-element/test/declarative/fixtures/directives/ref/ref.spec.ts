@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../../test.js";
 
 test.describe("f-template", async () => {
     test("create a ref directive", async ({ page }) => {

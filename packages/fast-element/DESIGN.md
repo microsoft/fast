@@ -194,6 +194,12 @@ It checks absence with JavaScript disabled, preservation of explicit empty
 strings, and observable updates after hydrating slots for omitted attributes.
 Server omission must not reduce hydration binding counts.
 
+Declarative fixture projects also execute selected fixtures with generated
+`fast-convert` TypeScript templates against the same native SSR output. The
+test-only resolver retains publisher-generated schemas for extensions but returns
+the converted template for hydration and client rendering; conversion failures
+never fall back to declarative rendering.
+
 When SSR markup cannot be reconciled with the client template (a recovery path
 above does not apply), hydration throws either `HydrationBindingError`
 (after the DOM walk, when a binding factory has no resolved target) or

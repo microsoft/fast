@@ -1,6 +1,21 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../../test.js";
 
 test.describe("f-template", async () => {
+    test("renders observed children without JavaScript", async ({ browser, baseURL }) => {
+        const page = await browser.newPage({ baseURL, javaScriptEnabled: false });
+        try {
+            await page.goto("/fixtures/directives/children/");
+            const element = page.locator("test-element");
+            await expect(element.locator("[data-testid='list-items'] li")).toHaveText([
+                "Foo",
+                "Bar",
+            ]);
+            await expect(element.locator("[f-children]")).toHaveCount(0);
+        } finally {
+            await page.close();
+        }
+    });
+
     test("create a children directive", async ({ page }) => {
         test.slow();
 

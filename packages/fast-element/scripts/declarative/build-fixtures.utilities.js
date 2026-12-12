@@ -1,6 +1,12 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
+export const convertedFixtures = [
+    "directives/children",
+    "directives/ref",
+    "directives/slotted",
+];
+
 /**
  * Auto-discover fixture directories that contain the required build files
  * (entry.html, templates.html, state.json, and fast-build.config.json).

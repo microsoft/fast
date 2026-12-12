@@ -1,10 +1,14 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { discoverFixtures } from "./build-fixtures.utilities.js";
+import {
+    convertedFixtures,
+    discoverFixtures,
+    extractFTemplates,
+} from "./build-fixtures.utilities.js";
 
 // Pass-through CLI arguments (forwarded to every fast-build invocation).
 const passthroughArgs = process.argv.slice(2);
@@ -59,5 +63,26 @@ for (const fixtureName of fixtures) {
     );
 
     writeFileSync(outputFile, html);
+    if (convertedFixtures.includes(fixtureName)) {
+        const converter = require(
+            require.resolve(
+                "@microsoft/fast-build/wasm/convert/microsoft_fast_convert.js",
+            ),
+        );
+        const convertedDir = resolve(
+            __dirname,
+            "../../temp/converted-templates",
+            fixtureName,
+        );
+        mkdirSync(convertedDir, { recursive: true });
+        for (const { name, source } of extractFTemplates(escapedFTemplates)) {
+            const result = converter.convert_template(source, "fast-v3-ts");
+            try {
+                writeFileSync(join(convertedDir, `${name}.ts`), result.output);
+            } finally {
+                result.free();
+            }
+        }
+    }
     process.stdout.write(`Fixture "${fixtureName}" built successfully.\n`);
 }

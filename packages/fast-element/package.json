@@ -181,7 +181,7 @@
     "test:exports": "node ./scripts/smoke-package-exports.js",
     "test:playwright:declarative": "playwright test --config=playwright.declarative.config.ts",
     "test:chromium": "playwright test --project=chromium && npm run test:chromium:declarative",
-    "test:chromium:declarative": "playwright test --config=playwright.declarative.config.ts --project=chromium",
+    "test:chromium:declarative": "playwright test --config=playwright.declarative.config.ts --project=chromium --project=chromium-converted",
     "test-server": "npx vite test/ --clearScreen false",
     "test-server:declarative": "npx vite test/declarative --clearScreen false --port 5174 --strictPort",
     "test-server:declarative:webui": "npx vite temp/integrations/webui --clearScreen false --port 5174 --strictPort",
