@@ -1,3 +1,4 @@
+import { attr } from "@microsoft/fast-element/attr.js";
 import { declarativeTemplate } from "@microsoft/fast-element/declarative.js";
 import { FASTElement } from "@microsoft/fast-element/fast-element.js";
 import { enableHydration } from "@microsoft/fast-element/hydration.js";
@@ -7,9 +8,10 @@ const hydration = enableHydration();
 
 export class PropertyElement extends FASTElement {
     @observable name = "Ada";
+    @observable suffix = "welcome";
 }
 class PropertyChild extends FASTElement {
-    @observable text = "default";
+    @attr text = "default";
 }
 
 void PropertyChild.define({

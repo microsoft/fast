@@ -69,6 +69,36 @@ fn semantic_artifact(program: &Value, schema: u64) -> Vec<u8> {
 }
 
 #[test]
+fn interpolated_property_parts_are_completely_validated() {
+    let bytes = compile_server_artifact(
+        r#"<value-card label="prefix {{name}}"></value-card>"#,
+        &common::make_locator(&[("value-card", "{{label}}")]),
+    )
+    .unwrap();
+    let envelope: Value = serde_json::from_slice(&bytes).unwrap();
+    for invalid in [
+        json!({"type":"segment","path":[]}),
+        json!({"type":"segment","path":["name"],"extra":true}),
+        json!({"type":"literal","html":4}),
+        json!({"type":"unknown"}),
+    ] {
+        let mut altered = envelope.clone();
+        let element = altered["program"]["templates"]
+            .as_object_mut()
+            .unwrap()
+            .values_mut()
+            .flat_map(|body| body.as_array_mut().unwrap())
+            .find(|operation| operation["type"] == "element")
+            .unwrap();
+        element["props"][0]["value"]["parts"]
+            .as_array_mut()
+            .unwrap()
+            .push(invalid);
+        assert!(CompiledArtifact::load(&serde_json::to_vec(&altered).unwrap()).is_err());
+    }
+}
+
+#[test]
 fn semantic_decoder_compatibility_preserves_static_scalar_spellings() {
     let bytes = compile_server_artifact(
         r#"<value-card :value="{{source}}"></value-card>"#,

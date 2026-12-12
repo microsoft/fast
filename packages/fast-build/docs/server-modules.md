@@ -120,6 +120,12 @@ Conditions use `{ type: "truthy" | "not", path }`,
 `{ type: "and" | "or", left, right }`, or
 `{ type: "compare", operator, path, value: operand }`.
 Operands are `{ type: "path", path }` or `{ type: "value", value: literal }`.
+Component properties also accept `{ type: "interpolated", parts }`, where parts
+are literal HTML-text records or segment paths, as in quoted attribute recipes.
+They resolve against the incoming component/repeat scope to a string before
+child-state overlay construction. Missing or null segments mask the property;
+intermediate strings are bounded by `maxOutputBytes`. Conditions retain the
+path/value operand grammar.
 Typed literals use `{ type: "null" }` or
 `{ type: "bool" | "number" | "string" | "array" | "object", value }`;
 numbers are encoded as strings, and array/object entries are typed literals.

@@ -15,6 +15,10 @@ custom deployments; see the
 
 ## Usage
 
+Custom-element server state receives resolved double-brace property values and
+composite attributes such as `label="Hello {{name}}!"`. Single-brace property
+paths such as `:label="{name}"` are client-only and do not override child state.
+
 ### Compile and deploy native Rust artifacts
 
 ```rust
