@@ -1,0 +1,10 @@
+<f-template name="property-element">
+    <template>
+        <input aria-label="Name" :value="{name}">
+        <property-child class="client" :text="{name}"></property-child>
+        <property-child class="server" :text="{{name}}"></property-child>
+    </template>
+</f-template>
+<f-template name="property-child">
+    <template><span>{{text}}</span></template>
+</f-template>

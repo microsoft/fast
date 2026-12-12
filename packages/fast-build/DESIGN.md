@@ -113,8 +113,9 @@ short-circuit after complete state/artifact validation, without changing step
 accounting. Elements reuse their resolved component's DSD opening and canonical
 closing tags.
 Component scopes keep up to four property overrides inline; larger scopes use a
-request-local map. Both borrow names and values where possible and release their
-storage before returning.
+request-local map. Single-brace client-only property paths do not contribute
+overrides; double-brace properties still forward server state. Both representations
+borrow names and values where possible and release their storage before returning.
 Prepared counts distinguish property roots for each name strategy, including
 grouped datasets and name collisions. Counts are capped at 16 and larger scopes
 reserve that bounded hint lazily, avoiding repeated early map growth.

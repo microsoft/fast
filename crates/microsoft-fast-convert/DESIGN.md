@@ -205,6 +205,8 @@ Triple-brace content bindings emit a `div` with an `innerHTML` property binding,
 matching the declarative runtime. No HTML policy is installed or bypassed by
 conversion; applications must authorize their sink.
 Triple-brace attributes remain unsupported.
+Single-brace property values use the same expression lowering as double-brace
+values; unlike event attributes, they produce a data expression rather than a call.
 
 Node-observation values have a dedicated parser shared by `f-slotted` and
 `f-children`; `f-ref` remains path-only. A `filter elements()` suffix emits

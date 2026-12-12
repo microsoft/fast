@@ -200,13 +200,7 @@ test.describe("Host Bindings Hydration", async () => {
     });
 
     test.describe("should restart marker indexes after host bindings of different types", () => {
-        test("host property binding with content text binding", async ({
-            page,
-        }, testInfo) => {
-            test.skip(
-                testInfo.project.name.startsWith("declarative-fast-convert"),
-                "Single-brace property bindings are enabled in #7894.",
-            );
+        test("host property binding with content text binding", async ({ page }) => {
             const hydrationCompleted = page.waitForFunction(
                 () => (window as any).hydrationCompleted === true,
             );
@@ -233,11 +227,7 @@ test.describe("Host Bindings Hydration", async () => {
 
         test("all host binding types (event + boolean + property + attribute) with content binding", async ({
             page,
-        }, testInfo) => {
-            test.skip(
-                testInfo.project.name.startsWith("declarative-fast-convert"),
-                "Single-brace property bindings are enabled in #7894.",
-            );
+        }) => {
             const hydrationCompleted = page.waitForFunction(
                 () => (window as any).hydrationCompleted === true,
             );
@@ -296,11 +286,7 @@ test.describe("Host Bindings Hydration", async () => {
         ];
 
         for (const { name, selector, initialText } of permutations) {
-            test(`host binding permutation: ${name}`, async ({ page }, testInfo) => {
-                test.skip(
-                    testInfo.project.name.startsWith("declarative-fast-convert"),
-                    "Single-brace property bindings are enabled in #7894.",
-                );
+            test(`host binding permutation: ${name}`, async ({ page }) => {
                 const hydrationCompleted = page.waitForFunction(
                     () => (window as any).hydrationCompleted === true,
                 );
