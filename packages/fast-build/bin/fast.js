@@ -14,7 +14,7 @@ const CONVERT_WASM_MODULE = path.join(
 );
 const BUILD_DEFAULT_CONFIG_FILENAME = "fast-build.config.json";
 const CONVERT_DEFAULT_CONFIG_FILENAME = "fast-convert.config.json";
-const VALUELESS_CLI_FLAGS = new Set(["markers_v2", "overwrite", "typed"]);
+const VALUELESS_CLI_FLAGS = new Set(["markers_v2", "overwrite", "typed", "trust-binding-schema"]);
 const BUILD_ALLOWED_CONFIG_KEYS = new Set([
     "components",
     "entry",
@@ -36,9 +36,11 @@ const CONVERT_ALLOWED_CONFIG_KEYS = new Set([
     "overwrite",
     "type-source",
     "type-source-import",
+    "binding-schema",
+    "trust-binding-schema",
 ]);
-const CONVERT_BOOLEAN_CONFIG_KEYS = new Set(["overwrite", "typed"]);
-const CONFIG_PATH_KEYS = new Set(["entry", "state", "output", "templates", "server-artifact", "native-addon"]);
+const CONVERT_BOOLEAN_CONFIG_KEYS = new Set(["overwrite", "typed", "trust-binding-schema"]);
+const CONFIG_PATH_KEYS = new Set(["entry", "state", "output", "templates", "server-artifact", "native-addon", "binding-schema"]);
 
 /** @typedef {import("../component-sources.js").ComponentSource} ComponentSource */
 /** @typedef {import("../component-sources.js").ResolvedComponentSource} ResolvedComponentSource */
@@ -549,6 +551,7 @@ function runConvertBatch(
     typeSource,
     typeSourceImport,
     typed,
+    bindingOptions,
 ) {
     const patterns = templatesArg.split(",").map((p) => p.trim());
     const seen = new Set();
@@ -572,12 +575,15 @@ function runConvertBatch(
     for (const file of files) {
         const output = resolveConvertOutput(file, syntax, outputArg, syntaxMetadata);
         validateConvertOutput(output, syntax, overwrite, syntaxMetadata);
+        protectComponentInputs([output], bindingOptions.inputs);
         const result = wasm.convert_template_with_options(
             fs.readFileSync(file, "utf8"),
             syntax,
             typeSource,
             typeSourceImport,
             typed || undefined,
+            bindingOptions.schema,
+            bindingOptions.trust || undefined,
         );
         for (const warning of result.warnings) {
             process.stderr.write(`Warning: ${warning}\n`);
@@ -610,6 +616,23 @@ async function runConvert(args) {
     const typeSource = resolveOption(args, config, configDir, "type-source");
     const typeSourceImport = resolveOption(args, config, configDir, "type-source-import");
     const typed = resolveBooleanOption(args, config, "typed");
+    const bindingSchemaPath = resolveOption(args, config, configDir, "binding-schema");
+    const trustBindingSchema = resolveBooleanOption(args, config, "trust-binding-schema");
+    if (bindingSchemaPath !== undefined || trustBindingSchema) {
+        if (syntax !== "fast-v3-ts") {
+            throw new Error("Binding schemas are only supported for syntax 'fast-v3-ts'.");
+        }
+        if (bindingSchemaPath === undefined) {
+            throw new Error("--trust-binding-schema requires --binding-schema.");
+        }
+    }
+    const bindingOptions = {
+        schema: bindingSchemaPath === undefined ? undefined : fs.readFileSync(bindingSchemaPath, "utf8"),
+        trust: trustBindingSchema,
+        inputs: bindingSchemaPath === undefined ? [] : [
+            path.resolve(bindingSchemaPath), fs.realpathSync(bindingSchemaPath),
+        ],
+    };
     const components = componentConfig(args, config);
     if (components !== undefined && syntax === "server-native") {
         if (typed) {
@@ -704,7 +727,7 @@ async function runConvert(args) {
             throw new Error("Component conversion uses each component's generated directory, not output.");
         }
         await convertComponents(components, configDir || process.cwd(), syntax,
-            overwrite, wasm, syntaxMetadata[syntax]);
+            overwrite, wasm, syntaxMetadata[syntax], bindingOptions);
         return;
     }
 
@@ -723,6 +746,7 @@ async function runConvert(args) {
         typeSource,
         typeSourceImport,
         typed,
+        bindingOptions,
     );
 }
 
@@ -974,7 +998,7 @@ function writeComponentOutput(output, content) {
     }
 }
 
-async function convertComponents(components, baseDir, syntax, overwrite, wasm, metadata) {
+async function convertComponents(components, baseDir, syntax, overwrite, wasm, metadata, bindingOptions) {
     if (components.length === 0) {
         throw new Error("Conversion requires at least one configured component.");
     }
@@ -998,6 +1022,7 @@ async function convertComponents(components, baseDir, syntax, overwrite, wasm, m
                 source, syntax, typescript ? component.className : undefined,
                 typescript ? component.typeSourceImport : undefined,
                 typescript || undefined,
+                bindingOptions.schema, bindingOptions.trust || undefined,
             );
             try {
                 outputs.set(component.templateOutput, result.output);
@@ -1018,6 +1043,7 @@ async function convertComponents(components, baseDir, syntax, overwrite, wasm, m
             }
         }
     }
+    protectComponentInputs([...outputs.keys()], bindingOptions.inputs);
     for (const output of outputs.keys()) {
         checkComponentOutput(output, overwrite);
     }
@@ -1092,6 +1118,8 @@ function writeConvertUsage() {
         "                         importing browser classes at request time.\n" +
         '  --output="<path.json>" server-native artifact path (default: server.artifact.json).\n' +
         "  --overwrite           Replace an existing output file.\n" +
+        '  --binding-schema="<path.json>"  Generic binding contract, keyed by template name.\n' +
+        "  --trust-binding-schema         Opt in to runtime guarantees in that contract.\n" +
         '  --config="<path>"      Path to a fast-convert config JSON file.\n' +
         '                         Defaults to "fast-convert.config.json" in the\n' +
         "                         current directory if it exists. File paths in\n" +

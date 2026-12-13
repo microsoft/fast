@@ -10,6 +10,18 @@ Node source integrations use the exported resolver and
 Build and Convert consume the same explicit `components` array as Test Harness;
 operation-specific requirements do not create another discovery schema.
 
+Browser conversion can accept a separate versioned binding-schema registry,
+keyed by template name, without changing the component-source identity contract.
+The CLI resolves the schema path once, protects it from generated-output
+replacement, and passes its JSON plus explicit trust to the converter WASM.
+Rust owns validation and per-receiver path refinement. Defaults never prove
+presence or nullability, and source-type imports remain annotations only.
+The independent `cem.js` adapter reads a conservative type-text subset and local
+class references without loading modules. Standard CEM lacks field requiredness,
+so adaptation leaves field presence unknown; applications must explicitly
+supply that guarantee in the generic schema. Unresolved types retain guards.
+See the [binding contract guide](./docs/binding-contracts.md).
+
 `server.js` exposes build-time `compileServerArtifact` and
 `writeServerArtifact`. Compiler WASM delegates HTML parsing, metadata validation,
 expression lowering and artifact serialization to Rust. The resulting UTF-8 JSON

@@ -1,6 +1,6 @@
 use microsoft_fast_convert::{
     convert_template, convert_template_with_options, syntax_metadata, syntax_metadata_json,
-    ConvertOptions, ConvertWarning,
+    BindingSchema, ConvertOptions, ConvertWarning,
 };
 
 fn fast_template(inner: &str) -> String {
@@ -282,6 +282,187 @@ fn fast_v3_ts_emits_type_source_generic_without_import() {
     assert_eq!(
         output.output,
         "import { html } from \"@microsoft/fast-element/html.js\";\n\nexport const template = html<MyElement>`<template><h1 title=\"${x => x.title}\"></h1></template>`;\n"
+    );
+}
+
+#[test]
+fn binding_contracts_require_explicit_trust_and_receiver_guarantees() {
+    let input = fast_template("<template>{{user.profile.name}}</template>");
+    for (receiver, expected) in [
+        (
+            r#"{"type":"object","nullable":false,"optional":false}"#,
+            "x.user.profile?.name",
+        ),
+        (
+            r#"{"type":"object","nullable":true,"optional":false}"#,
+            "x.user?.profile?.name",
+        ),
+        (
+            r#"{"type":"object","nullable":false,"optional":true}"#,
+            "x.user?.profile?.name",
+        ),
+        (
+            r#"{"type":"object","nullable":false}"#,
+            "x.user?.profile?.name",
+        ),
+        (
+            r#"{"type":"object","optional":false,"default":{}}"#,
+            "x.user?.profile?.name",
+        ),
+        (
+            r#"{"type":"unknown","nullable":false,"optional":false}"#,
+            "x.user?.profile?.name",
+        ),
+    ] {
+        let schema = BindingSchema::from_json(&format!(
+            r#"{{"version":1,"components":{{"my-element":{{"type":"object","properties":{{"user":{receiver}}}}}}}}}"#
+        )).unwrap();
+        let mut options = ConvertOptions {
+            binding_schema: Some(schema),
+            ..ConvertOptions::default()
+        };
+        assert_eq!(
+            convert_template_with_options(&input, "fast-v3-ts", &options).unwrap(),
+            convert_template(&input, "fast-v3-ts").unwrap()
+        );
+        options.trust_binding_schema = true;
+        let output = convert_template_with_options(&input, "fast-v3-ts", &options)
+            .unwrap()
+            .output;
+        assert!(output.contains(expected), "{receiver}: {output}");
+    }
+}
+
+#[test]
+fn trusted_contracts_preserve_nullable_ancestors_and_handler_calls() {
+    let input = fast_template(
+        r#"<template>{{user.profile.name}}<input :value="{user.profile.name}"><b title="Hello {{user.profile.name}}"></b><button @click="{service.handle(user.profile.name)}"></button></template>"#,
+    );
+    let options = ConvertOptions {
+        binding_schema: Some(
+            BindingSchema::from_json(
+                r#"{
+            "version":1,"components":{"my-element":{"type":"object","properties":{
+                "user":{"type":"object","nullable":true,"optional":false,"properties":{
+                    "profile":{"type":"object","nullable":false,"optional":false}
+                }}
+            }}}
+        }"#,
+            )
+            .unwrap(),
+        ),
+        trust_binding_schema: true,
+        ..ConvertOptions::default()
+    };
+    let output = convert_template_with_options(&input, "fast-v3-ts", &options)
+        .unwrap()
+        .output;
+    assert_eq!(
+        output.matches("x.user?.profile.name").count(),
+        4,
+        "{output}"
+    );
+    assert!(
+        output.contains("x.service.handle(x.user?.profile.name)"),
+        "{output}"
+    );
+}
+
+#[test]
+fn trusted_contracts_follow_nested_repeat_items_root_paths_and_explicit_parents() {
+    let input = fast_template(
+        r#"<template><f-repeat value="{{item in items}}">
+        {{item.profile.name}}/{{profile.name}}
+        <f-repeat value="{{item in item.children}}">
+            {{item.name}}/{{profile.name}}/{{$c.parent.profile.name}}/{{$c.parentContext.parent.profile.name}}
+        </f-repeat>
+    </f-repeat></template>"#,
+    );
+    let options = ConvertOptions {
+        binding_schema: Some(
+            BindingSchema::from_json(
+                r#"{
+            "version":1,"components":{"my-element":{
+                "type":"object","nullable":false,"optional":false,"properties":{
+                    "profile":{"type":"object","nullable":false,"optional":false},
+                    "items":{"type":"array","nullable":false,"optional":false,"items":{
+                        "type":"object","nullable":false,"optional":false,"properties":{
+                            "profile":{"type":"object","nullable":false,"optional":false},
+                            "children":{"type":"array","nullable":true,"optional":false,"items":{
+                                "type":"object","nullable":true,"optional":false
+                            }}
+                        }
+                    }}
+                }
+            }}
+        }"#,
+            )
+            .unwrap(),
+        ),
+        trust_binding_schema: true,
+        ..ConvertOptions::default()
+    };
+    let output = convert_template_with_options(&input, "fast-v3-ts", &options)
+        .unwrap()
+        .output;
+    for expected in [
+        "x => x.profile.name",
+        "x => x.children",
+        "x => x?.name",
+        "(x, c) => c.parent.profile.name",
+        "(x, c) => c.parentContext?.parent.profile.name",
+    ] {
+        assert!(output.contains(expected), "{expected}: {output}");
+    }
+    let other = input.replace("my-element", "other-element");
+    assert_eq!(
+        convert_template_with_options(&other, "fast-v3-ts", &options).unwrap(),
+        convert_template(&other, "fast-v3-ts").unwrap()
+    );
+}
+
+#[test]
+fn binding_contracts_validate_versions_shapes_and_opt_in() {
+    let mut value = r#"{"type":"object"}"#.to_string();
+    for depth in 0..=33 {
+        let schema = format!(r#"{{"version":1,"components":{{"my-element":{value}}}}}"#);
+        if depth <= 32 {
+            BindingSchema::from_json(&schema).unwrap();
+        } else {
+            assert_eq!(
+                BindingSchema::from_json(&schema).unwrap_err().code(),
+                "invalid-binding-schema"
+            );
+        }
+        value = format!(r#"{{"type":"object","properties":{{"child":{value}}}}}"#);
+    }
+    for schema in [
+        r#"{"version":2,"components":{}}"#,
+        r#"{"version":1,"components":{"my-element":{"type":"string","items":{}}}}"#,
+        r#"{"version":1,"components":{"my-element":{"type":"unknown","properties":{"name":{}}}}}"#,
+        r#"{"version":1,"components":{},"trust":true}"#,
+    ] {
+        assert_eq!(
+            BindingSchema::from_json(schema).unwrap_err().code(),
+            "invalid-binding-schema"
+        );
+    }
+    let input = fast_template("<template>{{name}}</template>");
+    let options = ConvertOptions {
+        trust_binding_schema: true,
+        ..ConvertOptions::default()
+    };
+    assert_eq!(
+        convert_template_with_options(&input, "fast-v3-ts", &options)
+            .unwrap_err()
+            .code(),
+        "invalid-binding-schema"
+    );
+    assert_eq!(
+        convert_template_with_options(&input, "webui-prerelease", &options)
+            .unwrap_err()
+            .code(),
+        "binding-schema-unsupported-for-syntax"
     );
 }
 
