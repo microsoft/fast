@@ -1,8 +1,23 @@
 # Change Log - @microsoft/fast-build
 
-<!-- This log was last generated on Tue, 08 Dec 2026 23:41:36 GMT and should not be manually modified. -->
+<!-- This log was last generated on Sun, 13 Dec 2026 03:28:09 GMT and should not be manually modified. -->
 
 <!-- Start content -->
+
+## 0.24.1
+
+Sun, 13 Dec 2026 03:28:09 GMT
+
+### Patches
+
+- Resolve explicit execution-context parent paths during server rendering and template conversion. (7559015+janechu@users.noreply.github.com)
+- Convert host-source bindings inside declarative repeats and preserve leading Unicode text. (7559015+janechu@users.noreply.github.com)
+- Preserve client-only property bindings during server rendering and TypeScript conversion. (7559015+janechu@users.noreply.github.com)
+- Support triple-brace content bindings in TypeScript template conversion. (7559015+janechu@users.noreply.github.com)
+- Forward resolved composite attributes into child server state. (7559015+janechu@users.noreply.github.com)
+- Preserve null-safe declarative data lookup in converted templates. (7559015+janechu@users.noreply.github.com)
+- Reject unsupported FAST directive casing with authored diagnostics. (7559015+janechu@users.noreply.github.com)
+- Preserve declarative element filters when converting slotted and children directives to TypeScript. (7559015+janechu@users.noreply.github.com)
 
 ## 0.24.0
 
