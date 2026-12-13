@@ -311,3 +311,25 @@ fn webui_framework_empty_binding_is_rejected() {
     let err = convert_template(&input, "webui-framework-prerelease").unwrap_err();
     assert!(matches!(err, ConvertError::EmptyBinding { .. }));
 }
+#[test]
+fn rejects_mixed_case_fast_directives_without_normalizing_html() {
+    for body in [
+        r#"<F-WHEN value="{{show}}">x</F-WHEN>"#,
+        r#"<f-Repeat value="{{item in items}}">{{item}}</f-Repeat>"#,
+        r#"<div F-REF="{root}"></div>"#,
+        r#"<slot f-Slotted="{nodes}"></slot>"#,
+        r#"<div F-CHILDREN="{nodes}"></div>"#,
+        r#"<f-when VALUE="{{show}}">x</f-when>"#,
+    ] {
+        let error = convert_template(
+            &fast_template(&format!("<template>{body}</template>")),
+            "fast-v3-ts",
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), "invalid-directive-casing", "{body}");
+        assert!(error.location().is_some(), "{body}");
+    }
+    convert_template(&fast_template(
+        r#"<template><!-- <F-WHEN> --><style>.x { content: "<F-WHEN>"; }</style><script>const text = "<F-WHEN>";</script><svg viewBox="0 0 1 1"></svg><DIV TITLE="valid"></DIV></template>"#
+    ), "fast-v3-ts").unwrap();
+}

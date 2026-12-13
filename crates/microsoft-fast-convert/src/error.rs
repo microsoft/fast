@@ -3,6 +3,8 @@ use std::fmt;
 /// An error encountered while converting a FAST declarative template.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConvertError {
+    /// A FAST directive name uses unsupported HTML casing.
+    InvalidDirectiveCasing { name: String, context: ErrorContext },
     /// Typed exports are only meaningful for TypeScript conversion.
     TypedUnsupportedForSyntax { syntax: String },
     /// Stylesheets cannot use template source types.
@@ -159,6 +161,7 @@ impl ConvertError {
             Self::TypedUnsupportedForSyntax { .. } => "typed-unsupported-for-syntax",
             Self::TypeSourceUnsupportedForStylesheet => "type-source-unsupported-for-stylesheet",
             Self::UnsupportedSyntax { .. } => "unsupported-syntax",
+            Self::InvalidDirectiveCasing { .. } => "invalid-directive-casing",
             Self::MissingFTemplate => "missing-f-template",
             Self::MultipleFTemplates { .. } => "multiple-f-templates",
             Self::MissingFTemplateName => "missing-f-template-name",
@@ -226,6 +229,7 @@ impl ConvertError {
 
     fn context(&self) -> Option<&ErrorContextData> {
         match self {
+            Self::InvalidDirectiveCasing { context, .. } => Some(&context.inner),
             Self::UnclosedElement { context, .. }
             | Self::UnclosedTag { context }
             | Self::MissingValueAttribute { context, .. }
@@ -248,6 +252,7 @@ impl ConvertError {
 
     fn context_mut(&mut self) -> Option<&mut ErrorContextData> {
         match self {
+            Self::InvalidDirectiveCasing { context, .. } => Some(&mut context.inner),
             Self::UnclosedElement { context, .. }
             | Self::UnclosedTag { context }
             | Self::MissingValueAttribute { context, .. }
@@ -321,6 +326,10 @@ impl ConvertError {
 impl fmt::Display for ConvertError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidDirectiveCasing { name, context } => write!(
+                f, "FAST directive '{name}' must use lowercase '{}'; template: \"{context}\"",
+                name.to_ascii_lowercase()
+            ),
             Self::Located { error, .. } => error.fmt(f),
             Self::TypedUnsupportedForSyntax { syntax } => write!(f, "typed output is only supported for syntax 'fast-v3-ts', not '{syntax}'"),
             Self::TypeSourceUnsupportedForStylesheet => write!(f, "stylesheet conversion does not accept type-source or type-source-import"),

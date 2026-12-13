@@ -224,6 +224,10 @@ Data-path emission guards intermediate segments and nullable repeat sources with
 optional access. Event arguments share data-path lowering, while handler targets
 retain their owner and invocation semantics. Authored optional chaining remains
 outside the accepted grammar.
+Document validation rejects unsupported casing of FAST structural/node directive
+names and structural `value` attributes before target-specific conversion.
+The source-preserving check skips comments, raw-text and RCDATA bodies and does
+not rewrite ordinary HTML/SVG names.
 
 ## CSS stylesheet conversion
 

@@ -379,3 +379,23 @@ fn test_missing_content_inside_f_repeat_renders_empty() {
     );
     assert_eq!(result, "");
 }
+#[test]
+fn rejects_mixed_case_fast_directives_without_normalizing_html() {
+    let locator = microsoft_fast_build::Locator::from_templates(Default::default());
+    for source in [
+        r#"<F-WHEN value="{{show}}">x</F-WHEN>"#,
+        r#"<f-Repeat value="{{item in items}}">{{item}}</f-Repeat>"#,
+        r#"<div F-REF="{root}"></div>"#,
+        r#"<slot f-Slotted="{nodes}"></slot>"#,
+        r#"<div F-CHILDREN="{nodes}"></div>"#,
+        r#"<f-when VALUE="{{show}}">x</f-when>"#,
+    ] {
+        let error = microsoft_fast_build::compile_server_artifact(source, &locator).unwrap_err();
+        assert_eq!(error.code(), "invalid-directive-casing", "{source}");
+        assert!(error.location().is_some(), "{source}");
+    }
+    microsoft_fast_build::compile_server_artifact(
+        r#"<!-- <F-WHEN> --><style>.x { content: "<F-WHEN>"; }</style><script>const text = "<F-WHEN>";</script><svg viewBox="0 0 1 1"></svg><DIV TITLE="valid"></DIV>"#,
+        &locator,
+    ).unwrap();
+}
