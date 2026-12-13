@@ -203,10 +203,6 @@ test.describe("ObserverMap", async () => {
     test("should be able to update nested properties on added users after the items array has been emptied", async ({
         page,
     }) => {
-        test.skip(
-            test.info().project.name.startsWith("declarative-fast-convert"),
-            "Null-safe data paths are enabled in #7896.",
-        );
         // Initial item count should be 1
         await expect(page.locator(".item")).toHaveCount(1);
 
@@ -232,10 +228,6 @@ test.describe("ObserverMap", async () => {
     test("should be able to update nested properties on added users after the group array has been emptied", async ({
         page,
     }) => {
-        test.skip(
-            test.info().project.name.startsWith("declarative-fast-convert"),
-            "Null-safe data paths are enabled in #7896.",
-        );
         // Initial item count should be 1
         await expect(page.locator(".item")).toHaveCount(1);
 
@@ -265,10 +257,6 @@ test.describe("ObserverMap", async () => {
     });
 
     test("should render complex nested arrays and objects", async ({ page }) => {
-        test.skip(
-            test.info().project.name.startsWith("declarative-fast-convert"),
-            "Null-safe data paths are enabled in #7896.",
-        );
         await expect(page.locator(".complex-owner")).toContainText("Owner: Owner A");
         await expect(page.locator(".complex-owner")).toContainText("Timezone: UTC");
         await expect(page.locator(".complex-suite")).toHaveCount(1);
@@ -280,10 +268,6 @@ test.describe("ObserverMap", async () => {
     });
 
     test("should update deep object fields inside nested arrays", async ({ page }) => {
-        test.skip(
-            test.info().project.name.startsWith("declarative-fast-convert"),
-            "Null-safe data paths are enabled in #7896.",
-        );
         await page.locator("button:has-text('Update complex object fields')").click();
 
         await expect(page.locator(".complex-owner")).toContainText("Owner: Owner B");
@@ -293,10 +277,6 @@ test.describe("ObserverMap", async () => {
     });
 
     test("should observe additions at multiple nested array levels", async ({ page }) => {
-        test.skip(
-            test.info().project.name.startsWith("declarative-fast-convert"),
-            "Null-safe data paths are enabled in #7896.",
-        );
         await page.locator("button:has-text('Add complex nested items')").click();
 
         await expect(page.locator(".complex-cell")).toHaveCount(2);
@@ -311,10 +291,6 @@ test.describe("ObserverMap", async () => {
     test("should observe new deeply nested objects created in added array branches", async ({
         page,
     }) => {
-        test.skip(
-            test.info().project.name.startsWith("declarative-fast-convert"),
-            "Null-safe data paths are enabled in #7896.",
-        );
         await page.locator("button:has-text('Add complex section')").click();
 
         await expect(page.locator(".complex-section")).toHaveCount(2);
@@ -329,10 +305,6 @@ test.describe("ObserverMap", async () => {
     test("should observe deep mutations after replacing nested arrays", async ({
         page,
     }) => {
-        test.skip(
-            test.info().project.name.startsWith("declarative-fast-convert"),
-            "Null-safe data paths are enabled in #7896.",
-        );
         await page
             .locator("observer-map-internal-test-element")
             .evaluate((element: any) =>
@@ -398,10 +370,6 @@ test.describe("ObserverMap", async () => {
     test("should update a defined object when a nested property has been defined", async ({
         page,
     }) => {
-        test.skip(
-            test.info().project.name.startsWith("declarative-fast-convert"),
-            "Null-safe data paths are enabled in #7896.",
-        );
         const undefinedText = await page.locator(".nested-define").textContent();
 
         await expect(undefinedText).toEqual("");
@@ -423,10 +391,6 @@ test.describe("ObserverMap", async () => {
     test("should update a defined object when a nested property has been updated", async ({
         page,
     }) => {
-        test.skip(
-            test.info().project.name.startsWith("declarative-fast-convert"),
-            "Null-safe data paths are enabled in #7896.",
-        );
         // Define the object
         await page.locator("button:has-text('Define B')").nth(0).click();
 
@@ -447,10 +411,6 @@ test.describe("ObserverMap", async () => {
     test("should update an undefined object when a nested property has been defined", async ({
         page,
     }) => {
-        test.skip(
-            test.info().project.name.startsWith("declarative-fast-convert"),
-            "Null-safe data paths are enabled in #7896.",
-        );
         const undefinedText = await page.locator(".nested-define-2");
 
         await expect(undefinedText).toHaveCount(0);
@@ -472,10 +432,6 @@ test.describe("ObserverMap", async () => {
     test("should update an undefined object when a nested property has been updated", async ({
         page,
     }) => {
-        test.skip(
-            test.info().project.name.startsWith("declarative-fast-convert"),
-            "Null-safe data paths are enabled in #7896.",
-        );
         // Define the object
         await page.locator("button:has-text('Define Y')").nth(0).click();
 
