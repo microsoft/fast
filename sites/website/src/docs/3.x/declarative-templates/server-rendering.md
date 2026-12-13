@@ -39,6 +39,17 @@ Its early validation also rejects `?.`, `[`, `]`, and `=>` inside quoted strings
 These are conversion constraints, not a claim that browser declarative parsing
 or native SSR uses the same grammar or comparison semantics.
 
+Converted data bindings are null-safe by default. For `fast-v3-ts`, `--cem`
+loads component metadata without authorizing guard removal. Separately opt in
+with `--trust-type-contracts`; optional `--type-contracts` application guarantees
+can supplement the metadata. Receivers need a known type and explicit
+non-null/non-optional guarantees; defaults never establish those guarantees.
+The reusable `componentMetadataFromCem` adapter in `@microsoft/fast-build/cem.js`
+leaves field presence unknown
+where standard CEM cannot prove it. See the
+[component metadata guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/component-metadata.md)
+for CEM, application contracts, CLI, Rust, and WASM usage. These options do not change SSR output.
+
 Compile trusted templates during the application build:
 
 ```js

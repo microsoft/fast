@@ -708,6 +708,9 @@ fast convert --config=fast-convert.config.json --syntax=server-native --output=.
 | `--output="<path.json>"` | `server.artifact.json` | Native registry artifact path. Browser conversion uses each component's `generated` directory. |
 | `--overwrite` | `false` | Allow replacing an existing output file. CLI presence always means `true`. |
 | `--config="<path>"` | `fast-convert.config.json` | Path to a JSON configuration file. If omitted, `fast-convert.config.json` in the current directory is used when present. CLI arguments take precedence over config values. |
+| `--cem="<path.json>"` | None | Component metadata from a Custom Elements Manifest, for `fast-v3-ts`. |
+| `--type-contracts="<path.json>"` | None | Optional application type guarantees, merged with CEM metadata by template name. |
+| `--trust-type-contracts` | `false` | Permit guard removal only for explicitly guaranteed receiver types, presence, and nullability. |
 
 Only listed inputs are converted. Each HTML input must contain one definition
 matching its `tagName`. Outputs use the tag name, not the input basename:
@@ -728,6 +731,14 @@ Use `renderHostJson` or `renderShadowJson` for those components; use
 For TypeScript generation, `clientModule` and `className` produce type-only
 imports and explicit FAST export types. Normal TypeScript checking verifies
 the named class and binding properties. Client code is not evaluated.
+
+Data paths stay null-safe by default. Optional
+[CEM-backed component metadata](./docs/component-metadata.md) supplies type
+information without enabling guard removal. `--trust-type-contracts` separately
+opts into refinement; application contracts can supply guarantees CEM cannot
+prove. Defaults never prove non-nullability. The reusable
+`componentMetadataFromCem` adapter in `@microsoft/fast-build/cem.js` does not
+inspect or execute component classes.
 
 The `fast-v3-ts` target preserves `f-slotted` and `f-children` element filters:
 `{items filter elements()}` selects elements, and
@@ -762,8 +773,9 @@ rules as `fast-build.config.json`:
 }
 ```
 
-Configuration keys are `syntax`, `components`, `output`, and `overwrite`.
-`components` is an array, `overwrite` is a boolean, and other values are strings.
+Configuration keys are `syntax`, `components`, `output`, `overwrite`,
+`cem`, `type-contracts`, and `trust-type-contracts`. `components` is an array,
+`overwrite` and `trust-type-contracts` are booleans, and other values are strings.
 TypeScript generation requires the class/module/output fields; HTML targets
 require only `tagName`, `template`, and `generated`; native artifacts require
 only `tagName` and `template`. `stylesheet` is optional and converted separately
