@@ -44,6 +44,7 @@
   "files": [
     "cem.js",
     "cem.d.ts",
+    "docs/component-metadata.md",
     "component-sources.js",
     "component-sources.d.ts",
     "docs/component-sources/DESIGN.md",

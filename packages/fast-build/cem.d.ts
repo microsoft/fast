@@ -1,10 +1,18 @@
-import type { BindingSchema } from "./wasm/convert/microsoft_fast_convert.js";
+import type { TypeContract } from "./wasm/convert/microsoft_fast_convert.js";
+
+/** Component metadata currently consumed by build-time tooling. */
+export interface ComponentMetadata {
+    tagName: string;
+    typeContract: TypeContract;
+}
 
 /**
- * Adapt one CEM custom element's public instance fields to a generic binding contract.
+ * Normalize CEM custom elements into component metadata keyed by tag name.
  * Unresolved types remain unknown. No modules or component code are evaluated.
- * CEM cannot prove field presence; supply requiredness in the returned generic schema.
+ * CEM cannot prove field presence; supply application guarantees in type contracts.
  * Recognized type text must explicitly include null/undefined; normalize other dialects.
  * The result does not opt in to trusting the contract.
  */
-export function bindingSchemaFromCem(manifest: unknown, tagName: string): BindingSchema;
+export function componentMetadataFromCem(
+    manifest: unknown,
+): Record<string, ComponentMetadata>;

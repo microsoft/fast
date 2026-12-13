@@ -1,6 +1,6 @@
 use microsoft_fast_convert::{
     convert_template, convert_template_with_options, syntax_metadata, syntax_metadata_json,
-    BindingSchema, ConvertOptions, ConvertWarning,
+    ConvertOptions, ConvertWarning, TypeContracts,
 };
 
 fn fast_template(inner: &str) -> String {
@@ -314,18 +314,18 @@ fn binding_contracts_require_explicit_trust_and_receiver_guarantees() {
             "x.user?.profile?.name",
         ),
     ] {
-        let schema = BindingSchema::from_json(&format!(
+        let schema = TypeContracts::from_json(&format!(
             r#"{{"version":1,"components":{{"my-element":{{"type":"object","properties":{{"user":{receiver}}}}}}}}}"#
         )).unwrap();
         let mut options = ConvertOptions {
-            binding_schema: Some(schema),
+            type_contracts: Some(schema),
             ..ConvertOptions::default()
         };
         assert_eq!(
             convert_template_with_options(&input, "fast-v3-ts", &options).unwrap(),
             convert_template(&input, "fast-v3-ts").unwrap()
         );
-        options.trust_binding_schema = true;
+        options.trust_type_contracts = true;
         let output = convert_template_with_options(&input, "fast-v3-ts", &options)
             .unwrap()
             .output;
@@ -339,8 +339,8 @@ fn trusted_contracts_preserve_nullable_ancestors_and_handler_calls() {
         r#"<template>{{user.profile.name}}<input :value="{user.profile.name}"><b title="Hello {{user.profile.name}}"></b><button @click="{service.handle(user.profile.name)}"></button></template>"#,
     );
     let options = ConvertOptions {
-        binding_schema: Some(
-            BindingSchema::from_json(
+        type_contracts: Some(
+            TypeContracts::from_json(
                 r#"{
             "version":1,"components":{"my-element":{"type":"object","properties":{
                 "user":{"type":"object","nullable":true,"optional":false,"properties":{
@@ -351,7 +351,7 @@ fn trusted_contracts_preserve_nullable_ancestors_and_handler_calls() {
             )
             .unwrap(),
         ),
-        trust_binding_schema: true,
+        trust_type_contracts: true,
         ..ConvertOptions::default()
     };
     let output = convert_template_with_options(&input, "fast-v3-ts", &options)
@@ -379,8 +379,8 @@ fn trusted_contracts_follow_nested_repeat_items_root_paths_and_explicit_parents(
     </f-repeat></template>"#,
     );
     let options = ConvertOptions {
-        binding_schema: Some(
-            BindingSchema::from_json(
+        type_contracts: Some(
+            TypeContracts::from_json(
                 r#"{
             "version":1,"components":{"my-element":{
                 "type":"object","nullable":false,"optional":false,"properties":{
@@ -399,7 +399,7 @@ fn trusted_contracts_follow_nested_repeat_items_root_paths_and_explicit_parents(
             )
             .unwrap(),
         ),
-        trust_binding_schema: true,
+        trust_type_contracts: true,
         ..ConvertOptions::default()
     };
     let output = convert_template_with_options(&input, "fast-v3-ts", &options)
@@ -427,11 +427,11 @@ fn binding_contracts_validate_versions_shapes_and_opt_in() {
     for depth in 0..=33 {
         let schema = format!(r#"{{"version":1,"components":{{"my-element":{value}}}}}"#);
         if depth <= 32 {
-            BindingSchema::from_json(&schema).unwrap();
+            TypeContracts::from_json(&schema).unwrap();
         } else {
             assert_eq!(
-                BindingSchema::from_json(&schema).unwrap_err().code(),
-                "invalid-binding-schema"
+                TypeContracts::from_json(&schema).unwrap_err().code(),
+                "invalid-type-contracts"
             );
         }
         value = format!(r#"{{"type":"object","properties":{{"child":{value}}}}}"#);
@@ -443,26 +443,26 @@ fn binding_contracts_validate_versions_shapes_and_opt_in() {
         r#"{"version":1,"components":{},"trust":true}"#,
     ] {
         assert_eq!(
-            BindingSchema::from_json(schema).unwrap_err().code(),
-            "invalid-binding-schema"
+            TypeContracts::from_json(schema).unwrap_err().code(),
+            "invalid-type-contracts"
         );
     }
     let input = fast_template("<template>{{name}}</template>");
     let options = ConvertOptions {
-        trust_binding_schema: true,
+        trust_type_contracts: true,
         ..ConvertOptions::default()
     };
     assert_eq!(
         convert_template_with_options(&input, "fast-v3-ts", &options)
             .unwrap_err()
             .code(),
-        "invalid-binding-schema"
+        "invalid-type-contracts"
     );
     assert_eq!(
         convert_template_with_options(&input, "webui-prerelease", &options)
             .unwrap_err()
             .code(),
-        "binding-schema-unsupported-for-syntax"
+        "type-contracts-unsupported-for-syntax"
     );
 }
 

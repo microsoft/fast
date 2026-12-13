@@ -20,9 +20,9 @@ pub(crate) fn convert(
         }
         Syntax::FastV3Ts => {
             let root = options
-                .binding_schema
+                .type_contracts
                 .as_ref()
-                .filter(|_| options.trust_binding_schema)
+                .filter(|_| options.trust_type_contracts)
                 .and_then(|schema| schema.components.get(&parsed._name));
             fast_v3_ts::convert(&parsed.template, options, root)
                 .map(ConvertOutput::without_warnings)
@@ -79,18 +79,18 @@ fn validate_options(
     syntax_kind: Syntax,
     options: &ConvertOptions,
 ) -> Result<(), ConvertError> {
-    if options.binding_schema.is_some() || options.trust_binding_schema {
+    if options.type_contracts.is_some() || options.trust_type_contracts {
         if syntax_kind != Syntax::FastV3Ts {
-            return Err(ConvertError::BindingSchemaUnsupportedForSyntax {
+            return Err(ConvertError::TypeContractsUnsupportedForSyntax {
                 syntax: syntax.to_string(),
             });
         }
         let schema =
             options
-                .binding_schema
+                .type_contracts
                 .as_ref()
-                .ok_or_else(|| ConvertError::InvalidBindingSchema {
-                    message: "trust_binding_schema requires a binding_schema".to_string(),
+                .ok_or_else(|| ConvertError::InvalidTypeContracts {
+                    message: "trust_type_contracts requires a type_contracts".to_string(),
                 })?;
         schema.validate()?;
     }

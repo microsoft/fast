@@ -9,7 +9,7 @@ use crate::html::{
     ParsedAttribute,
 };
 use crate::syntax::SyntaxMetadata;
-use crate::{BindingType, ConvertOptions};
+use crate::{ConvertOptions, TypeContract};
 
 pub(crate) const METADATA: SyntaxMetadata = SyntaxMetadata {
     name: "fast-v3-ts",
@@ -20,7 +20,7 @@ pub(crate) const METADATA: SyntaxMetadata = SyntaxMetadata {
 pub(crate) fn convert(
     template: &str,
     options: &ConvertOptions,
-    root: Option<&BindingType>,
+    root: Option<&TypeContract>,
 ) -> Result<String, ConvertError> {
     let type_source_root = options
         .type_source
@@ -321,7 +321,7 @@ fn convert_repeat(
     let mut child_scopes = scopes.clone();
     child_scopes.repeats.push(RepeatScope {
         alias,
-        item: scopes.value_type(&source).and_then(BindingType::item),
+        item: scopes.value_type(&source).and_then(TypeContract::item),
     });
     let inner = convert_segment(&template[tag_end..close_start], state, &child_scopes)
         .map_err(|error| error.rebase(template, tag_end))?;

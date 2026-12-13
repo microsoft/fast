@@ -4,9 +4,9 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConvertError {
     /// A binding contract is malformed or an explicit trust opt-in has no contract.
-    InvalidBindingSchema { message: String },
+    InvalidTypeContracts { message: String },
     /// Binding contracts only refine FAST TypeScript output.
-    BindingSchemaUnsupportedForSyntax { syntax: String },
+    TypeContractsUnsupportedForSyntax { syntax: String },
     /// A FAST directive name uses unsupported HTML casing.
     InvalidDirectiveCasing { name: String, context: ErrorContext },
     /// Typed exports are only meaningful for TypeScript conversion.
@@ -162,9 +162,9 @@ impl ConvertError {
     /// A stable, machine-readable error code.
     pub fn code(&self) -> &'static str {
         match self.kind() {
-            Self::InvalidBindingSchema { .. } => "invalid-binding-schema",
-            Self::BindingSchemaUnsupportedForSyntax { .. } => {
-                "binding-schema-unsupported-for-syntax"
+            Self::InvalidTypeContracts { .. } => "invalid-type-contracts",
+            Self::TypeContractsUnsupportedForSyntax { .. } => {
+                "type-contracts-unsupported-for-syntax"
             }
             Self::TypedUnsupportedForSyntax { .. } => "typed-unsupported-for-syntax",
             Self::TypeSourceUnsupportedForStylesheet => "type-source-unsupported-for-stylesheet",
@@ -334,8 +334,8 @@ impl ConvertError {
 impl fmt::Display for ConvertError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidBindingSchema { message } => write!(f, "invalid binding schema: {message}"),
-            Self::BindingSchemaUnsupportedForSyntax { syntax } => write!(f, "binding schemas are only supported for syntax 'fast-v3-ts', not '{syntax}'"),
+            Self::InvalidTypeContracts { message } => write!(f, "invalid type contracts: {message}"),
+            Self::TypeContractsUnsupportedForSyntax { syntax } => write!(f, "type contracts are only supported for syntax 'fast-v3-ts', not '{syntax}'"),
             Self::InvalidDirectiveCasing { name, context } => write!(
                 f, "FAST directive '{name}' must use lowercase '{}'; template: \"{context}\"",
                 name.to_ascii_lowercase()

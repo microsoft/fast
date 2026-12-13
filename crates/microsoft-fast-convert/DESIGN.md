@@ -64,7 +64,7 @@ converter API, or source-map reconstruction from messages is needed.
 | `error.rs` | `ConvertError` variants and context helpers |
 | `html.rs` | Tag, attribute, and `<f-template>` scanning utilities |
 | `expression.rs` | Limited declarative expression conversion for TypeScript output |
-| `binding_schema.rs` | Versioned language-independent binding types, validation, and receiver guarantees |
+| `type_contracts.rs` | Versioned language-independent binding types, validation, and receiver guarantees |
 | `converter.rs` | Syntax selection and dispatch after shared `<f-template>` validation |
 | `syntax/mod.rs` | Shared syntax-target helpers and exported syntax metadata |
 | `syntax/webui.rs` | `webui-prerelease` conversion pass |
@@ -81,12 +81,12 @@ if the target never produces warnings), add the target's metadata (`name`, outpu
 `@microsoft/fast-build` CLI reads the exported WASM metadata, so syntax names,
 output extensions, and default suffixes should be defined in Rust only.
 
-## Binding contracts
+## Type contracts
 
-`ConvertOptions` accepts `binding_schema` and `trust_binding_schema` for
+`ConvertOptions` accepts `type_contracts` and `trust_type_contracts` for
 `fast-v3-ts`. WASM appends optional JSON-string and boolean arguments without
-changing existing call sites. Serde validates schema version, known fields,
-object/array shapes, and bounded nesting, including untrusted schema-only calls.
+changing existing call sites. Serde validates contract version, known fields,
+object/array shapes, and bounded nesting, including untrusted contract-only calls.
 The 32-level type bound accommodates object/property wrappers within the JSON
 parser's default recursion limit; that parser limit remains enabled.
 An explicit trust flag selects the contract by the authored template name;
@@ -101,9 +101,10 @@ Every emitted data access independently checks its receiver's known kind,
 never establish guarantees. Event-handler targets retain their existing call
 semantics; argument expressions share data-path lowering.
 
-CEM adaptation belongs to the separate Node entry, not this crate. No source
+CEM component metadata normalization and application overrides belong to Node,
+which projects only type contracts into this crate. No source
 language, component loading, class introspection, or TypeScript compiler is
-required by the schema. Source-type annotations do not supply runtime evidence.
+required by the contracts. Source-type annotations do not supply runtime evidence.
 
 ## WebUI prerelease conversion
 

@@ -1,9 +1,8 @@
 /**
  * @param {unknown} manifest
- * @param {string} tagName
- * @returns {import("./wasm/convert/microsoft_fast_convert.js").BindingSchema}
+ * @returns {Record<string, import("./cem.js").ComponentMetadata>}
  */
-function bindingSchemaFromCem(manifest, tagName) {
+function componentMetadataFromCem(manifest) {
     if (!manifest || !Array.isArray(manifest.modules)) {
         throw new Error("A CEM manifest must contain a modules array.");
     }
@@ -108,38 +107,42 @@ function bindingSchemaFromCem(manifest, tagName) {
         return objectType(record, new Set([...seen, record]));
     }
 
-    const candidates = new Set(
-        declarations.filter(record => record.declaration.tagName === tagName),
-    );
+    const components = new Map();
+    function register(tagName, record) {
+        if (typeof tagName !== "string" || !tagName) {
+            throw new Error("CEM custom elements require a tag name.");
+        }
+        if (!record || record.declaration.kind !== "class") {
+            throw new Error(`CEM cannot resolve a local class for "${tagName}".`);
+        }
+        if (components.has(tagName) && components.get(tagName) !== record) {
+            throw new Error(
+                `CEM must identify exactly one local declaration for "${tagName}".`,
+            );
+        }
+        components.set(tagName, record);
+    }
+    for (const record of declarations) {
+        if (record.declaration.tagName !== undefined) {
+            register(record.declaration.tagName, record);
+        }
+    }
     for (const module of modules.values()) {
         for (const exported of module.exports || []) {
-            if (
-                exported.kind === "custom-element-definition" &&
-                exported.name === tagName
-            ) {
+            if (exported.kind === "custom-element-definition") {
                 const record = resolve(exported.declaration, module);
-                if (!record) {
-                    throw new Error(
-                        `CEM cannot resolve the local declaration for "${tagName}".`,
-                    );
-                }
-                candidates.add(record);
+                register(exported.name, record);
             }
         }
     }
-    if (candidates.size !== 1) {
-        throw new Error(
-            `CEM must identify exactly one local declaration for "${tagName}".`,
-        );
-    }
-    const [record] = candidates;
-    if (record.declaration.kind !== "class") {
-        throw new Error(`CEM declaration for "${tagName}" must be a class.`);
-    }
-    return {
-        version: 1,
-        components: { [tagName]: objectType(record, new Set([record])) },
-    };
+    return Object.fromEntries(
+        [...components].map(([tagName, record]) => {
+            return [
+                tagName,
+                { tagName, typeContract: objectType(record, new Set([record])) },
+            ];
+        }),
+    );
 }
 
 function splitUnion(text) {
@@ -163,4 +166,4 @@ function splitUnion(text) {
     return parts.every(Boolean) ? parts : undefined;
 }
 
-module.exports = { bindingSchemaFromCem };
+module.exports = { componentMetadataFromCem };

@@ -203,7 +203,7 @@ the static converted-template entry point without generating scripts. Existing
 tests with unsupported syntax use Playwright skips in the converted projects;
 the PR implementing that syntax removes the corresponding skips.
 Fixtures can explicitly select trusted contract conversion with a local
-`binding-schema.json`. The dot-syntax fixture checks non-null object/repeat
+`type-contracts.json`. The dot-syntax fixture checks non-null object/repeat
 receivers alongside nullable nested updates after hydration and client creation.
 The execution-context fixture covers parent-source data, composite context
 attributes, nested context events, and client-created instances in both modes.

@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const { randomUUID } = require("node:crypto");
 const { resolveComponentSources } = require("../component-sources.js");
+const { componentMetadataFromCem } = require("../cem.js");
 
 const BUILD_WASM_MODULE = path.join(__dirname, "../wasm/microsoft_fast_build.js");
 const CONVERT_WASM_MODULE = path.join(
@@ -14,7 +15,7 @@ const CONVERT_WASM_MODULE = path.join(
 );
 const BUILD_DEFAULT_CONFIG_FILENAME = "fast-build.config.json";
 const CONVERT_DEFAULT_CONFIG_FILENAME = "fast-convert.config.json";
-const VALUELESS_CLI_FLAGS = new Set(["markers_v2", "overwrite", "typed", "trust-binding-schema"]);
+const VALUELESS_CLI_FLAGS = new Set(["markers_v2", "overwrite", "typed", "trust-type-contracts"]);
 const BUILD_ALLOWED_CONFIG_KEYS = new Set([
     "components",
     "entry",
@@ -36,11 +37,12 @@ const CONVERT_ALLOWED_CONFIG_KEYS = new Set([
     "overwrite",
     "type-source",
     "type-source-import",
-    "binding-schema",
-    "trust-binding-schema",
+    "cem",
+    "type-contracts",
+    "trust-type-contracts",
 ]);
-const CONVERT_BOOLEAN_CONFIG_KEYS = new Set(["overwrite", "typed", "trust-binding-schema"]);
-const CONFIG_PATH_KEYS = new Set(["entry", "state", "output", "templates", "server-artifact", "native-addon", "binding-schema"]);
+const CONVERT_BOOLEAN_CONFIG_KEYS = new Set(["overwrite", "typed", "trust-type-contracts"]);
+const CONFIG_PATH_KEYS = new Set(["entry", "state", "output", "templates", "server-artifact", "native-addon", "cem", "type-contracts"]);
 
 /** @typedef {import("../component-sources.js").ComponentSource} ComponentSource */
 /** @typedef {import("../component-sources.js").ResolvedComponentSource} ResolvedComponentSource */
@@ -551,7 +553,7 @@ function runConvertBatch(
     typeSource,
     typeSourceImport,
     typed,
-    bindingOptions,
+    metadataOptions,
 ) {
     const patterns = templatesArg.split(",").map((p) => p.trim());
     const seen = new Set();
@@ -575,15 +577,15 @@ function runConvertBatch(
     for (const file of files) {
         const output = resolveConvertOutput(file, syntax, outputArg, syntaxMetadata);
         validateConvertOutput(output, syntax, overwrite, syntaxMetadata);
-        protectComponentInputs([output], bindingOptions.inputs);
+        protectComponentInputs([output], metadataOptions.inputs);
         const result = wasm.convert_template_with_options(
             fs.readFileSync(file, "utf8"),
             syntax,
             typeSource,
             typeSourceImport,
             typed || undefined,
-            bindingOptions.schema,
-            bindingOptions.trust || undefined,
+            metadataOptions.contracts,
+            metadataOptions.trust || undefined,
         );
         for (const warning of result.warnings) {
             process.stderr.write(`Warning: ${warning}\n`);
@@ -601,6 +603,60 @@ function runConvertBatch(
     process.stdout.write(`Converted ${convertedCount} template(s).\n`);
 }
 
+function isContractRecord(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function mergeTypeContractMaps(base, overrides) {
+    return Object.fromEntries([
+        ...Object.entries(base),
+        ...Object.entries(overrides).map(([name, value]) => [
+            name,
+            Object.hasOwn(base, name) ? mergeTypeContract(base[name], value) : value,
+        ]),
+    ]);
+}
+
+function mergeTypeContract(base, override) {
+    if (!isContractRecord(base) || !isContractRecord(override)) return override;
+    const inherited = Object.hasOwn(override, "type") && override.type !== base.type ? {} : base;
+    const result = { ...inherited, ...override };
+    if (isContractRecord(inherited.properties) && isContractRecord(override.properties)) {
+        result.properties = mergeTypeContractMaps(inherited.properties, override.properties);
+    }
+    if (isContractRecord(inherited.items) && isContractRecord(override.items)) {
+        result.items = mergeTypeContract(inherited.items, override.items);
+    }
+    return result;
+}
+
+function readTypeContracts(cemPath, contractsPath) {
+    let contracts;
+    if (cemPath !== undefined) {
+        const metadata = componentMetadataFromCem(JSON.parse(fs.readFileSync(cemPath, "utf8")));
+        contracts = {
+            version: 1,
+            components: Object.fromEntries(
+                Object.values(metadata).map(component => [
+                    component.tagName, component.typeContract,
+                ]),
+            ),
+        };
+    }
+    if (contractsPath !== undefined) {
+        const source = fs.readFileSync(contractsPath, "utf8");
+        if (contracts === undefined) return source;
+        const overrides = JSON.parse(source);
+        contracts = isContractRecord(overrides) && isContractRecord(overrides.components)
+            ? {
+                ...overrides,
+                components: mergeTypeContractMaps(contracts.components, overrides.components),
+            }
+            : overrides;
+    }
+    return contracts === undefined ? undefined : JSON.stringify(contracts);
+}
+
 async function runConvert(args) {
     const { config, configDir } = loadConfig(
         Object.prototype.hasOwnProperty.call(args, "config") ? args["config"] : undefined,
@@ -616,22 +672,22 @@ async function runConvert(args) {
     const typeSource = resolveOption(args, config, configDir, "type-source");
     const typeSourceImport = resolveOption(args, config, configDir, "type-source-import");
     const typed = resolveBooleanOption(args, config, "typed");
-    const bindingSchemaPath = resolveOption(args, config, configDir, "binding-schema");
-    const trustBindingSchema = resolveBooleanOption(args, config, "trust-binding-schema");
-    if (bindingSchemaPath !== undefined || trustBindingSchema) {
+    const cemPath = resolveOption(args, config, configDir, "cem");
+    const typeContractsPath = resolveOption(args, config, configDir, "type-contracts");
+    const trustTypeContracts = resolveBooleanOption(args, config, "trust-type-contracts");
+    if (cemPath !== undefined || typeContractsPath !== undefined || trustTypeContracts) {
         if (syntax !== "fast-v3-ts") {
-            throw new Error("Binding schemas are only supported for syntax 'fast-v3-ts'.");
+            throw new Error("Component metadata and type contracts are only supported for syntax 'fast-v3-ts'.");
         }
-        if (bindingSchemaPath === undefined) {
-            throw new Error("--trust-binding-schema requires --binding-schema.");
+        if (cemPath === undefined && typeContractsPath === undefined) {
+            throw new Error("--trust-type-contracts requires --cem or --type-contracts.");
         }
     }
-    const bindingOptions = {
-        schema: bindingSchemaPath === undefined ? undefined : fs.readFileSync(bindingSchemaPath, "utf8"),
-        trust: trustBindingSchema,
-        inputs: bindingSchemaPath === undefined ? [] : [
-            path.resolve(bindingSchemaPath), fs.realpathSync(bindingSchemaPath),
-        ],
+    const inputPaths = [cemPath, typeContractsPath].filter(value => value !== undefined);
+    const metadataOptions = {
+        contracts: readTypeContracts(cemPath, typeContractsPath),
+        trust: trustTypeContracts,
+        inputs: inputPaths.flatMap(filename => [path.resolve(filename), fs.realpathSync(filename)]),
     };
     const components = componentConfig(args, config);
     if (components !== undefined && syntax === "server-native") {
@@ -727,7 +783,7 @@ async function runConvert(args) {
             throw new Error("Component conversion uses each component's generated directory, not output.");
         }
         await convertComponents(components, configDir || process.cwd(), syntax,
-            overwrite, wasm, syntaxMetadata[syntax], bindingOptions);
+            overwrite, wasm, syntaxMetadata[syntax], metadataOptions);
         return;
     }
 
@@ -746,7 +802,7 @@ async function runConvert(args) {
         typeSource,
         typeSourceImport,
         typed,
-        bindingOptions,
+        metadataOptions,
     );
 }
 
@@ -998,7 +1054,7 @@ function writeComponentOutput(output, content) {
     }
 }
 
-async function convertComponents(components, baseDir, syntax, overwrite, wasm, metadata, bindingOptions) {
+async function convertComponents(components, baseDir, syntax, overwrite, wasm, metadata, metadataOptions) {
     if (components.length === 0) {
         throw new Error("Conversion requires at least one configured component.");
     }
@@ -1022,7 +1078,7 @@ async function convertComponents(components, baseDir, syntax, overwrite, wasm, m
                 source, syntax, typescript ? component.className : undefined,
                 typescript ? component.typeSourceImport : undefined,
                 typescript || undefined,
-                bindingOptions.schema, bindingOptions.trust || undefined,
+                metadataOptions.contracts, metadataOptions.trust || undefined,
             );
             try {
                 outputs.set(component.templateOutput, result.output);
@@ -1043,7 +1099,7 @@ async function convertComponents(components, baseDir, syntax, overwrite, wasm, m
             }
         }
     }
-    protectComponentInputs([...outputs.keys()], bindingOptions.inputs);
+    protectComponentInputs([...outputs.keys()], metadataOptions.inputs);
     for (const output of outputs.keys()) {
         checkComponentOutput(output, overwrite);
     }
@@ -1118,8 +1174,9 @@ function writeConvertUsage() {
         "                         importing browser classes at request time.\n" +
         '  --output="<path.json>" server-native artifact path (default: server.artifact.json).\n' +
         "  --overwrite           Replace an existing output file.\n" +
-        '  --binding-schema="<path.json>"  Generic binding contract, keyed by template name.\n' +
-        "  --trust-binding-schema         Opt in to runtime guarantees in that contract.\n" +
+        '  --cem="<path.json>"    Component metadata from a Custom Elements Manifest.\n' +
+        '  --type-contracts="<path.json>"  Optional application guarantees/overrides.\n' +
+        "  --trust-type-contracts         Permit guard removal using explicit guarantees.\n" +
         '  --config="<path>"      Path to a fast-convert config JSON file.\n' +
         '                         Defaults to "fast-convert.config.json" in the\n' +
         "                         current directory if it exists. File paths in\n" +

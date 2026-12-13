@@ -66,7 +66,7 @@ Use Playwright's `test.skip` for existing tests that exercise unsupported syntax
 limited to converted projects where appropriate. Remove each skip in the PR that
 implements the missing behavior.
 
-A fixture may include `binding-schema.json` to opt its converted modules into
+A fixture may include `type-contracts.json` to opt its converted modules into
 trusted contract generation. Other fixtures retain default null-safe conversion.
 The dot-syntax fixture exercises this mode with nullable and non-null receivers.
 

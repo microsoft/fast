@@ -1,20 +1,20 @@
 use crate::error::{template_context, ConvertError};
-use crate::BindingType;
+use crate::TypeContract;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RepeatScope<'a> {
     pub(crate) alias: String,
-    pub(crate) item: Option<&'a BindingType>,
+    pub(crate) item: Option<&'a TypeContract>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct BindingContext<'a> {
-    pub(crate) root: Option<&'a BindingType>,
+    pub(crate) root: Option<&'a TypeContract>,
     pub(crate) repeats: Vec<RepeatScope<'a>>,
 }
 
 impl<'a> BindingContext<'a> {
-    pub(crate) fn value_type(&self, path: &str) -> Option<&'a BindingType> {
+    pub(crate) fn value_type(&self, path: &str) -> Option<&'a TypeContract> {
         let (mut value, tail) = if path == "$c" || path.starts_with("$c.") {
             let (_, tail, value) = self.context_source(path)?;
             (value?, tail)
@@ -37,7 +37,7 @@ impl<'a> BindingContext<'a> {
     fn context_source<'s>(
         &self,
         path: &'s str,
-    ) -> Option<(&'s str, &'s str, Option<&'a BindingType>)> {
+    ) -> Option<(&'s str, &'s str, Option<&'a TypeContract>)> {
         let mut tail = path.strip_prefix("$c.")?;
         let mut depth = 1;
         while let Some(next) = tail.strip_prefix("parentContext.") {
@@ -289,7 +289,7 @@ fn path_to_js(
 fn data_path(
     source: &str,
     path: &str,
-    mut receiver: Option<&BindingType>,
+    mut receiver: Option<&TypeContract>,
     guard_source: bool,
 ) -> String {
     let mut output = source.to_string();
@@ -298,7 +298,7 @@ fn data_path(
     }
     for (index, name) in path.split('.').enumerate() {
         let guarded =
-            (index != 0 || guard_source) && !receiver.is_some_and(BindingType::non_nullable);
+            (index != 0 || guard_source) && !receiver.is_some_and(TypeContract::non_nullable);
         output.push_str(if guarded { "?." } else { "." });
         output.push_str(name);
         receiver = receiver.and_then(|value| value.property(name));

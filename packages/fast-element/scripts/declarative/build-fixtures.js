@@ -66,9 +66,9 @@ for (const fixtureName of fixtures) {
     writeFileSync(outputFile, html);
     const convertedDir = resolve(convertedRoot, fixtureName);
     mkdirSync(convertedDir, { recursive: true });
-    const bindingSchemaFile = join(fixtureDir, "binding-schema.json");
-    const bindingSchema = existsSync(bindingSchemaFile)
-        ? readFileSync(bindingSchemaFile, "utf8")
+    const typeContractsFile = join(fixtureDir, "type-contracts.json");
+    const typeContracts = existsSync(typeContractsFile)
+        ? readFileSync(typeContractsFile, "utf8")
         : undefined;
     for (const { name, source } of extractFTemplates(escapedFTemplates)) {
         let result;
@@ -79,8 +79,8 @@ for (const fixtureName of fixtures) {
                 undefined,
                 undefined,
                 undefined,
-                bindingSchema,
-                bindingSchema !== undefined,
+                typeContracts,
+                typeContracts !== undefined,
             );
         } catch (error) {
             const diagnostic = String(error);
