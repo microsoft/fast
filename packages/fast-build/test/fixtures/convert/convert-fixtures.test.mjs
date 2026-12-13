@@ -232,6 +232,11 @@ describe("fast convert fixtures", () => {
             outputExtension: ".html",
             expectedMessage: "inner '<template>' element",
         },
+        {
+            name: "directive-casing",
+            outputExtension: ".ts",
+            expectedMessage: "must use lowercase 'f-when'",
+        },
     ]) {
         it(`surfaces converter validation errors for ${name} using fixture config`, () => {
             const fixtureDir = path.join(fixturesDir, "validation", name);

@@ -145,6 +145,13 @@ through unescaped HTML bindings.
 It does not configure client-created styles, replace styles after hydration, or
 provide a browser stylesheet lifecycle.
 
+### Directive casing
+
+FAST directive names (`f-when`, `f-repeat`, `f-ref`, `f-slotted`, `f-children`)
+and directive `value` attributes must be lowercase in authored source. Rendering
+and conversion reject unsupported casing with `invalid-directive-casing` instead
+of applying browser case normalization.
+
 ### Property bindings
 
 Single-brace property bindings such as `:value="{name}"` run only in the browser.

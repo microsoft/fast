@@ -73,6 +73,69 @@ pub(crate) fn style_element_end(template: &str, at: usize) -> Option<usize> {
     Some(template.len())
 }
 
+pub(crate) fn validate_directive_casing(source: &str) -> Result<(), crate::RenderError> {
+    let mut pos = 0;
+    while let Some(relative) = source[pos..].find('<') {
+        let at = pos + relative;
+        if source[at..].starts_with("<!--") {
+            pos = source[at..]
+                .find("-->")
+                .map_or(source.len(), |end| at + end + 3);
+            continue;
+        }
+        let Some(end) = find_tag_end(source, at) else {
+            break;
+        };
+        pos = end;
+        let Some(name) = read_tag_name_slice(source, at) else {
+            continue;
+        };
+        let directive = ["f-when", "f-repeat"]
+            .iter()
+            .any(|key| name.eq_ignore_ascii_case(key));
+        let attrs = parse_element_attributes(&source[at..end]);
+        for authored in std::iter::once(name).filter(|_| directive).chain(
+            attrs.iter().map(|(key, _)| key.as_str()).filter(|key| {
+                ["f-ref", "f-slotted", "f-children"]
+                    .iter()
+                    .any(|name| key.eq_ignore_ascii_case(name))
+                    || (directive && key.eq_ignore_ascii_case("value"))
+            }),
+        ) {
+            if authored.bytes().any(|byte| byte.is_ascii_uppercase()) {
+                return Err(crate::RenderError::InvalidDirectiveCasing {
+                    name: authored.into(),
+                    context: crate::error::template_context(source, at),
+                });
+            }
+        }
+        if ["style", "script", "textarea", "title"]
+            .iter()
+            .any(|key| name.eq_ignore_ascii_case(key))
+        {
+            let needle = format!("</{name}");
+            let close = source[pos..]
+                .as_bytes()
+                .windows(needle.len())
+                .enumerate()
+                .find(|(offset, bytes)| {
+                    bytes.eq_ignore_ascii_case(needle.as_bytes())
+                        && source
+                            .as_bytes()
+                            .get(pos + offset + needle.len())
+                            .is_none_or(|byte| {
+                                byte.is_ascii_whitespace() || matches!(byte, b'/' | b'>')
+                            })
+                })
+                .map(|(offset, _)| pos + offset);
+            pos = close
+                .and_then(|close| find_tag_end(source, close))
+                .unwrap_or(source.len());
+        }
+    }
+    Ok(())
+}
+
 /// Find the first `{` that is NOT the start of `{{` or `{{{`.
 /// These are FAST client-side bindings that the server renderer must pass through verbatim.
 #[cfg(test)]
