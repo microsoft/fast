@@ -362,7 +362,8 @@ verify that each contains exactly one definition matching its `tagName`:
 - The `name` attribute value becomes the element name key in the templates map.
 - The inner content of the `<template>` child element becomes the raw template string sent to the compiler.
 - Authored `shadowroot`-prefixed attributes on `<f-template>` become `shadowrootAttributes` metadata applied to the emitted Declarative Shadow DOM `<template>`.
-- Any attributes declared on the inner `<template>` element become `hostAttributes` metadata (parallel to `shadowrootAttributes`). The compiler merges these onto the rendered host element opening tag, with author host attributes winning on conflicts. See the [`microsoft-fast-build` DESIGN.md](../../crates/microsoft-fast-build/DESIGN.md) for the full propagation rules (client-only attrs are skipped, `{{expr}}` / `?name="{{expr}}"` are resolved against the element's child state, etc.).
+- Dynamic bindings declared on the inner `<template>` element become `hostAttributes` metadata. The compiler resolves `{{expr}}` and `?name="{{expr}}"` against the element's child state; author host attributes win on conflicts and client-only bindings are omitted from server output.
+- FAST Build and FAST Convert reject static inner-template host attributes with `unsupported-static-host-attribute`. This does not fit current thinking around supporting gaps declaratively: the template element should not carry declarations that must be rendered on the host, requiring traversal back to previously parsed fragments and causing performance regressions. FAST Element runtime support is unchanged here and is planned for removal in the upcoming major version ([#7904](https://github.com/microsoft/fast/issues/7904)).
 - The Rust parser follows browser tag boundaries for the `<f-template>` and inner `<template>` wrappers, including ASCII whitespace before `>` in opening and closing tags.
 
 ### Helpers

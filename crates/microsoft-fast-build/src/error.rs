@@ -3,6 +3,8 @@ use std::fmt;
 /// An error encountered while rendering a FAST HTML template.
 #[derive(Debug)]
 pub enum RenderError {
+    /// A template declares an unsupported static host attribute.
+    UnsupportedStaticHostAttribute { attribute: String, template: String },
     /// A FAST directive name uses unsupported HTML casing.
     InvalidDirectiveCasing { name: String, context: ErrorContext },
     /// Invalid stylesheet composition options or source mapping coordinates.
@@ -110,6 +112,7 @@ impl RenderError {
     /// A stable, machine-readable error code.
     pub fn code(&self) -> &'static str {
         match self.kind() {
+            Self::UnsupportedStaticHostAttribute { .. } => "unsupported-static-host-attribute",
             Self::InvalidDirectiveCasing { .. } => "invalid-directive-casing",
             Self::InvalidComposition { .. } => "invalid-composition",
             Self::InvalidTemplateMetadata { .. } => "invalid-template-metadata",
@@ -163,6 +166,7 @@ impl RenderError {
     /// The separately supplied template containing the error, when known.
     pub fn template_name(&self) -> Option<&str> {
         match self.kind() {
+            Self::UnsupportedStaticHostAttribute { template, .. } => Some(template),
             Self::UnknownTemplate { element } => Some(element),
             _ => self.context()?.template_name.as_deref(),
         }
@@ -248,6 +252,9 @@ impl RenderError {
 impl fmt::Display for RenderError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::UnsupportedStaticHostAttribute { attribute, template } => write!(
+                f, "Static host attribute '{attribute}' on <template> for '{template}' is not supported; declare it on the host element"
+            ),
             Self::InvalidDirectiveCasing { name, context } => write!(
                 f, "FAST directive '{name}' must use lowercase '{}'; template: \"{context}\"",
                 name.to_ascii_lowercase()

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 fn locator() -> Locator {
     common::make_locator_with_host_attrs(&[
-        ("test-card", "<h2 title=\"{{label}}\">{{label}}</h2><test-leaf :item=\"{{item}}\"></test-leaf><slot>fallback</slot>", &[("role", Some("group")), ("title", Some("{{label}}"))]),
+        ("test-card", "<h2 title=\"{{label}}\">{{label}}</h2><test-leaf :item=\"{{item}}\"></test-leaf><slot>fallback</slot>", &[("title", Some("{{label}}"))]),
         ("test-leaf", "{{item.name}}/{{dataset.inherited}}/{{fooBar}}/{{foo-bar}}", &[]),
     ])
 }
@@ -816,7 +816,7 @@ fn consolidated_inputs_are_build_metadata_not_runtime_template_sources() {
     let locator = common::make_locator_with_host_attrs(&[(
         "test-card",
         "<b>{{title}}</b>",
-        &[("role", Some("group"))],
+        &[("title", Some("{{title}}"))],
     )]);
     let bytes = compile_server_artifact("<test-card></test-card>", &locator).unwrap();
     let mut envelope: Value = serde_json::from_slice(&bytes).unwrap();
@@ -828,7 +828,7 @@ fn consolidated_inputs_are_build_metadata_not_runtime_template_sources() {
     );
     assert_eq!(
         envelope["inputs"]["templates"]["test-card"]["hostAttributes"],
-        json!([{"name":"role","value":"group"}])
+        json!([{"name":"title","value":"{{title}}"}])
     );
     let expected = CompiledArtifact::load(&bytes)
         .unwrap()
@@ -932,11 +932,7 @@ fn static_runs_preserve_hydration_whitespace_escaping_and_selection() {
     let stripped = "<p title='raw &amp;'> spaced </p>";
     let suffix = "\n<svg viewBox='0 0 1 1'><path d='M0 0' /></svg>";
     let template = format!("{prefix}{variant}<b title=\"{{{{label}}}}\">{{{{label}}}}</b>{suffix}");
-    let locator = common::make_locator_with_host_attrs(&[(
-        "test-static",
-        &template,
-        &[("title", Some("A < & \" default"))],
-    )]);
+    let locator = common::make_locator(&[("test-static", &template)]);
     let entry = "<test-static></test-static>";
     let bytes = compile_server_artifact(entry, &locator).unwrap();
     let artifact = CompiledArtifact::load(&bytes).unwrap();
@@ -956,8 +952,7 @@ fn static_runs_preserve_hydration_whitespace_escaping_and_selection() {
         let shadow = format!(
             "<template shadowrootmode=\"open\">{prefix}{stripped}{bound}{suffix}</template>"
         );
-        let expected =
-            format!("<test-static title=\"A &lt; &amp; &quot; default\">{shadow}</test-static>");
+        let expected = format!("<test-static>{shadow}</test-static>");
         assert_eq!(artifact.render_entry(&state, &options).unwrap(), expected);
         assert_eq!(
             artifact
@@ -1020,7 +1015,7 @@ fn instance_constants_do_not_duplicate_fresh_json_element_functions() {
 fn shared_element_shapes_preserve_overlays_light_dom_and_marker_modes() {
     let locator = common::make_locator_with_host_attrs(&[
         ("test-parent", "<test-item index=\"first\" data-x=\"one\" foo-bar=\"camel-one\" :dataset='{\"base\":\"local\"}' :item=\"{{item}}\" title=\"prefix {{title}}\">light</test-item><test-item index=\"second\" data-x=\"two\" foo-bar=\"camel-two\" :dataset='{\"base\":\"local\"}' :item=\"{{item}}\" title=\"prefix {{title}}\">light</test-item>", &[]),
-        ("test-item", "{{index}}/{{dataset.x}}/{{dataset.base}}/{{fooBar}}/{{foo-bar}}/{{item.name}}", &[("role", Some("group")), ("title", Some("default")), ("data-fe", Some("authored"))]),
+        ("test-item", "{{index}}/{{dataset.x}}/{{dataset.base}}/{{fooBar}}/{{foo-bar}}/{{item.name}}", &[]),
     ]);
     let source = artifact_json("<test-parent></test-parent>", &locator).unwrap();
     let artifact = CompiledArtifact::load(
@@ -1196,48 +1191,8 @@ fn native_semantic_schema_loads_without_execution_tables_or_build_metadata() {
 }
 
 #[test]
-fn component_templates_share_content_but_preserve_distinct_host_defaults() {
-    let content = format!("{}{{{{label}}}}", "x".repeat(32_768));
-    let locator = common::make_locator_with_host_attrs(&[
-        ("one-card", &content, &[("role", Some("group"))]),
-        ("two-card", &content, &[("role", Some("note"))]),
-    ]);
-    let bytes = compile_server_artifact("", &locator).unwrap();
-    let plan: Value = serde_json::from_slice(&bytes).unwrap();
-    assert!(
-        plan["program"].to_string().len() < 50_000,
-        "shared component content expanded"
-    );
-    assert_eq!(plan["program"]["templates"].as_object().unwrap().len(), 3);
-    assert!(plan["program"]["components"]
-        .as_object()
-        .unwrap()
-        .values()
-        .all(Value::is_string));
-    let artifact = CompiledArtifact::load(&bytes).unwrap();
-    let source = artifact_json("", &locator).unwrap();
-    let state = parse_render_state(r#"{"label":"<&"}"#).unwrap();
-    let one = artifact
-        .render_host("one-card", &state, &Default::default())
-        .unwrap();
-    let two = artifact
-        .render_host("two-card", &state, &Default::default())
-        .unwrap();
-    assert!(one.starts_with("<one-card role=\"group\">"));
-    assert!(two.starts_with("<two-card role=\"note\">"));
-    assert!(one.ends_with("<!--fe:b-->&lt;&amp;<!--fe:/b--></template></one-card>"));
-    assert!(two.ends_with("<!--fe:b-->&lt;&amp;<!--fe:/b--></template></two-card>"));
-    for (name, expected) in [("one-card", one), ("two-card", two)] {
-        assert_eq!(
-            render_json(&source, r#"{"label":"<&"}"#, json!({}), "host", name),
-            json!({"value":expected}),
-        );
-    }
-}
-
-#[test]
 fn shared_component_metadata_has_a_bounded_native_expansion() {
-    let large = "x".repeat(1024 * 1024);
+    let large = format!("{}{{{{title}}}}", "x".repeat(1024 * 1024));
     let locator = common::make_locator_with_host_attrs(&[(
         "test-card",
         "content",
@@ -1450,7 +1405,7 @@ fn typed_element_dispatch_keeps_shadow_before_host_failure_precedence() {
     let locator = common::make_locator_with_host_attrs(&[(
         "test-order",
         "<f-repeat value=\"{{item in items}}\">{{item}}</f-repeat>",
-        &[("title", Some("oversized host attribute"))],
+        &[("title", Some("{{title}}"))],
     )]);
     let artifact = CompiledArtifact::load(
         &compile_server_artifact("<test-order></test-order>", &locator).unwrap(),

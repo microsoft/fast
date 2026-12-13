@@ -729,7 +729,7 @@ mod tests {
     shadowrootmode="open"
 >
     <template
-        tabindex="0"
+        title="{{label}}"
     ><button>{{label}}</button></template>
 </f-template>"#;
         let results = parse_f_templates(html);
@@ -742,7 +742,7 @@ mod tests {
         );
         assert_eq!(
             results[0].host_attributes,
-            vec![("tabindex".to_string(), Some("0".to_string()))]
+            vec![("title".to_string(), Some("{{label}}".to_string()))]
         );
     }
 
@@ -767,14 +767,13 @@ mod tests {
     #[test]
     fn test_parse_f_templates_host_attributes() {
         let html = r#"<f-template name="my-el">
-    <template tabindex="0" @click="{handle()}" attr="{{val}}"><span>x</span></template>
+    <template @click="{handle()}" attr="{{val}}"><span>x</span></template>
 </f-template>"#;
         let results = parse_f_templates(html);
         assert_eq!(results.len(), 1);
         assert_eq!(
             results[0].host_attributes,
             vec![
-                ("tabindex".to_string(), Some("0".to_string())),
                 ("@click".to_string(), Some("{handle()}".to_string())),
                 ("attr".to_string(), Some("{{val}}".to_string())),
             ]
@@ -785,14 +784,14 @@ mod tests {
     fn test_parse_f_templates_host_attributes_with_quoted_gt() {
         // A `>` inside a quoted attribute value must not terminate the opening tag.
         let html = r#"<f-template name="my-el">
-    <template data-x="a>b"><span>x</span></template>
+    <template data-x="a>{{value}}"><span>x</span></template>
 </f-template>"#;
         let results = parse_f_templates(html);
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].content, "<span>x</span>");
         assert_eq!(
             results[0].host_attributes,
-            vec![("data-x".to_string(), Some("a>b".to_string()))]
+            vec![("data-x".to_string(), Some("a>{{value}}".to_string()))]
         );
     }
 
@@ -816,10 +815,7 @@ mod tests {
     fn test_add_template_with_attrs_shadowroot_and_host() {
         let mut locator = Locator::from_templates(std::collections::HashMap::new());
         let shadowroot_attrs = vec![("shadowrootmode".to_string(), Some("closed".to_string()))];
-        let host_attrs = vec![
-            ("tabindex".to_string(), Some("0".to_string())),
-            ("?disabled".to_string(), Some("{{isDisabled}}".to_string())),
-        ];
+        let host_attrs = vec![("?disabled".to_string(), Some("{{isDisabled}}".to_string()))];
 
         locator.add_template_with_attrs("my-el", "<span>x</span>", &shadowroot_attrs, &host_attrs);
 
@@ -841,27 +837,23 @@ mod tests {
 
     #[test]
     fn test_extract_template_content_with_attrs() {
-        let html =
-            "<template tabindex=\"0\" ?disabled=\"{{isDisabled}}\"><span>x</span></template>";
+        let html = "<template ?disabled=\"{{isDisabled}}\"><span>x</span></template>";
         let (content, tag) = extract_template_content(html);
         assert_eq!(&html[content], "<span>x</span>");
         assert_eq!(
             parse_element_attributes(&html[tag.unwrap()]),
-            vec![
-                ("tabindex".to_string(), Some("0".to_string())),
-                ("?disabled".to_string(), Some("{{isDisabled}}".to_string())),
-            ]
+            vec![("?disabled".to_string(), Some("{{isDisabled}}".to_string())),]
         );
     }
 
     #[test]
     fn test_extract_template_content_closing_tag_with_whitespace() {
-        let html = "<template tabindex=\"0\"><span>x</span></template \n\t>";
+        let html = "<template title=\"{{label}}\"><span>x</span></template \n\t>";
         let (content, tag) = extract_template_content(html);
         assert_eq!(&html[content], "<span>x</span>");
         assert_eq!(
             parse_element_attributes(&html[tag.unwrap()]),
-            vec![("tabindex".to_string(), Some("0".to_string()))]
+            vec![("title".to_string(), Some("{{label}}".to_string()))]
         );
     }
 }

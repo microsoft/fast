@@ -16,8 +16,7 @@ host-property-element,
 host-all-types-element,
 host-perm-attr-first,
 host-perm-bool-first,
-host-perm-prop-first,
-host-autofocus {
+host-perm-prop-first {
     display: block;
     margin: 10px 0;
     padding: 10px;
@@ -53,8 +52,6 @@ host-autofocus {
             attr="value"
             disabled
         ></host-perm-prop-first>
-        <!-- biome-ignore lint/a11y/noAutofocus: deliberate fixture verifying author-provided host attribute propagation through SSR -->
-        <host-autofocus autofocus></host-autofocus>
         <script type="module" src="./main.ts"></script>
     </body>
 </html>

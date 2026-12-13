@@ -37,7 +37,6 @@ test("Vite emits relocatable native artifact data with transformed inputs", asyn
                     const bytes = compileServerArtifact("<demo-card></demo-card>", {
                         "demo-card": {
                             content,
-                            hostAttributes: [{ name: "role", value: "article" }],
                         },
                     });
                     this.emitFile({
@@ -69,7 +68,7 @@ test("Vite emits relocatable native artifact data with transformed inputs", asyn
     const server = new NativeProgram(Buffer.from(source, "utf8"));
     assert.equal(
         server.renderEntryJson(Buffer.from('{"title":"<&"}')).toString("utf8"),
-        '<demo-card role="article"><template shadowrootmode="open"><h2>Vite transformed <!--fe:b-->&lt;&amp;<!--fe:/b--></h2></template></demo-card>',
+        '<demo-card><template shadowrootmode="open"><h2>Vite transformed <!--fe:b-->&lt;&amp;<!--fe:/b--></h2></template></demo-card>',
     );
     assert.match(
         server.renderEntryJson(Buffer.from('{"title":"second"}')).toString("utf8"),

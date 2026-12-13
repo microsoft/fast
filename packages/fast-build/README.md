@@ -42,6 +42,13 @@ persists authored `inputs` and the compiled `program` together in one artifact.
 Both are build-time JavaScript APIs backed by the Rust/WASM compiler.
 Do not import the compiler into the request dependency graph.
 
+Static host attributes on an inner `<template>`, such as
+`<template tabindex="0">`, are not supported by FAST Build or FAST Convert.
+Compilation and conversion fail with `unsupported-static-host-attribute`.
+Declare static attributes on the host element itself. Dynamic host bindings
+remain supported, as does shadow-root configuration on `<f-template>`.
+See the [migration index](./docs/migration.md) for upgrade guidance.
+
 ## Native Node execution
 
 `loadNativeHost()` resolves the installed platform package through Node package

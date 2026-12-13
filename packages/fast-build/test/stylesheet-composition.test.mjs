@@ -19,7 +19,7 @@ function position(source, at) {
 
 test("inline styles, external URLs, and ownership markers survive all conversions", () => {
     const html =
-        '<f-template name="my-card"><template class="card"><style>authored{}</style><span>{{title}}</span></template></f-template>';
+        '<f-template name="my-card"><template><style>authored{}</style><span>{{title}}</span></template></f-template>';
     const css =
         ":host {\r\ncontent: '` ${literal} \\\\ {{notState}} <f-template><template><f-when></f-when></template></f-template>';\n}";
     for (const options of [
@@ -113,7 +113,7 @@ test("inline styles, external URLs, and ownership markers survive all conversion
 
 test("composition maps binding spans and converter errors to complete authored HTML", () => {
     const html =
-        '\r\n😀<f-template name="my-card" shadowrootmode="open">\r<template class=\'card\'>\n😀\t{{title}}<f-unsupported></f-unsupported></template></f-template>';
+        '\r\n😀<f-template name="my-card" shadowrootmode="open">\r<template>\n😀\t{{title}}<f-unsupported></f-unsupported></template></f-template>';
     const result = compose(html, {
         kind: "inline",
         css: "\r\n:host {\r color: red;\n}\n",

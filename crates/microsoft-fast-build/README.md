@@ -24,6 +24,12 @@ Write FAST directive names (`f-when`, `f-repeat`, `f-ref`, `f-slotted`,
 fails with `invalid-directive-casing`; it is not normalized like browser HTML.
 Ordinary HTML and SVG attribute spelling is not changed by this check.
 
+Static inner-template host attributes, including entries supplied through
+`host_attributes` metadata, fail compilation with
+`unsupported-static-host-attribute`. Declare static attributes on the host element.
+Dynamic host bindings and shadow-root metadata remain supported.
+See the shared [migration index](../../packages/fast-build/docs/migration.md).
+
 ### Compile and deploy native Rust artifacts
 
 ```rust

@@ -279,7 +279,7 @@ test("canonical metadata excludes derived fields but preserves authored content 
             content: "<b>{{title}}</b>",
             hostAttributes: [
                 { name: "title", value: "{{title}}" },
-                { name: "disabled", value: null },
+                { name: "?disabled", value: "{{disabled}}" },
             ],
             shadowrootAttributes: [{ name: "shadowrootmode", value: "open" }],
         };
@@ -305,7 +305,10 @@ test("canonical metadata excludes derived fields but preserves authored content 
         for (const changed of [
             { ...definition, hostAttributes: [...definition.hostAttributes].reverse() },
             { ...definition, content: "<b> {{title}}</b>" },
-            { ...definition, hostAttributes: [{ name: "disabled", value: "" }] },
+            {
+                ...definition,
+                hostAttributes: [{ name: "?disabled", value: "{{other}}" }],
+            },
         ]) {
             assert.throws(() =>
                 writeServerArtifact(output, {
