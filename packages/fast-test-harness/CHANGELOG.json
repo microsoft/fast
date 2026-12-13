@@ -2,6 +2,21 @@
   "name": "@microsoft/fast-test-harness",
   "entries": [
     {
+      "date": "Sun, 13 Dec 2026 03:28:09 GMT",
+      "version": "0.8.2",
+      "tag": "@microsoft/fast-test-harness_v0.8.2",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "ec342177754496f625bc8a4ceffec8978ab18a1e",
+            "comment": "Prepare FAST Test Harness 0.8.2 release metadata."
+          }
+        ]
+      }
+    },
+    {
       "date": "Tue, 08 Dec 2026 23:44:02 GMT",
       "version": "0.8.2",
       "tag": "@microsoft/fast-test-harness_v0.8.2",
