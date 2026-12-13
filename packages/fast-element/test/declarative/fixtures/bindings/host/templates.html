@@ -10,7 +10,7 @@
     </template>
 </f-template>
 <f-template name="host-static-element">
-    <template id="static-host" @click="{handleClick()}">
+    <template @click="{handleClick()}">
         <span>{{first}} {{second}}</span>
     </template>
 </f-template>
@@ -51,11 +51,6 @@
 </f-template>
 <f-template name="host-perm-prop-first">
     <template :title="{hostTitle}" attr="{{hostAttr}}" @click="{handleClick()}" ?disabled="{{isDisabled}}">
-        <span>{{text}}</span>
-    </template>
-</f-template>
-<f-template name="host-autofocus">
-    <template tabindex="0">
         <span>{{text}}</span>
     </template>
 </f-template>

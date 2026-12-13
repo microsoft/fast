@@ -28,6 +28,12 @@ convert_stylesheet(stylesheet, syntax, export_name)
 
 The implementation intentionally uses a small hand scanner instead of an HTML parser, matching the dependency style of `microsoft-fast-build`.
 
+Shared document validation rejects static host attributes on the root inner
+`<template>` with `unsupported-static-host-attribute` before dispatching to any
+conversion target. The diagnostic retains the authored source and template name.
+Dynamic host bindings and shadow-root configuration remain supported; attributes
+on elements in the template content are unaffected.
+
 The Node conversion CLI additionally exposes `server-native`, a registry-level target
 owned by `microsoft-fast-build`. Its structural plans and server expression rules
 are not reconstructed through this crate's browser-oriented converters.

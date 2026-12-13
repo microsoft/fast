@@ -153,6 +153,31 @@ pub(crate) fn parse_template_document(template: &str) -> Result<ParsedTemplate, 
             .in_template(name)
     })?;
 
+    let inner_tag_end = find_tag_end(body, inner_start).ok_or_else(|| {
+        ConvertError::UnclosedTag {
+            context: template_context(template, f_template_end + inner_start),
+        }
+        .in_template(name)
+    })?;
+    for attr in parse_attributes(&body[inner_start..inner_tag_end]) {
+        let binding = attr.value.as_deref().is_some_and(|value| {
+            let value = value.trim();
+            value.contains("{{") || (value.starts_with('{') && value.ends_with('}'))
+        });
+        if !attr.name.starts_with('@')
+            && !attr.name.starts_with(':')
+            && !matches!(attr.name.as_str(), "f-ref" | "f-slotted" | "f-children")
+            && !attr.name.to_ascii_lowercase().starts_with("shadowroot")
+            && !binding
+        {
+            return Err(ConvertError::UnsupportedStaticHostAttribute {
+                attribute: attr.name,
+                context: template_context(template, f_template_end + inner_start),
+            }
+            .in_template(name));
+        }
+    }
+
     Ok(ParsedTemplate {
         _name: name.to_string(),
         template: body[inner_start..inner_close_end].to_string(),

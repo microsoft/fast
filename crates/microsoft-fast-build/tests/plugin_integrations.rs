@@ -76,9 +76,9 @@ fn author_null_or_false_does_not_reintroduce_template_host_defaults() {
         "<span></span>",
         &[],
         &[
-            ("href".into(), Some("/default".into())),
-            ("disabled".into(), None),
-            ("role".into(), Some("button".into())),
+            ("href".into(), Some("{{defaultHref}}".into())),
+            ("?disabled".into(), Some("{{defaultDisabled}}".into())),
+            ("role".into(), Some("{{defaultRole}}".into())),
         ],
     );
     for entry in [
@@ -87,7 +87,7 @@ fn author_null_or_false_does_not_reintroduce_template_host_defaults() {
     ] {
         let html = render_entry_template_with_locator(
             entry,
-            r#"{"href":null,"enabled":false}"#,
+            r#"{"href":null,"enabled":false,"defaultHref":"/default","defaultDisabled":true,"defaultRole":"button"}"#,
             &locator,
             None,
         )
@@ -96,7 +96,7 @@ fn author_null_or_false_does_not_reintroduce_template_host_defaults() {
         assert_eq!(
             render_entry_template_stream_with_locator(
                 entry,
-                r#"{"href":null,"enabled":false}"#,
+                r#"{"href":null,"enabled":false,"defaultHref":"/default","defaultDisabled":true,"defaultRole":"button"}"#,
                 &locator,
                 None
             )

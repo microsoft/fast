@@ -3,6 +3,11 @@ use std::fmt;
 /// An error encountered while converting a FAST declarative template.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConvertError {
+    /// A template declares an unsupported static host attribute.
+    UnsupportedStaticHostAttribute {
+        attribute: String,
+        context: ErrorContext,
+    },
     /// A FAST directive name uses unsupported HTML casing.
     InvalidDirectiveCasing { name: String, context: ErrorContext },
     /// Typed exports are only meaningful for TypeScript conversion.
@@ -158,6 +163,7 @@ impl ConvertError {
     /// A stable, machine-readable error code.
     pub fn code(&self) -> &'static str {
         match self.kind() {
+            Self::UnsupportedStaticHostAttribute { .. } => "unsupported-static-host-attribute",
             Self::TypedUnsupportedForSyntax { .. } => "typed-unsupported-for-syntax",
             Self::TypeSourceUnsupportedForStylesheet => "type-source-unsupported-for-stylesheet",
             Self::UnsupportedSyntax { .. } => "unsupported-syntax",
@@ -229,6 +235,7 @@ impl ConvertError {
 
     fn context(&self) -> Option<&ErrorContextData> {
         match self {
+            Self::UnsupportedStaticHostAttribute { context, .. } => Some(&context.inner),
             Self::InvalidDirectiveCasing { context, .. } => Some(&context.inner),
             Self::UnclosedElement { context, .. }
             | Self::UnclosedTag { context }
@@ -252,6 +259,7 @@ impl ConvertError {
 
     fn context_mut(&mut self) -> Option<&mut ErrorContextData> {
         match self {
+            Self::UnsupportedStaticHostAttribute { context, .. } => Some(&mut context.inner),
             Self::InvalidDirectiveCasing { context, .. } => Some(&mut context.inner),
             Self::UnclosedElement { context, .. }
             | Self::UnclosedTag { context }
@@ -326,6 +334,9 @@ impl ConvertError {
 impl fmt::Display for ConvertError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::UnsupportedStaticHostAttribute { attribute, context } => write!(
+                f, "Static host attribute '{attribute}' on <template> is not supported; declare it on the host element; template: \"{context}\""
+            ),
             Self::InvalidDirectiveCasing { name, context } => write!(
                 f, "FAST directive '{name}' must use lowercase '{}'; template: \"{context}\"",
                 name.to_ascii_lowercase()

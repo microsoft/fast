@@ -61,7 +61,7 @@ test.describe("Host Bindings Hydration", async () => {
             await expect(element.locator("span")).toHaveText("Updated World");
         });
 
-        test("host bindings with static attribute and multiple content text bindings", async ({
+        test("host bindings with author attribute and multiple content text bindings", async ({
             page,
         }) => {
             const hydrationCompleted = page.waitForFunction(
@@ -372,31 +372,6 @@ test.describe("Host Bindings Hydration", async () => {
                 // Verify the binding updated correctly
                 await expect(target).toContainText(expected);
             }
-        });
-    });
-
-    test.describe("should propagate host attributes from the template's <template>", () => {
-        test("host-autofocus has author-provided autofocus and template-provided tabindex", async ({
-            page,
-        }) => {
-            test.skip(
-                !!process.env.FAST_WEBUI_INTEGRATION,
-                "WebUI does not propagate static inner <template> attributes to the host output",
-            );
-
-            const hydrationCompleted = page.waitForFunction(
-                () => (window as any).hydrationCompleted === true,
-            );
-            await page.goto("/fixtures/bindings/host/");
-            await hydrationCompleted;
-
-            const element = page.locator("host-autofocus");
-
-            // Author-provided attribute survives the SSR pipeline.
-            await expect(element).toHaveAttribute("autofocus", "");
-
-            // Template <template tabindex="0"> attribute is propagated to the host tag.
-            await expect(element).toHaveAttribute("tabindex", "0");
         });
     });
 });

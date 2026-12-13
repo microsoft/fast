@@ -62,10 +62,7 @@ test("Native preserves text, attributes, scopes, child overlays and shadow metad
         "test-child": {
             content:
                 "<i>{{item.name}}/{{dataset.x}}/{{dataset.inherited}}/{{ariaLabel}}/{{fooBar}}/{{foo-bar}}</i>",
-            hostAttributes: [
-                { name: "role", value: "group" },
-                { name: "title", value: "prefix {{label}}" },
-            ],
+            hostAttributes: [{ name: "title", value: "prefix {{label}}" }],
         },
     };
     const entry =
@@ -180,32 +177,6 @@ test("Native compiles finite cyclic registries without expanding component graph
         },
         [{ expand: false }],
     );
-});
-test("Native retains host default precedence and exact tag spelling rules", async () => {
-    const templates = {
-        "test-parent": `<test-child :value="{{value}}" title="{{missing}}" ?hidden="{{value}}" />
-<test-child @click="{handle}" f-ref="{node}" data-fe="author"></test-child>
-<test-child title='static &amp; text'></test-child>
-<test-child dataset='{"inherited":"literal"}' data-name="local"></test-child>`,
-        "test-child": {
-            content: "{{dataset.inherited}}/{{dataset.name}}",
-            hostAttributes: [
-                { name: "title", value: "default" },
-                { name: "?hidden", value: "{{value}}" },
-                { name: "data-fe", value: "default" },
-                { name: "data-fe-b-0", value: "indexed" },
-                { name: "data-fe-c-0-3", value: "indexed-count" },
-            ],
-        },
-    };
-    for (const markersV2 of [false, true]) {
-        await parity(
-            '<test-parent></test-parent><test-child :value="{{value}}" ?static ?label="literal" ?mixed="prefix {{value}}"></test-child><test-child :value=\'{"negative":-0}\'></test-child>',
-            templates,
-            [{ value: true }, { value: false }, { value: null }],
-            { markersV2 },
-        );
-    }
 });
 test("Native preserves alias shadowing, dotted aliases and primitive root overlays", async () => {
     const entry = `<test-parent title="{{0.name}}"></test-parent>`;

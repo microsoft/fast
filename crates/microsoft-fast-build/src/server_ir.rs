@@ -476,6 +476,18 @@ impl Lowerer<'_> {
 }
 
 pub(crate) fn lower(entry: &str, locator: &Locator) -> Result<Value, RenderError> {
+    let mut names = locator.template_names().collect::<Vec<_>>();
+    names.sort_unstable();
+    for name in &names {
+        for (attribute, value) in locator.get_host_attributes(name) {
+            if crate::attribute::is_static_host_attribute(attribute, value.as_deref()) {
+                return Err(RenderError::UnsupportedStaticHostAttribute {
+                    attribute: attribute.clone(),
+                    template: (*name).to_string(),
+                });
+            }
+        }
+    }
     let mut compiler = Lowerer {
         locator,
         bodies: Vec::new(),
@@ -487,8 +499,6 @@ pub(crate) fn lower(entry: &str, locator: &Locator) -> Result<Value, RenderError
     let entry_id = compiler
         .plan(&source, 0, true)
         .map_err(|e| e.authored(entry))?;
-    let mut names = locator.template_names().collect::<Vec<_>>();
-    names.sort_unstable();
     let mut components = serde_json::Map::new();
     for name in names {
         crate::attribute::validate_directive_casing(locator.get_template(name).unwrap()).map_err(

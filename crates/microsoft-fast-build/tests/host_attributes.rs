@@ -2,68 +2,7 @@ mod common;
 use crate::common::{render_entry_template_with_locator, render_template_with_locator};
 use common::make_locator_with_host_attrs;
 
-// ── static template host attribute propagation ────────────────────────────────
-
-#[test]
-fn test_template_static_host_attr_propagates() {
-    let locator =
-        make_locator_with_host_attrs(&[("my-el", "<span>x</span>", &[("tabindex", Some("0"))])]);
-    let result =
-        render_template_with_locator(r#"<my-el></my-el>"#, r#"{}"#, &locator, None).unwrap();
-    assert!(
-        result.contains(r#"<my-el tabindex="0">"#),
-        "expected template tabindex on host: {result}"
-    );
-}
-
-#[test]
-fn test_template_static_host_attr_with_value_html_escapes() {
-    let locator =
-        make_locator_with_host_attrs(&[("my-el", "<span>x</span>", &[("data-x", Some("<&>"))])]);
-    let result =
-        render_template_with_locator(r#"<my-el></my-el>"#, r#"{}"#, &locator, None).unwrap();
-    assert!(
-        result.contains(r#"<my-el data-x="&lt;&amp;&gt;">"#),
-        "expected HTML-escaped value on host: {result}"
-    );
-}
-
-#[test]
-fn test_template_static_bool_host_attr_propagates() {
-    let locator = make_locator_with_host_attrs(&[("my-el", "<span>x</span>", &[("hidden", None)])]);
-    let result =
-        render_template_with_locator(r#"<my-el></my-el>"#, r#"{}"#, &locator, None).unwrap();
-    assert!(
-        result.contains("<my-el hidden>"),
-        "expected static boolean attr on host: {result}"
-    );
-}
-
 // ── author wins on conflicts ──────────────────────────────────────────────────
-
-#[test]
-fn test_author_attr_overrides_template_host_attr() {
-    let locator = make_locator_with_host_attrs(&[(
-        "my-el",
-        "<span>x</span>",
-        &[("id", Some("from-template"))],
-    )]);
-    let result = render_template_with_locator(
-        r#"<my-el id="from-author"></my-el>"#,
-        r#"{}"#,
-        &locator,
-        None,
-    )
-    .unwrap();
-    assert!(
-        result.contains(r#"id="from-author""#),
-        "author id should be preserved: {result}"
-    );
-    assert!(
-        !result.contains(r#"id="from-template""#),
-        "template id should NOT appear: {result}"
-    );
-}
 
 #[test]
 fn test_author_disabled_wins_over_template_bool_binding() {
@@ -211,18 +150,6 @@ fn test_template_host_value_binding_strips_nonprimitive() {
 }
 
 // ── entry-mode propagation ────────────────────────────────────────────────────
-
-#[test]
-fn test_template_host_attr_propagates_in_entry_mode() {
-    let locator =
-        make_locator_with_host_attrs(&[("my-el", "<span>x</span>", &[("tabindex", Some("0"))])]);
-    let result =
-        render_entry_template_with_locator(r#"<my-el></my-el>"#, r#"{}"#, &locator, None).unwrap();
-    assert!(
-        result.contains(r#"<my-el tabindex="0">"#),
-        "expected template tabindex on entry host: {result}"
-    );
-}
 
 #[test]
 fn test_template_host_value_binding_resolves_against_child_root_in_entry_mode() {

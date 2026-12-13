@@ -37,6 +37,12 @@ and directive `value` attributes must be lowercase. Unsupported casing raises
 `invalid-directive-casing` rather than silently relying on browser normalization.
 Ordinary HTML/SVG names are not normalized by this check.
 
+Static host attributes on the inner `<template>`, such as `tabindex="0"`, fail
+conversion with `unsupported-static-host-attribute` for every target. Declare
+static attributes on the host element instead. Dynamic host bindings and
+shadow-root configuration remain supported.
+See the shared [migration index](../../packages/fast-build/docs/migration.md).
+
 The `fast-v3-ts` target preserves the existing declarative element filters:
 
 ```html

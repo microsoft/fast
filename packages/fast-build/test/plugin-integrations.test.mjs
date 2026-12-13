@@ -115,7 +115,7 @@ test("nested-definition diagnostics use the named content rather than the entry"
 test("conversion diagnostics locate the original document for every syntax target", () => {
     const source =
         '\r\n<f-template name="test-card" shadowrootmode="open">\r\n' +
-        "  <template class='wide' shadowroot=\"open\">\n" +
+        '  <template shadowroot="open">\n' +
         '<f-when value="{{shown}}">\r\n😀\t<f-unsupported></f-unsupported>' +
         "</f-when></template></f-template>";
     for (const syntax of [

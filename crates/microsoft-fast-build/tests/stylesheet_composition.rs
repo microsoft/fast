@@ -11,7 +11,7 @@ fn inline<'a>(css: &'a str, style_id: Option<&'a str>) -> Stylesheet<'a> {
 
 #[test]
 fn identified_inline_preserves_authored_styles_and_attributes() {
-    let html = "<f-template name='card' shadowrootmode='closed'><template class='x'>\n<style>authored{}</style><b>{{title}}</b></template></f-template>";
+    let html = "<f-template name='card' shadowrootmode='closed'><template>\n<style>authored{}</style><b>{{title}}</b></template></f-template>";
     let result =
         compose_f_template_styles_with_options(html, inline("a{}", Some("a\"<&'"))).unwrap();
     assert!(result

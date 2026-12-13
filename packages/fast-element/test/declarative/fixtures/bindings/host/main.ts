@@ -41,7 +41,7 @@ HostMultiElement.define({
     template: declarativeTemplate(),
 });
 
-// Test 3: Element with static attribute and multiple content bindings
+// Test 3: Element with author attribute and multiple content bindings
 class HostStaticElement extends FASTElement {
     @attr
     first: string = "first";
@@ -212,16 +212,6 @@ class HostPermPropFirst extends HostPermutationBase {
 }
 HostPermPropFirst.define({
     name: "host-perm-prop-first",
-    template: declarativeTemplate(),
-});
-
-// Test 12: Autofocus
-class HostAutofocus extends FASTElement {
-    @attr
-    text: string = "autofocus";
-}
-HostAutofocus.define({
-    name: "host-autofocus",
     template: declarativeTemplate(),
 });
 

@@ -60,6 +60,13 @@ interned and encoded once with opaque deterministic names.
 Lowering consumes structural cursor instructions directly. The locator owns its
 private definitions directly and caches each definition's DSD markup in place.
 
+Before lowering, every registered definition's `host_attributes` metadata is
+validated, including unused definitions and attributes overridden at call sites.
+Static host attributes produce `unsupported-static-host-attribute`, identifying
+the template and attribute. Dynamic host bindings and outer publisher
+shadow-root metadata remain supported. The locator's infallible parsing APIs
+retain metadata for this validation; existing artifact wire formats are unchanged.
+
 The wire contains literal writes, segmented paths, typed values, conditions,
 repeats and template/component references. Literal markup is output data, never
 reparsed; repeat expression text is diagnostic-only.

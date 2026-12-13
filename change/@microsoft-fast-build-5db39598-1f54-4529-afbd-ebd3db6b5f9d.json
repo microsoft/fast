@@ -1,0 +1,7 @@
+{
+  "type": "minor",
+  "comment": "Reject static template host attributes in FAST Build and FAST Convert while preserving dynamic host bindings.",
+  "packageName": "@microsoft/fast-build",
+  "email": "7559015+janechu@users.noreply.github.com",
+  "dependentChangeType": "none"
+}

@@ -630,16 +630,6 @@ fn stylesheet_data_attributes_are_ordinary_authored_attributes() {
             .unwrap(),
         "<link rel=\"preload\" data-fast-stylesheet=\"theme&lt;&amp;\">"
     );
-    let locator = common::make_locator_with_host_attrs(&[(
-        "style-card",
-        "",
-        &[("DATA-FAST-STYLESHEET", None)],
-    )]);
-    let artifact = compile("", &locator);
-    assert_eq!(
-        artifact.render_host_json("style-card", "{}", &options()).unwrap(),
-        "<style-card DATA-FAST-STYLESHEET><template shadowrootmode=\"open\"></template></style-card>"
-    );
     let locator = Locator::from_template_definitions(HashMap::from([(
         "style-card".into(),
         (

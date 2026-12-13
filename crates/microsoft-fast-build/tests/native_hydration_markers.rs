@@ -210,17 +210,17 @@ fn component_marker_names_suppress_only_exact_host_defaults_in_authored_order() 
             "test-leaf",
             "",
             &[
-                ("data-fe", Some("legacy")),
-                ("data-fe-b-0", Some("binding")),
-                ("data-fe-b-00", Some("leading-zero")),
-                ("data-fe-c-1-2", Some("composite")),
-                ("data-fe-c-1-20", Some("suffix")),
-                ("role", Some("group")),
+                ("data-fe", Some("{{legacy}}")),
+                ("data-fe-b-0", Some("{{binding}}")),
+                ("data-fe-b-00", Some("{{leadingZero}}")),
+                ("data-fe-c-1-2", Some("{{composite}}")),
+                ("data-fe-c-1-20", Some("{{suffix}}")),
+                ("role", Some("{{role}}")),
             ],
         ),
     ]);
     let artifact = compile("<test-parent></test-parent>", &locator);
-    let state = r#"{"value":"é&\"","off":false}"#;
+    let state = r#"{"value":"é&\"","off":false,"legacy":"legacy","binding":"binding","leadingZero":"leading-zero","composite":"composite","suffix":"suffix","role":"group"}"#;
     for v2 in [false, true] {
         let options = NativeRenderOptions {
             markers_v2: v2,

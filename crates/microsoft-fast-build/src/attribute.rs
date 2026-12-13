@@ -327,6 +327,13 @@ pub(crate) fn count_attribute_bindings<'a>(
     (db, sb)
 }
 
+pub(crate) fn is_static_host_attribute(name: &str, value: Option<&str>) -> bool {
+    !name.starts_with('@')
+        && !name.starts_with(':')
+        && !matches!(name, "f-ref" | "f-slotted" | "f-children")
+        && count_attribute_bindings(std::iter::once(value.map(str::trim))) == (0, 0)
+}
+
 // ── Data attribute helpers ────────────────────────────────────────────────────
 
 /// Convert a kebab-case string to camelCase.

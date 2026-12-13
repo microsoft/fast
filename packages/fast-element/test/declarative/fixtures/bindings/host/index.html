@@ -16,8 +16,7 @@ host-property-element,
 host-all-types-element,
 host-perm-attr-first,
 host-perm-bool-first,
-host-perm-prop-first,
-host-autofocus {
+host-perm-prop-first {
     display: block;
     margin: 10px 0;
     padding: 10px;
@@ -37,8 +36,6 @@ host-autofocus {
         <host-perm-attr-first text="perm attr first" attr="value" disabled><template shadowrootmode="open"><span><!--fe:b-->perm attr first<!--fe:/b--></span></template></host-perm-attr-first>
         <host-perm-bool-first text="perm bool first" attr="value" disabled><template shadowrootmode="open"><span><!--fe:b-->perm bool first<!--fe:/b--></span></template></host-perm-bool-first>
         <host-perm-prop-first text="perm prop first" attr="value" disabled><template shadowrootmode="open"><span><!--fe:b-->perm prop first<!--fe:/b--></span></template></host-perm-prop-first>
-        <!-- biome-ignore lint/a11y/noAutofocus: deliberate fixture verifying author-provided host attribute propagation through SSR -->
-        <host-autofocus autofocus tabindex="0"><template shadowrootmode="open"><span><!--fe:b-->World<!--fe:/b--></span></template></host-autofocus>
 <!-- biome-ignore-all format: SSR renderer requires multi-line <template> layout for binding marker placement -->
 <f-template name="host-event-element">
     <template @click="{handleClick()}">
@@ -51,7 +48,7 @@ host-autofocus {
     </template>
 </f-template>
 <f-template name="host-static-element">
-    <template id="static-host" @click="{handleClick()}">
+    <template @click="{handleClick()}">
         <span>{{first}} {{second}}</span>
     </template>
 </f-template>
@@ -92,11 +89,6 @@ host-autofocus {
 </f-template>
 <f-template name="host-perm-prop-first">
     <template :title="{hostTitle}" attr="{{hostAttr}}" @click="{handleClick()}" ?disabled="{{isDisabled}}">
-        <span>{{text}}</span>
-    </template>
-</f-template>
-<f-template name="host-autofocus">
-    <template tabindex="0">
         <span>{{text}}</span>
     </template>
 </f-template>
