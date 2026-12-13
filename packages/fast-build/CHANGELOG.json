@@ -2,6 +2,77 @@
   "name": "@microsoft/fast-build",
   "entries": [
     {
+      "date": "Sun, 13 Dec 2026 03:28:09 GMT",
+      "version": "0.24.1",
+      "tag": "@microsoft/fast-build_v0.24.1",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "bd2b64dd9b5aa4fd2c37eba916a9b5f7d94d405b",
+            "comment": "Resolve explicit execution-context parent paths during server rendering and template conversion."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "b41e06c8aad045e84d36a02f0b03ca1f32792f10",
+            "comment": "Convert host-source bindings inside declarative repeats and preserve leading Unicode text."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "547a502bc1f7cbb90860a819adbbedad37aa9c60",
+            "comment": "Preserve client-only property bindings during server rendering and TypeScript conversion."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "280ecfdb07ac36b0dbb0c1899079a082053266fa",
+            "comment": "Support triple-brace content bindings in TypeScript template conversion."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "8d9bddff12488e83253902e7f03c64dcb34b07fe",
+            "comment": "Forward resolved composite attributes into child server state."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "1d86b0edc35f226bb7d2440fa11cb769f91672ad",
+            "comment": "Preserve null-safe declarative data lookup in converted templates."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "246b6d788afc8b4b4c15f77abf40cee74d83617a",
+            "comment": "Reject unsupported FAST directive casing with authored diagnostics."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "cc7d9f5c47f8cd36c9b1cd5fc7058db33f8bb2a6",
+            "comment": "Preserve declarative element filters when converting slotted and children directives to TypeScript."
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "429ac6942a242fbf57e490a3a89fc61f0dbd1fc3",
+            "comment": "Document the supported TypeScript conversion expression and path subset."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "ec342177754496f625bc8a4ceffec8978ab18a1e",
+            "comment": "Prepare FAST Build 0.24.0 release metadata."
+          }
+        ]
+      }
+    },
+    {
       "date": "Tue, 08 Dec 2026 23:41:36 GMT",
       "version": "0.24.0",
       "tag": "@microsoft/fast-build_v0.24.0",
