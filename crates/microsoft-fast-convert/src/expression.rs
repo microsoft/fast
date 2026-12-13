@@ -186,7 +186,7 @@ fn path_to_js(
     at: usize,
 ) -> Result<String, ConvertError> {
     if path == "$c" || path.starts_with("$c.") {
-        return Ok(format!("c{}", &path[2..]));
+        return Ok(null_safe_path(&format!("c{}", &path[2..])));
     }
     let mut parts = path.split('.');
     let head = parts.next().unwrap_or_default();
@@ -197,7 +197,7 @@ fn path_to_js(
             return if rest.is_empty() {
                 Ok("x".to_string())
             } else {
-                Ok(format!("x.{rest}"))
+                Ok(format!("x?.{}", rest.replace('.', "?.")))
             };
         }
 
@@ -212,10 +212,21 @@ fn path_to_js(
             });
         }
 
-        return Ok(format!("{}.{}", repeat_parent_context(scopes.len()), path));
+        return Ok(null_safe_path(&format!(
+            "{}.{}",
+            repeat_parent_context(scopes.len()),
+            path
+        )));
     }
 
-    Ok(format!("x.{path}"))
+    Ok(null_safe_path(&format!("x.{path}")))
+}
+
+fn null_safe_path(path: &str) -> String {
+    match path.split_once('.') {
+        Some((source, rest)) => format!("{source}.{}", rest.replace('.', "?.")),
+        None => path.to_string(),
+    }
 }
 
 fn event_handler_target(

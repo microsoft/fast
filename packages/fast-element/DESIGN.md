@@ -209,6 +209,8 @@ The property fixture distinguishes client-only single braces from SSR-capable
 double braces, then verifies hydration and reactive property updates in both modes.
 Its composite attribute case also checks child SSR state and escaping through
 reflected attributes.
+Nullable paths additionally cover missing parents, null items, source replacement,
+property/attribute bindings, conditions, collections, and event arguments.
 
 When SSR markup cannot be reconciled with the client template (a recovery path
 above does not apply), hydration throws either `HydrationBindingError`
