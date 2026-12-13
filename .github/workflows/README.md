@@ -11,6 +11,22 @@ All CI workflows that run against pull requests are configured to skip draft PRs
 - **GitHub Actions** (`ci-validate-pr.yml`, `ci-validate-platforms.yml`, `ci-validate-rust.yml`): The `pull_request` trigger includes `ready_for_review` in its event types, and each job has a condition that skips execution when the PR is a draft. When a draft PR is marked as ready for review, the workflows will automatically trigger.
 - **Azure Pipelines** (`azure-pipelines-bench.yml`, `azure-pipelines-ci.yml`): The `pr` trigger uses `drafts: false` to prevent pipeline runs on draft PRs.
 
+## Rust formatting
+
+`ci-validate-rust.yml` and `azure-pipelines-ci.yml` install `rustfmt` and check both
+Rust crates before building or testing. CI fails when formatting changes are
+needed; the checks do not modify files.
+
+Run the same checks locally from the repository root:
+
+```bash
+cargo fmt --manifest-path crates/microsoft-fast-build/Cargo.toml -- --check
+cargo fmt --manifest-path crates/microsoft-fast-convert/Cargo.toml -- --check
+```
+
+To apply formatting, run these commands without `-- --check` and commit the
+resulting changes. Existing draft-PR exclusions remain unchanged.
+
 ## Cross-platform browser shards
 
 `ci-validate-platforms.yml` runs four independent shards on each of Ubuntu,
