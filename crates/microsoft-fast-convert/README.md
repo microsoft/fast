@@ -50,6 +50,20 @@ Filtered directives emit `{ property, filter: elements(...) }` options and impor
 quotes. Unfiltered directives retain their property-name shorthand; arbitrary
 JavaScript filter predicates are not supported.
 
+## Expression subset
+
+`fast-v3-ts` path segments must match `[A-Za-z_$][A-Za-z0-9_$]*`.
+`user.name` and `items.length` are supported; `items.0.name`,
+`user.display-name`, `items[0]`, and `user?.name` are not. Guarded generated
+access does not enable authored optional chaining.
+
+Validation rejects `?.`, `[`, `]`, and `=>` anywhere in an expression, including
+inside quoted strings. String delimiter/escape checks are not a complete
+JavaScript string-escape validator. These restrictions do not apply to CSS
+selector text in node filters. See the
+[expression subset guide](../../packages/fast-build/docs/template-expressions.md)
+for operators, event calls, repeat contexts, and current semantic limitations.
+
 ## Rust usage
 
 ```rust

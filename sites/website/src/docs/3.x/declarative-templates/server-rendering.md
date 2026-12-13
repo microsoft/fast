@@ -31,6 +31,14 @@ browser scheduling APIs such as `requestAnimationFrame`.
 
 ## Native artifact compilation
 
+If you also convert the templates with `fast-v3-ts`, author expressions within
+the [TypeScript conversion subset](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/template-expressions.md).
+Use identifier-based dot paths such as `user.name`; numeric/dashed path segments,
+bracket access, and authored optional chaining are not supported by conversion.
+Its early validation also rejects `?.`, `[`, `]`, and `=>` inside quoted strings.
+These are conversion constraints, not a claim that browser declarative parsing
+or native SSR uses the same grammar or comparison semantics.
+
 Compile trusted templates during the application build:
 
 ```js
