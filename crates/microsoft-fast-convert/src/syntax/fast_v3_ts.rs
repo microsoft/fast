@@ -1,14 +1,15 @@
 use super::{required_binding_value, strip_single_brace, validate_directive_attrs};
 use crate::error::{template_context, ConvertError};
 use crate::expression::{
-    event_handler_to_arrow, expression_to_arrow, is_path, parse_repeat_expression, RepeatScope,
+    event_handler_to_arrow, expression_to_arrow, is_path, parse_repeat_expression, BindingContext,
+    RepeatScope,
 };
 use crate::html::{
     find_matching_close, find_tag_end, is_self_closing_tag, parse_attributes, read_tag_name,
     ParsedAttribute,
 };
 use crate::syntax::SyntaxMetadata;
-use crate::ConvertOptions;
+use crate::{BindingType, ConvertOptions};
 
 pub(crate) const METADATA: SyntaxMetadata = SyntaxMetadata {
     name: "fast-v3-ts",
@@ -16,7 +17,11 @@ pub(crate) const METADATA: SyntaxMetadata = SyntaxMetadata {
     suffix: ".template.ts",
 };
 
-pub(crate) fn convert(template: &str, options: &ConvertOptions) -> Result<String, ConvertError> {
+pub(crate) fn convert(
+    template: &str,
+    options: &ConvertOptions,
+    root: Option<&BindingType>,
+) -> Result<String, ConvertError> {
     let type_source_root = options
         .type_source
         .as_deref()
@@ -29,7 +34,14 @@ pub(crate) fn convert(template: &str, options: &ConvertOptions) -> Result<String
         },
         ..TsState::default()
     };
-    let body = convert_segment(template, &mut state, &[])?;
+    let body = convert_segment(
+        template,
+        &mut state,
+        &BindingContext {
+            root,
+            ..BindingContext::default()
+        },
+    )?;
 
     let mut output = String::new();
     let template_type = if type_source_root == Some("ElementViewTemplate") {
@@ -156,7 +168,7 @@ struct TsState {
 fn convert_segment(
     template: &str,
     state: &mut TsState,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
 ) -> Result<String, ConvertError> {
     let mut out = String::with_capacity(template.len());
     let mut pos = 0usize;
@@ -259,7 +271,7 @@ fn convert_segment(
 fn convert_text_binding(
     template: &str,
     start: usize,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
 ) -> Result<(String, usize), ConvertError> {
     let expr_start = start + 2;
     let end = template[expr_start..]
@@ -288,7 +300,7 @@ fn convert_repeat(
     template: &str,
     start: usize,
     state: &mut TsState,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
 ) -> Result<(String, usize), ConvertError> {
     let tag_end = find_tag_end(template, start).ok_or_else(|| ConvertError::UnclosedTag {
         context: template_context(template, start),
@@ -306,8 +318,11 @@ fn convert_repeat(
             }
         })?;
 
-    let mut child_scopes = scopes.to_vec();
-    child_scopes.push(RepeatScope { alias });
+    let mut child_scopes = scopes.clone();
+    child_scopes.repeats.push(RepeatScope {
+        alias,
+        item: scopes.value_type(&source).and_then(BindingType::item),
+    });
     let inner = convert_segment(&template[tag_end..close_start], state, &child_scopes)
         .map_err(|error| error.rebase(template, tag_end))?;
     state.repeat = true;
@@ -322,7 +337,7 @@ fn convert_when(
     template: &str,
     start: usize,
     state: &mut TsState,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
 ) -> Result<(String, usize), ConvertError> {
     let tag_end = find_tag_end(template, start).ok_or_else(|| ConvertError::UnclosedTag {
         context: template_context(template, start),
@@ -349,7 +364,7 @@ fn convert_open_tag(
     template: &str,
     start: usize,
     state: &mut TsState,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
 ) -> Result<(String, usize), ConvertError> {
     let tag_end = find_tag_end(template, start).ok_or_else(|| ConvertError::UnclosedTag {
         context: template_context(template, start),
@@ -379,7 +394,7 @@ fn append_converted_attribute(
     template: &str,
     at: usize,
     state: &mut TsState,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
 ) -> Result<(), ConvertError> {
     if attr.name.starts_with("f-") {
         append_f_attribute(out, attr, template, at, state)?;
@@ -492,7 +507,7 @@ fn convert_attribute_value(
     value: &str,
     template: &str,
     at: usize,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
 ) -> Result<String, ConvertError> {
     let mut out = String::new();
     let mut pos = 0usize;

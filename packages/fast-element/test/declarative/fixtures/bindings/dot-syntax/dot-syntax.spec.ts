@@ -1,6 +1,34 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("f-template dot-syntax bindings", async () => {
+    test("trusted contracts preserve nullable nested updates after hydration and client creation", async ({
+        page,
+    }) => {
+        const errors: string[] = [];
+        page.on("pageerror", error => errors.push(error.message));
+        await page.goto("/fixtures/bindings/dot-syntax/");
+        await page.waitForFunction(() => (window as any).hydrationCompleted === true);
+        const element = page.locator("test-element").first();
+        await element.evaluate((el: any) => {
+            el.object.a = null;
+        });
+        await expect(element.locator("span").nth(2)).toHaveText("");
+        await element.evaluate((el: any) => {
+            el.object.a = { b2: { c: "updated" } };
+        });
+        await expect(element.locator("span").nth(2)).toHaveText("updated");
+        await page.evaluate(() =>
+            document.body.appendChild(document.createElement("test-element")),
+        );
+        const client = page.locator("test-element").nth(1);
+        await expect(client.locator("span").nth(2)).toHaveText("FOO");
+        await client.evaluate((el: any) => {
+            el.object.a = null;
+        });
+        await expect(client.locator("span").nth(2)).toHaveText("");
+        expect(errors).toEqual([]);
+    });
+
     test("create a object property reference using dot syntax in a binding", async ({
         page,
     }) => {

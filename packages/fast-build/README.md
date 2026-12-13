@@ -708,6 +708,8 @@ fast convert --config=fast-convert.config.json --syntax=server-native --output=.
 | `--output="<path.json>"` | `server.artifact.json` | Native registry artifact path. Browser conversion uses each component's `generated` directory. |
 | `--overwrite` | `false` | Allow replacing an existing output file. CLI presence always means `true`. |
 | `--config="<path>"` | `fast-convert.config.json` | Path to a JSON configuration file. If omitted, `fast-convert.config.json` in the current directory is used when present. CLI arguments take precedence over config values. |
+| `--binding-schema="<path.json>"` | None | Optional generic binding contract keyed by template name, for `fast-v3-ts`. |
+| `--trust-binding-schema` | `false` | Permit guard removal only for explicitly guaranteed receiver types, presence, and nullability. |
 
 Only listed inputs are converted. Each HTML input must contain one definition
 matching its `tagName`. Outputs use the tag name, not the input basename:
@@ -728,6 +730,12 @@ Use `renderHostJson` or `renderShadowJson` for those components; use
 For TypeScript generation, `clientModule` and `className` produce type-only
 imports and explicit FAST export types. Normal TypeScript checking verifies
 the named class and binding properties. Client code is not evaluated.
+
+Data paths stay null-safe by default. Optional
+[binding contracts](./docs/binding-contracts.md) can refine generated access only
+with explicit trust; initialization defaults never prove non-nullability.
+The independent `@microsoft/fast-build/cem.js` adapter converts CEM metadata into
+the generic schema without inspecting or executing component classes.
 
 The `fast-v3-ts` target preserves `f-slotted` and `f-children` element filters:
 `{items filter elements()}` selects elements, and
@@ -762,8 +770,9 @@ rules as `fast-build.config.json`:
 }
 ```
 
-Configuration keys are `syntax`, `components`, `output`, and `overwrite`.
-`components` is an array, `overwrite` is a boolean, and other values are strings.
+Configuration keys are `syntax`, `components`, `output`, `overwrite`,
+`binding-schema`, and `trust-binding-schema`. `components` is an array,
+`overwrite` and `trust-binding-schema` are booleans, and other values are strings.
 TypeScript generation requires the class/module/output fields; HTML targets
 require only `tagName`, `template`, and `generated`; native artifacts require
 only `tagName` and `template`. `stylesheet` is optional and converted separately

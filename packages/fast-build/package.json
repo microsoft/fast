@@ -17,6 +17,10 @@
     "url": "https://github.com/microsoft/fast/issues/new/choose"
   },
   "exports": {
+    "./cem.js": {
+      "types": "./cem.d.ts",
+      "default": "./cem.js"
+    },
     "./component-sources.js": {
       "types": "./component-sources.d.ts",
       "default": "./component-sources.js"
@@ -38,6 +42,8 @@
     "fast": "bin/fast.js"
   },
   "files": [
+    "cem.js",
+    "cem.d.ts",
     "component-sources.js",
     "component-sources.d.ts",
     "docs/component-sources/DESIGN.md",
