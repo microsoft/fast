@@ -32,6 +32,15 @@ convert to reactive TypeScript property bindings.
 Data paths tolerate missing or null intermediate values and null repeat items.
 This does not enable authored optional chaining or change event-handler calls.
 
+Optional [binding contracts](../../packages/fast-build/docs/binding-contracts.md)
+can refine individual receivers with explicit trust. Supply
+`ConvertOptions { binding_schema: Some(BindingSchema::from_json(json)?),
+trust_binding_schema: true, ..ConvertOptions::default() }`. A known type,
+`nullable: false`, and `optional: false` are all required to omit a guard.
+Nested objects and repeat items have independent guarantees. Schema-only calls
+retain default output; defaults are initialization metadata, never proofs.
+The separate Node CEM adapter does not couple this crate to CEM or component code.
+
 FAST directive names (`f-when`, `f-repeat`, `f-ref`, `f-slotted`, `f-children`)
 and directive `value` attributes must be lowercase. Unsupported casing raises
 `invalid-directive-casing` rather than silently relying on browser normalization.
@@ -153,6 +162,8 @@ convert_template_with_options(
     typeSource?: string,
     typeSourceImport?: string,
     typed?: boolean,
+    bindingSchema?: string,
+    trustBindingSchema?: boolean,
 ): ConvertResult
 convert_stylesheet(stylesheet: string, syntax: string, export_name: string, typed?: boolean): string
 convert_syntax_metadata(): string
@@ -177,6 +188,8 @@ validation errors. Context fields are now boxed `ErrorContext` values. See the
 | Code | Failure |
 |---|---|
 | `unsupported-syntax` | Unknown syntax target |
+| `invalid-binding-schema` | Invalid schema/version/shape, or trust without a schema |
+| `binding-schema-unsupported-for-syntax` | Binding contract options requested for another target |
 | `typed-unsupported-for-syntax` | Typed output requested for non-TypeScript syntax |
 | `type-source-unsupported-for-stylesheet` | Source-type options supplied for CSS |
 | `stylesheet-unsupported-for-syntax` | CSS requested for a target other than `fast-v3-ts` |

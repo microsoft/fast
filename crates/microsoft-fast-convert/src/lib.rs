@@ -17,6 +17,7 @@
 //! that was removed. All other syntax targets always report an empty
 //! `warnings` list.
 
+mod binding_schema;
 mod converter;
 mod error;
 mod expression;
@@ -26,6 +27,7 @@ mod warning;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
+pub use binding_schema::{BindingSchema, BindingType, BindingTypeKind};
 pub use error::{ConvertError, ErrorContext, ErrorLocation};
 pub use syntax::SyntaxMetadata;
 pub use warning::{ConvertOutput, ConvertWarning};
@@ -37,6 +39,10 @@ pub use warning::{ConvertOutput, ConvertWarning};
 /// [`ConvertError::TypeSourceUnsupportedForSyntax`] error.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConvertOptions {
+    /// Optional contracts keyed by template name; do not affect output unless trusted.
+    pub binding_schema: Option<BindingSchema>,
+    /// Trust explicit type, nullability and presence guarantees when emitting data paths.
+    pub trust_binding_schema: bool,
     /// Annotate public TypeScript exports with FAST template/style types.
     pub typed: bool,
     /// Explicit `TSource` type name emitted as `html<TypeSource>` in
@@ -97,6 +103,11 @@ pub fn convert_stylesheet_with_options(
     export_name: &str,
     options: &ConvertOptions,
 ) -> Result<String, ConvertError> {
+    if options.binding_schema.is_some() || options.trust_binding_schema {
+        return Err(ConvertError::InvalidBindingSchema {
+            message: "binding schemas apply to templates, not stylesheets".to_string(),
+        });
+    }
     if options.type_source.is_some() || options.type_source_import.is_some() {
         return Err(ConvertError::TypeSourceUnsupportedForStylesheet);
     }
