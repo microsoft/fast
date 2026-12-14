@@ -22,6 +22,9 @@ literal such as `count > 0` is distinct from a numeric path segment.
 
 Converted data bindings guard missing/null intermediate values automatically;
 authors still write `user.address.city`, not JavaScript optional chaining.
+Explicitly trusted [CEM-backed type contracts](./component-metadata.md) can omit individual
+guards when type, presence, and nullability are guaranteed. Metadata-only conversion
+keeps the default output, and defaults never establish those guarantees.
 
 Inside `<f-repeat value="{{item in items}}">`, `item.name` selects the current
 item and other paths select the component source. Implicit ancestor aliases are
