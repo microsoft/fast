@@ -5,7 +5,7 @@ Use a Custom Elements Manifest (CEM) as the component metadata source for
 using the same `tagName` identity as the existing `components` configuration.
 It never imports component modules, inspects classes, or embeds a TypeScript compiler.
 
-## Metadata input and separate trust
+## Metadata input
 
 Add a CEM to a normal conversion configuration:
 
@@ -27,21 +27,21 @@ Add a CEM to a normal conversion configuration:
 
 ```sh
 fast convert
-fast convert --overwrite --trust-type-contracts
+fast convert --cem=./custom-elements.json --overwrite
 ```
 
-Loading metadata does **not** enable guard removal. Null-safe output remains the
-default: `{{user.profile.name}}` produces `x => x.user?.profile?.name`.
-`--trust-type-contracts` separately opts into using explicit type guarantees.
+Supplying or configuring a CEM **opts into trusting its supported type guarantees**.
+Without CEM, null-safe output remains the default: `{{user.profile.name}}`
+produces `x => x.user?.profile?.name`. With CEM, guards are omitted only where
+the metadata establishes all required receiver guarantees.
 Missing components, fields, and unresolved property types retain their guards.
 Other CEM metadata, such as attributes, events, slots, and CSS, has no consumer
 in this conversion feature.
 
-The options `cem` and `trust-type-contracts` work with both
+The `cem` option works with both
 `components` and legacy `templates` configurations, for `fast-v3-ts` only.
 Config file paths are relative to the config directory; CLI paths are relative
-to the working directory. CLI values take precedence, including explicit
-`--trust-type-contracts=false`. Enabling trust requires a CEM path. Generated
+to the working directory. CLI values take precedence. Generated
 outputs cannot replace the CEM input, including through symlinks.
 
 ## Conservative CEM guarantees
@@ -53,7 +53,7 @@ includes `undefined`, which marks it optional. A default never proves presence
 or non-nullability.
 
 CEM is the CLI's only component metadata input. Guarantees that CEM cannot
-establish stay unknown and keep their guards, even with trust enabled.
+establish stay unknown and keep their guards.
 Repeat-item guarantees are independent of field presence: `User[]` can identify
 non-null object items without proving that the collection field is always present.
 
@@ -70,7 +70,7 @@ trusted metadata can cause runtime errors. Defaults, constructors, and current
 SSR state are not proofs that a property will always exist or remain non-null.
 The framework's existing non-null component-source guarantee is unchanged.
 
-These options do not apply to stylesheet conversion, server rendering, or other
+This metadata input does not apply to stylesheet conversion, server rendering, or other
 conversion targets.
 The accepted authored expression grammar is unchanged.
 
@@ -116,7 +116,8 @@ from the manifest, inspect component source, or parse defaults. Missing componen
 have no entry. Invalid module lists or paths, ambiguous registrations, and
 registrations that cannot resolve a local class fail rather than guessing a declaration.
 CEM permits multiple type languages; normalize unsupported forms before adapting.
-The adapter does not enable trust.
+Normalization returns metadata without checking component initialization or
+runtime lifetime guarantees.
 
 ## String APIs
 
@@ -137,8 +138,9 @@ Source-type annotations remain independent of type contracts.
 
 These low-level APIs accept language-independent type contracts without coupling
 Rust to CEM. The CLI derives them from its CEM input; it does not accept a separate
-contract file. The narrow, versioned format describes only type guarantees, not
-a second general component metadata standard:
+contract file and automatically enables trust when CEM is supplied. Direct
+Rust/WASM callers still set trust explicitly. The narrow, versioned format
+describes only type guarantees, not a second general component metadata standard:
 
 | Field | Meaning |
 |---|---|

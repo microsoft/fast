@@ -89,7 +89,7 @@ changing existing call sites. Serde validates contract version, known fields,
 object/array shapes, and bounded nesting, including untrusted contract-only calls.
 The 32-level type bound accommodates object/property wrappers within the JSON
 parser's default recursion limit; that parser limit remains enabled.
-An explicit trust flag selects the contract by the authored template name;
+When `trust_type_contracts` is true, the contract is selected by authored template name;
 missing entries retain existing null-safe output.
 
 `BindingContext` borrows the component contract and tracks each repeat alias's
@@ -102,7 +102,8 @@ never establish guarantees. Event-handler targets retain their existing call
 semantics; argument expressions share data-path lowering.
 
 CEM component metadata normalization belongs to Node, whose CLI
-projects only type contracts into this crate. No source
+projects only type contracts into this crate and sets trust when a CEM is supplied.
+Direct Rust/WASM callers control trust through their existing options. No source
 language, component loading, class introspection, or TypeScript compiler is
 required by the contracts. Source-type annotations do not supply runtime evidence.
 

@@ -11,7 +11,7 @@ export interface ComponentMetadata {
  * Unresolved types remain unknown. No modules or component code are evaluated.
  * Field presence stays unknown where CEM cannot prove it.
  * Recognized type text must explicitly include null/undefined; normalize other dialects.
- * The result does not opt in to trusting the contract.
+ * Normalization does not verify component initialization or lifetime guarantees.
  */
 export function componentMetadataFromCem(
     manifest: unknown,

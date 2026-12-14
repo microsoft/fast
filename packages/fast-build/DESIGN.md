@@ -17,8 +17,8 @@ Only type contracts have a consumer; attributes, events, slots and CSS do not
 gain behavior here. The CLI projects narrow language-independent `TypeContracts`
 into Rust, which owns validation and per-receiver path refinement.
 CEM is the CLI's only component metadata input and is protected from output
-replacement. Trust is a separate
-opt-in, never implied by loading metadata. The adapter reads a conservative
+replacement. Supplying or configuring `cem` opts into trusting its supported
+type guarantees; without CEM, output remains null-safe. The adapter reads a conservative
 type-text subset and local class references without loading modules.
 Standard CEM lacks field requiredness, so unknown presence guarantees retain
 guards. Defaults never prove nullability/presence; source-type

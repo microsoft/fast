@@ -39,9 +39,9 @@ Its early validation also rejects `?.`, `[`, `]`, and `=>` inside quoted strings
 These are conversion constraints, not a claim that browser declarative parsing
 or native SSR uses the same grammar or comparison semantics.
 
-Converted data bindings are null-safe by default. For `fast-v3-ts`, `--cem`
-loads component metadata without authorizing guard removal. Separately opt in
-with `--trust-type-contracts`. Receivers need a known type and explicit
+Converted data bindings are null-safe when no CEM is supplied or configured.
+For `fast-v3-ts`, supplying `--cem` opts into refinement using its supported
+type guarantees. Receivers need a known type and explicit
 non-null/non-optional guarantees; defaults never establish those guarantees.
 The reusable `componentMetadataFromCem` adapter in `@microsoft/fast-build/cem.js`
 leaves field presence unknown

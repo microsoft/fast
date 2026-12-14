@@ -104,7 +104,7 @@ function callback(output) {
     )((strings, binding) => binding);
 }
 
-test("type contracts only change runtime behavior with explicit trust", () => {
+test("low-level type contracts require explicit trust to change runtime behavior", () => {
     const normal = converted();
     assert.equal(converted({ contracts }), normal);
     assert.equal(callback(normal)({ user: null }), undefined);
@@ -358,7 +358,7 @@ test("published CEM and WASM declarations support the binding contract API", t =
     );
 });
 
-test("CLI rejects contract-file options and requires CEM for trust", t => {
+test("CLI rejects separate contract-file and trust options", t => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "fast-cem-options-"));
     t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
     const configDirectory = path.join(directory, "config");
@@ -376,34 +376,35 @@ test("CLI rejects contract-file options and requires CEM for trust", t => {
     };
     fs.writeFileSync(configFile, JSON.stringify(config));
     const configArg = "--config=./config/fast-convert.config.json";
-    const removedOption = spawnSync(
-        process.execPath,
-        [bin, "convert", configArg, "--type-contracts=./config/bindings.json"],
-        { cwd: directory, encoding: "utf8" },
-    );
-    assert.notEqual(removedOption.status, 0);
-    assert.match(removedOption.stderr, /Unknown convert option --type-contracts/);
-    fs.writeFileSync(
-        configFile,
-        JSON.stringify({ ...config, "type-contracts": "./bindings.json" }),
-    );
-    const removedConfig = spawnSync(process.execPath, [bin, "convert", configArg], {
-        cwd: directory,
-        encoding: "utf8",
-    });
-    assert.notEqual(removedConfig.status, 0);
-    assert.match(removedConfig.stderr, /Unknown key "type-contracts"/);
-    fs.writeFileSync(configFile, JSON.stringify(config));
-    const failed = spawnSync(
-        process.execPath,
-        [bin, "convert", "--syntax=fast-v3-ts", "--trust-type-contracts"],
-        { cwd: directory, encoding: "utf8" },
-    );
-    assert.notEqual(failed.status, 0);
-    assert.match(failed.stderr, /requires --cem\./);
+    for (const option of [
+        "--type-contracts=./config/bindings.json",
+        "--trust-type-contracts",
+        "--trust-type-contracts=false",
+    ]) {
+        const removedOption = spawnSync(
+            process.execPath,
+            [bin, "convert", configArg, option],
+            { cwd: directory, encoding: "utf8" },
+        );
+        assert.notEqual(removedOption.status, 0);
+        assert.match(removedOption.stderr, /Unknown convert option/);
+    }
+    for (const [key, value] of [
+        ["type-contracts", "./bindings.json"],
+        ["trust-type-contracts", true],
+        ["trust-type-contracts", false],
+    ]) {
+        fs.writeFileSync(configFile, JSON.stringify({ ...config, [key]: value }));
+        const removedConfig = spawnSync(process.execPath, [bin, "convert", configArg], {
+            cwd: directory,
+            encoding: "utf8",
+        });
+        assert.notEqual(removedConfig.status, 0);
+        assert.ok(removedConfig.stderr.includes(`Unknown key "${key}"`));
+    }
 });
 
-test("CEM paths respect config and CLI precedence with independent trust", t => {
+test("CEM input enables refinement through config and CLI paths", t => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "fast-cem-cli-"));
     t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
     const configDirectory = path.join(directory, "config");
@@ -422,7 +423,6 @@ test("CEM paths respect config and CLI precedence with independent trust", t => 
         syntax: "fast-v3-ts",
         templates: "./template.html",
         output: "./template.ts",
-        cem: "./custom-elements.json",
     };
     fs.writeFileSync(configFile, JSON.stringify(config));
     const run = (...args) =>
@@ -442,25 +442,27 @@ test("CEM paths respect config and CLI precedence with independent trust", t => 
     run();
     const normal = output();
     assert.match(normal, /x => x\?\.name/);
-    run("--trust-type-contracts");
+    run("--cem=./config/custom-elements.json");
     assert.match(output(), /x => x\.name/);
     assert.match(output(), /x => x\.user\?\.name/);
     fs.writeFileSync(
         configFile,
-        JSON.stringify({ ...config, "trust-type-contracts": true }),
+        JSON.stringify({ ...config, cem: "./custom-elements.json" }),
     );
-    run("--trust-type-contracts=false");
-    assert.equal(output(), normal);
     run();
     assert.match(output(), /x => x\.name/);
+    assert.match(output(), /x => x\.user\?\.name/);
     fs.writeFileSync(path.join(directory, "empty-elements.json"), '{"modules":[]}');
     run("--cem=./empty-elements.json");
     assert.equal(output(), normal);
-    fs.writeFileSync(cemFile, JSON.stringify(manifestFor("User | null")));
-    run("--trust-type-contracts");
+    const nullable = manifestFor("User | null");
+    nullable.modules[0].declarations[0].members[1].type.text = "(User | null)[]";
+    fs.writeFileSync(cemFile, JSON.stringify(nullable));
+    run();
     assert.match(output(), /x => x\.user\?\.name/);
+    assert.match(output(), /x => x\?\.name/);
     fs.writeFileSync(cemFile, '{"modules":[]}');
-    run("--trust-type-contracts");
+    run();
     assert.equal(output(), normal);
 });
 
@@ -489,7 +491,6 @@ test("component generation consumes CEM without importing its class", t => {
         JSON.stringify({
             syntax: "fast-v3-ts",
             cem: "./custom-elements.json",
-            "trust-type-contracts": true,
             components: [
                 {
                     tagName: "my-card",

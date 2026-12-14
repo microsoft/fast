@@ -1,6 +1,6 @@
 {
   "type": "minor",
-  "comment": "Add CEM-backed component metadata with opt-in type-contract refinement to FAST Convert.",
+  "comment": "Add CEM-backed component metadata with type-contract refinement to FAST Convert.",
   "packageName": "@microsoft/fast-build",
   "email": "7559015+janechu@users.noreply.github.com",
   "dependentChangeType": "none"

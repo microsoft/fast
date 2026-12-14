@@ -15,7 +15,7 @@ const CONVERT_WASM_MODULE = path.join(
 );
 const BUILD_DEFAULT_CONFIG_FILENAME = "fast-build.config.json";
 const CONVERT_DEFAULT_CONFIG_FILENAME = "fast-convert.config.json";
-const VALUELESS_CLI_FLAGS = new Set(["markers_v2", "overwrite", "typed", "trust-type-contracts"]);
+const VALUELESS_CLI_FLAGS = new Set(["markers_v2", "overwrite", "typed"]);
 const BUILD_ALLOWED_CONFIG_KEYS = new Set([
     "components",
     "entry",
@@ -38,9 +38,8 @@ const CONVERT_ALLOWED_CONFIG_KEYS = new Set([
     "type-source",
     "type-source-import",
     "cem",
-    "trust-type-contracts",
 ]);
-const CONVERT_BOOLEAN_CONFIG_KEYS = new Set(["overwrite", "typed", "trust-type-contracts"]);
+const CONVERT_BOOLEAN_CONFIG_KEYS = new Set(["overwrite", "typed"]);
 const CONFIG_PATH_KEYS = new Set(["entry", "state", "output", "templates", "server-artifact", "native-addon", "cem"]);
 
 /** @typedef {import("../component-sources.js").ComponentSource} ComponentSource */
@@ -636,18 +635,12 @@ async function runConvert(args) {
     const typeSourceImport = resolveOption(args, config, configDir, "type-source-import");
     const typed = resolveBooleanOption(args, config, "typed");
     const cemPath = resolveOption(args, config, configDir, "cem");
-    const trustTypeContracts = resolveBooleanOption(args, config, "trust-type-contracts");
-    if (cemPath !== undefined || trustTypeContracts) {
-        if (syntax !== "fast-v3-ts") {
-            throw new Error("Component metadata and type contracts are only supported for syntax 'fast-v3-ts'.");
-        }
-        if (cemPath === undefined) {
-            throw new Error("--trust-type-contracts requires --cem.");
-        }
+    if (cemPath !== undefined && syntax !== "fast-v3-ts") {
+        throw new Error("Component metadata is only supported for syntax 'fast-v3-ts'.");
     }
     const metadataOptions = {
         contracts: readCemTypeContracts(cemPath),
-        trust: trustTypeContracts,
+        trust: cemPath !== undefined,
         inputs: cemPath === undefined ? [] : [path.resolve(cemPath), fs.realpathSync(cemPath)],
     };
     const components = componentConfig(args, config);
@@ -1135,8 +1128,7 @@ function writeConvertUsage() {
         "                         importing browser classes at request time.\n" +
         '  --output="<path.json>" server-native artifact path (default: server.artifact.json).\n' +
         "  --overwrite           Replace an existing output file.\n" +
-        '  --cem="<path.json>"    Component metadata from a Custom Elements Manifest.\n' +
-        "  --trust-type-contracts         Permit guard removal using explicit guarantees.\n" +
+        '  --cem="<path.json>"    Trusted component metadata from a Custom Elements Manifest.\n' +
         '  --config="<path>"      Path to a fast-convert config JSON file.\n' +
         '                         Defaults to "fast-convert.config.json" in the\n' +
         "                         current directory if it exists. File paths in\n" +

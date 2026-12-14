@@ -29,12 +29,13 @@ an ancestor alias.
 
 Single-brace client-only property bindings such as `:value="{name}"` also
 convert to reactive TypeScript property bindings.
-Data paths tolerate missing or null intermediate values and null repeat items.
+By default, data paths tolerate missing or null intermediate values and null
+repeat items.
 This does not enable authored optional chaining or change event-handler calls.
 
-Node tooling reads [CEM-backed component metadata](../../packages/fast-build/docs/component-metadata.md)
+The Node CLI trusts supplied [CEM-backed component metadata](../../packages/fast-build/docs/component-metadata.md)
 and passes only narrow, language-independent type contracts to this crate.
-Optional contracts can refine individual receivers with explicit trust. Supply
+Direct Rust callers opt into receiver refinement by supplying
 `ConvertOptions { type_contracts: Some(TypeContracts::from_json(json)?),
 trust_type_contracts: true, ..ConvertOptions::default() }`. A known type,
 `nullable: false`, and `optional: false` are all required to omit a guard.
