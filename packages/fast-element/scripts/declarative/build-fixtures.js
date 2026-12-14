@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,10 +66,22 @@ for (const fixtureName of fixtures) {
     writeFileSync(outputFile, html);
     const convertedDir = resolve(convertedRoot, fixtureName);
     mkdirSync(convertedDir, { recursive: true });
+    const typeContractsFile = join(fixtureDir, "type-contracts.json");
+    const typeContracts = existsSync(typeContractsFile)
+        ? readFileSync(typeContractsFile, "utf8")
+        : undefined;
     for (const { name, source } of extractFTemplates(escapedFTemplates)) {
         let result;
         try {
-            result = converter.convert_template(source, "fast-v3-ts");
+            result = converter.convert_template_with_options(
+                source,
+                "fast-v3-ts",
+                undefined,
+                undefined,
+                undefined,
+                typeContracts,
+                typeContracts !== undefined,
+            );
         } catch (error) {
             const diagnostic = String(error);
             writeFileSync(

@@ -1,8 +1,63 @@
 use crate::error::{template_context, ConvertError};
+use crate::TypeContract;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RepeatScope {
+pub(crate) struct RepeatScope<'a> {
     pub(crate) alias: String,
+    pub(crate) item: Option<&'a TypeContract>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct BindingContext<'a> {
+    pub(crate) root: Option<&'a TypeContract>,
+    pub(crate) repeats: Vec<RepeatScope<'a>>,
+}
+
+impl<'a> BindingContext<'a> {
+    pub(crate) fn value_type(&self, path: &str) -> Option<&'a TypeContract> {
+        let (mut value, tail) = if path == "$c" || path.starts_with("$c.") {
+            let (_, tail, value) = self.context_source(path)?;
+            (value?, tail)
+        } else {
+            let (head, tail) = path.split_once('.').unwrap_or((path, ""));
+            if let Some(current) = self.repeats.last().filter(|scope| scope.alias == head) {
+                (current.item?, tail)
+            } else {
+                (self.root?, path)
+            }
+        };
+        if !tail.is_empty() {
+            for name in tail.split('.') {
+                value = value.property(name)?;
+            }
+        }
+        Some(value)
+    }
+
+    fn context_source<'s>(
+        &self,
+        path: &'s str,
+    ) -> Option<(&'s str, &'s str, Option<&'a TypeContract>)> {
+        let mut tail = path.strip_prefix("$c.")?;
+        let mut depth = 1;
+        while let Some(next) = tail.strip_prefix("parentContext.") {
+            depth += 1;
+            tail = next;
+        }
+        tail = if tail == "parent" {
+            ""
+        } else {
+            tail.strip_prefix("parent.")?
+        };
+        let owner = self.repeats.len().checked_sub(depth)?;
+        let value = if owner == 0 {
+            self.root
+        } else {
+            self.repeats[owner - 1].item
+        };
+        let prefix_end = path.len() - tail.len() - usize::from(!tail.is_empty());
+        Some((&path[..prefix_end], tail, value))
+    }
 }
 
 pub(crate) fn parse_repeat_expression(
@@ -23,7 +78,7 @@ pub(crate) fn parse_repeat_expression(
 
 pub(crate) fn expression_to_arrow(
     expr: &str,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
     context: &str,
     at: usize,
 ) -> Result<String, ConvertError> {
@@ -38,7 +93,7 @@ pub(crate) fn expression_to_arrow(
 
 pub(crate) fn event_handler_to_arrow(
     value: &str,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
     context: &str,
     at: usize,
 ) -> Result<String, ConvertError> {
@@ -82,7 +137,7 @@ pub(crate) fn event_handler_to_arrow(
 
 fn expression_to_js(
     expr: &str,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
     context: &str,
     at: usize,
 ) -> Result<String, ConvertError> {
@@ -148,7 +203,7 @@ fn binary_to_js(
     expr: &str,
     idx: usize,
     op: &str,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
     context: &str,
     at: usize,
 ) -> Result<String, ConvertError> {
@@ -181,27 +236,35 @@ fn reject_known_unsupported(expr: &str, context: &str, at: usize) -> Result<(), 
 
 fn path_to_js(
     path: &str,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
     context: &str,
     at: usize,
 ) -> Result<String, ConvertError> {
     if path == "$c" || path.starts_with("$c.") {
+        if let Some((prefix, tail, value)) = scopes.context_source(path) {
+            return Ok(data_path(
+                &null_safe_path(&format!("c{}", &prefix[2..])),
+                tail,
+                value,
+                true,
+            ));
+        }
         return Ok(null_safe_path(&format!("c{}", &path[2..])));
     }
     let mut parts = path.split('.');
     let head = parts.next().unwrap_or_default();
     let rest = parts.collect::<Vec<_>>().join(".");
 
-    if let Some(current) = scopes.last() {
+    if let Some(current) = scopes.repeats.last() {
         if head == current.alias {
             return if rest.is_empty() {
                 Ok("x".to_string())
             } else {
-                Ok(format!("x?.{}", rest.replace('.', "?.")))
+                Ok(data_path("x", &rest, current.item, true))
             };
         }
 
-        if scopes[..scopes.len() - 1]
+        if scopes.repeats[..scopes.repeats.len() - 1]
             .iter()
             .any(|scope| scope.alias == head)
         {
@@ -212,14 +275,35 @@ fn path_to_js(
             });
         }
 
-        return Ok(null_safe_path(&format!(
-            "{}.{}",
-            repeat_parent_context(scopes.len()),
-            path
-        )));
+        return Ok(data_path(
+            &null_safe_path(&repeat_parent_context(scopes.repeats.len())),
+            path,
+            scopes.root,
+            true,
+        ));
     }
 
-    Ok(null_safe_path(&format!("x.{path}")))
+    Ok(data_path("x", path, scopes.root, false))
+}
+
+fn data_path(
+    source: &str,
+    path: &str,
+    mut receiver: Option<&TypeContract>,
+    guard_source: bool,
+) -> String {
+    let mut output = source.to_string();
+    if path.is_empty() {
+        return output;
+    }
+    for (index, name) in path.split('.').enumerate() {
+        let guarded =
+            (index != 0 || guard_source) && !receiver.is_some_and(TypeContract::non_nullable);
+        output.push_str(if guarded { "?." } else { "." });
+        output.push_str(name);
+        receiver = receiver.and_then(|value| value.property(name));
+    }
+    output
 }
 
 fn null_safe_path(path: &str) -> String {
@@ -231,7 +315,7 @@ fn null_safe_path(path: &str) -> String {
 
 fn event_handler_target(
     path: &str,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
     context: &str,
     at: usize,
 ) -> Result<String, ConvertError> {
@@ -242,7 +326,7 @@ fn event_handler_target(
     let head = parts.next().unwrap_or_default();
     let rest = parts.collect::<Vec<_>>().join(".");
 
-    if let Some(current) = scopes.last() {
+    if let Some(current) = scopes.repeats.last() {
         if head == current.alias {
             return if rest.is_empty() {
                 Ok("x".to_string())
@@ -251,7 +335,7 @@ fn event_handler_target(
             };
         }
 
-        if scopes[..scopes.len() - 1]
+        if scopes.repeats[..scopes.repeats.len() - 1]
             .iter()
             .any(|scope| scope.alias == head)
         {
@@ -263,7 +347,11 @@ fn event_handler_target(
             });
         }
 
-        return Ok(format!("{}.{}", repeat_parent_context(scopes.len()), path));
+        return Ok(format!(
+            "{}.{}",
+            repeat_parent_context(scopes.repeats.len()),
+            path
+        ));
     }
 
     Ok(format!("x.{path}"))
@@ -271,7 +359,7 @@ fn event_handler_target(
 
 fn event_argument_to_js(
     arg: &str,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
     context: &str,
     at: usize,
 ) -> Result<String, ConvertError> {
@@ -280,7 +368,7 @@ fn event_argument_to_js(
         "" => Ok(String::new()),
         "$e" => Ok("c.event".to_string()),
         "$c" => Ok("c".to_string()),
-        _ if is_path(arg) && !scopes.is_empty() => path_to_js(arg, scopes, context, at),
+        _ if is_path(arg) && !scopes.repeats.is_empty() => path_to_js(arg, scopes, context, at),
         _ => expression_to_js(arg, scopes, context, at),
     }
 }
@@ -493,14 +581,20 @@ mod tests {
 
     #[test]
     fn operators_ignore_escaped_quotes_inside_string_literals() {
-        let output = expression_to_arrow(r#""a \" || b" || enabled"#, &[], "", 0).unwrap();
+        let output = expression_to_arrow(
+            r#""a \" || b" || enabled"#,
+            &BindingContext::default(),
+            "",
+            0,
+        )
+        .unwrap();
 
         assert_eq!(output, r#"x => "a \" || b" || x.enabled"#);
     }
 
     #[test]
     fn non_ascii_expressions_return_errors_without_panicking() {
-        let error = expression_to_arrow("é", &[], "", 0).unwrap_err();
+        let error = expression_to_arrow("é", &BindingContext::default(), "", 0).unwrap_err();
 
         assert!(error.to_string().contains("unsupported expression"));
     }
