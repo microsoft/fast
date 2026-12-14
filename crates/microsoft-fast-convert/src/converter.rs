@@ -19,7 +19,13 @@ pub(crate) fn convert(
             webui::convert(&parsed.template).map(ConvertOutput::without_warnings)
         }
         Syntax::FastV3Ts => {
-            fast_v3_ts::convert(&parsed.template, options).map(ConvertOutput::without_warnings)
+            let root = options
+                .type_contracts
+                .as_ref()
+                .filter(|_| options.trust_type_contracts)
+                .and_then(|schema| schema.components.get(&parsed._name));
+            fast_v3_ts::convert(&parsed.template, options, root)
+                .map(ConvertOutput::without_warnings)
         }
         Syntax::WebuiFrameworkPrerelease => webui_framework_prerelease::convert(&parsed),
     }
@@ -73,6 +79,21 @@ fn validate_options(
     syntax_kind: Syntax,
     options: &ConvertOptions,
 ) -> Result<(), ConvertError> {
+    if options.type_contracts.is_some() || options.trust_type_contracts {
+        if syntax_kind != Syntax::FastV3Ts {
+            return Err(ConvertError::TypeContractsUnsupportedForSyntax {
+                syntax: syntax.to_string(),
+            });
+        }
+        let schema =
+            options
+                .type_contracts
+                .as_ref()
+                .ok_or_else(|| ConvertError::InvalidTypeContracts {
+                    message: "trust_type_contracts requires a type_contracts".to_string(),
+                })?;
+        schema.validate()?;
+    }
     if options.typed && syntax_kind != Syntax::FastV3Ts {
         return Err(ConvertError::TypedUnsupportedForSyntax {
             syntax: syntax.to_string(),

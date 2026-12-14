@@ -1,6 +1,6 @@
 {
   "name": "@microsoft/fast-build",
-  "version": "0.24.1",
+  "version": "0.25.0",
   "description": "CLI and Node.js API for server-side rendering and converting FAST declarative HTML templates.",
   "author": {
     "name": "Microsoft",
@@ -17,6 +17,10 @@
     "url": "https://github.com/microsoft/fast/issues/new/choose"
   },
   "exports": {
+    "./cem.js": {
+      "types": "./cem.d.ts",
+      "default": "./cem.js"
+    },
     "./component-sources.js": {
       "types": "./component-sources.d.ts",
       "default": "./component-sources.js"
@@ -38,6 +42,9 @@
     "fast": "bin/fast.js"
   },
   "files": [
+    "cem.js",
+    "cem.d.ts",
+    "docs/component-metadata.md",
     "component-sources.js",
     "component-sources.d.ts",
     "docs/component-sources/DESIGN.md",
@@ -72,12 +79,12 @@
     "node": ">=22.18.0"
   },
   "optionalDependencies": {
-    "@microsoft/fast-build-darwin-arm64": "0.24.1",
-    "@microsoft/fast-build-darwin-x64": "0.24.1",
-    "@microsoft/fast-build-linux-arm64": "0.24.1",
-    "@microsoft/fast-build-linux-x64": "0.24.1",
-    "@microsoft/fast-build-win32-arm64": "0.24.1",
-    "@microsoft/fast-build-win32-x64": "0.24.1"
+    "@microsoft/fast-build-darwin-arm64": "0.25.0",
+    "@microsoft/fast-build-darwin-x64": "0.25.0",
+    "@microsoft/fast-build-linux-arm64": "0.25.0",
+    "@microsoft/fast-build-linux-x64": "0.25.0",
+    "@microsoft/fast-build-win32-arm64": "0.25.0",
+    "@microsoft/fast-build-win32-x64": "0.25.0"
   },
   "beachball": {
     "disallowedChangeTypes": [

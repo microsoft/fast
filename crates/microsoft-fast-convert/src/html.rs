@@ -321,7 +321,7 @@ pub(crate) fn read_tag_name(template: &str, lt_pos: usize) -> Option<String> {
     }
 }
 
-fn read_closing_tag_name(template: &str, lt_pos: usize) -> Option<String> {
+pub(crate) fn read_closing_tag_name(template: &str, lt_pos: usize) -> Option<String> {
     let bytes = template.as_bytes();
     let mut i = lt_pos;
     if bytes.get(i) != Some(&b'<') || bytes.get(i + 1) != Some(&b'/') {

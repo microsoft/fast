@@ -1,8 +1,20 @@
 # Change Log - @microsoft/fast-build
 
-<!-- This log was last generated on Sun, 13 Dec 2026 03:28:09 GMT and should not be manually modified. -->
+<!-- This log was last generated on Mon, 14 Dec 2026 18:02:21 GMT and should not be manually modified. -->
 
 <!-- Start content -->
+
+## 0.25.0
+
+Mon, 14 Dec 2026 18:02:21 GMT
+
+### Minor changes
+
+- Add CEM-backed component metadata with type-contract refinement to FAST Convert. (7559015+janechu@users.noreply.github.com)
+
+### Patches
+
+- Preserve DOM event types and handler compatibility in converted TypeScript bindings. (7559015+janechu@users.noreply.github.com)
 
 ## 0.24.1
 

@@ -22,6 +22,12 @@ The `fast-v3-ts` target preserves explicit `$c` paths, including `$c.parent.titl
 `$c.parent.handle($c.event)`. These refer to FAST's execution context, not a `$c`
 property on the source object.
 
+Event arguments `$e` and `$c.event` receive type-only assertions resolved from the
+element's DOM event map. Known events follow the application's TypeScript DOM
+library; unknown events fall back to `Event` unless the map declares custom typing.
+No authored assertions, component wrappers, or runtime event changes are required.
+See [event argument types](../../packages/fast-build/docs/template-expressions.md#event-argument-types).
+
 Inside a repeat, the current alias (for example `item.name`) selects the item.
 Other paths (for example `title`) select the component source, including nested
 repeats. To access an ancestor item, use an explicit `$c.parent` path rather than
@@ -29,8 +35,19 @@ an ancestor alias.
 
 Single-brace client-only property bindings such as `:value="{name}"` also
 convert to reactive TypeScript property bindings.
-Data paths tolerate missing or null intermediate values and null repeat items.
+By default, data paths tolerate missing or null intermediate values and null
+repeat items.
 This does not enable authored optional chaining or change event-handler calls.
+
+The Node CLI trusts supplied [CEM-backed component metadata](../../packages/fast-build/docs/component-metadata.md)
+and passes only narrow, language-independent type contracts to this crate.
+Direct Rust callers opt into receiver refinement by supplying
+`ConvertOptions { type_contracts: Some(TypeContracts::from_json(json)?),
+trust_type_contracts: true, ..ConvertOptions::default() }`. A known type,
+`nullable: false`, and `optional: false` are all required to omit a guard.
+Nested objects and repeat items have independent guarantees. Untrusted contracts
+retain default output; defaults are initialization metadata, never proofs.
+The separate Node CEM adapter does not couple this crate to CEM or component code.
 
 FAST directive names (`f-when`, `f-repeat`, `f-ref`, `f-slotted`, `f-children`)
 and directive `value` attributes must be lowercase. Unsupported casing raises
@@ -153,6 +170,8 @@ convert_template_with_options(
     typeSource?: string,
     typeSourceImport?: string,
     typed?: boolean,
+    typeContracts?: string,
+    trustTypeContracts?: boolean,
 ): ConvertResult
 convert_stylesheet(stylesheet: string, syntax: string, export_name: string, typed?: boolean): string
 convert_syntax_metadata(): string
@@ -177,6 +196,8 @@ validation errors. Context fields are now boxed `ErrorContext` values. See the
 | Code | Failure |
 |---|---|
 | `unsupported-syntax` | Unknown syntax target |
+| `invalid-type-contracts` | Invalid schema/version/shape, or trust without a schema |
+| `type-contracts-unsupported-for-syntax` | Binding contract options requested for another target |
 | `typed-unsupported-for-syntax` | Typed output requested for non-TypeScript syntax |
 | `type-source-unsupported-for-stylesheet` | Source-type options supplied for CSS |
 | `stylesheet-unsupported-for-syntax` | CSS requested for a target other than `fast-v3-ts` |
