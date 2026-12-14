@@ -2,10 +2,10 @@
 
 Migration guides cover the current publish, not a permanent history of changes.
 
-## 0.8.2
+## 0.8.3
 
-No migrations are required for this publish. FAST Build compatibility is updated
-to `^0.24.0`; see the [usage guide](../README.md) for configuration and SSR hosting
+No migrations are required for this publish. The optional FAST Build peer supports
+`^0.24.0 || ^0.25.0`; see the [usage guide](../README.md) for configuration and SSR hosting
 requirements and FAST Build's [migration index](../../fast-build/docs/migration.md)
 for schema-3 artifact deployment.
 
