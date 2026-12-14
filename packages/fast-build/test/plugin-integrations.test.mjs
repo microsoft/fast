@@ -795,7 +795,7 @@ declare global {
         const unexpected = diagnostics.filter(
             diagnostic =>
                 !diagnostic.file ||
-                !files.slice(2).includes(diagnostic.file.fileName) ||
+                !files.slice(2).includes(path.normalize(diagnostic.file.fileName)) ||
                 diagnostic.code !== 2345,
         );
         assert.equal(
@@ -809,8 +809,11 @@ declare global {
         );
         for (const file of files.slice(2)) {
             assert.equal(
-                diagnostics.filter(diagnostic => diagnostic.file?.fileName === file)
-                    .length,
+                diagnostics.filter(
+                    diagnostic =>
+                        diagnostic.file &&
+                        path.normalize(diagnostic.file.fileName) === file,
+                ).length,
                 1,
                 `${path.basename(file)} must reject its incompatible handler`,
             );
