@@ -16,13 +16,12 @@ normalizes a manifest once into `ComponentMetadata` entries keyed by tag name.
 Only type contracts have a consumer; attributes, events, slots and CSS do not
 gain behavior here. The CLI projects narrow language-independent `TypeContracts`
 into Rust, which owns validation and per-receiver path refinement.
-Optional application contracts merge properties/items and override explicit
-guarantees; changing a type discards its inferred structure and guarantees.
-Both input files are protected from output replacement. Trust is a separate
+CEM is the CLI's only component metadata input and is protected from output
+replacement. Trust is a separate
 opt-in, never implied by loading metadata. The adapter reads a conservative
 type-text subset and local class references without loading modules.
-Standard CEM lacks field requiredness, so applications must explicitly supply
-presence guarantees. Defaults never prove nullability/presence; source-type
+Standard CEM lacks field requiredness, so unknown presence guarantees retain
+guards. Defaults never prove nullability/presence; source-type
 imports remain annotations only. See the [component metadata guide](./docs/component-metadata.md).
 
 `server.js` exposes build-time `compileServerArtifact` and

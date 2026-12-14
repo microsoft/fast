@@ -9,7 +9,7 @@ export interface ComponentMetadata {
 /**
  * Normalize CEM custom elements into component metadata keyed by tag name.
  * Unresolved types remain unknown. No modules or component code are evaluated.
- * CEM cannot prove field presence; supply application guarantees in type contracts.
+ * Field presence stays unknown where CEM cannot prove it.
  * Recognized type text must explicitly include null/undefined; normalize other dialects.
  * The result does not opt in to trusting the contract.
  */

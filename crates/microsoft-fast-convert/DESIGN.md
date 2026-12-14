@@ -101,8 +101,8 @@ Every emitted data access independently checks its receiver's known kind,
 never establish guarantees. Event-handler targets retain their existing call
 semantics; argument expressions share data-path lowering.
 
-CEM component metadata normalization and application overrides belong to Node,
-which projects only type contracts into this crate. No source
+CEM component metadata normalization belongs to Node, whose CLI
+projects only type contracts into this crate. No source
 language, component loading, class introspection, or TypeScript compiler is
 required by the contracts. Source-type annotations do not supply runtime evidence.
 

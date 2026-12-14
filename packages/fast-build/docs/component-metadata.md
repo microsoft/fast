@@ -37,14 +37,14 @@ Missing components, fields, and unresolved property types retain their guards.
 Other CEM metadata, such as attributes, events, slots, and CSS, has no consumer
 in this conversion feature.
 
-The options `cem`, `type-contracts`, and `trust-type-contracts` work with both
+The options `cem` and `trust-type-contracts` work with both
 `components` and legacy `templates` configurations, for `fast-v3-ts` only.
 Config file paths are relative to the config directory; CLI paths are relative
 to the working directory. CLI values take precedence, including explicit
-`--trust-type-contracts=false`. Generated outputs cannot replace either metadata
-input, including through symlinks.
+`--trust-type-contracts=false`. Enabling trust requires a CEM path. Generated
+outputs cannot replace the CEM input, including through symlinks.
 
-## Application type guarantees
+## Conservative CEM guarantees
 
 CEM is descriptive metadata, not proof of initialization or lifetime guarantees.
 Standard CEM fields do not separately encode whether a field is optional. The
@@ -52,50 +52,10 @@ adapter therefore leaves field presence unknown unless its type explicitly
 includes `undefined`, which marks it optional. A default never proves presence
 or non-nullability.
 
-An application can supply missing guarantees through an optional
-`--type-contracts=./presence.json` file:
-
-```json
-{
-    "version": 1,
-    "components": {
-        "my-card": {
-            "type": "object",
-            "properties": {
-                "user": { "optional": false }
-            }
-        }
-    }
-}
-```
-
-```sh
-fast convert --cem=./custom-elements.json --type-contracts=./presence.json --trust-type-contracts
-```
-
-Contracts are matched by component name and merged recursively through
-`properties` and `items`. Explicit fields override CEM-derived values; omitted
-fields retain them. Changing `type` replaces that value's inferred contract
-rather than inheriting incompatible structure or guarantees. Defaults are opaque
-metadata, not recursively merged or used to infer guarantees.
-
-For example, if CEM describes `user` as a non-null object, the presence guarantee
-above allows `x => x.user.profile?.name`. If CEM describes it as nullable, its
-guard remains unless the application explicitly overrides that guarantee too.
-Contracts may also be supplied without CEM for other metadata sources; they must
-then provide the required type information themselves.
-
-The narrow, versioned contract format describes only type guarantees, not a
-second general component metadata standard. Each value has these fields:
-
-| Field | Meaning |
-|---|---|
-| `type` | `unknown` (default), `object`, `array`, `string`, `number`, or `boolean`. |
-| `nullable` | Whether the value can be `null`; omitted means unknown. |
-| `optional` | Whether the value can be missing or `undefined`; omitted means unknown. |
-| `properties` | Property contracts for an `object`. |
-| `items` | Item contract for an `array`, independent of the collection's guarantees. |
-| `default` | Initialization metadata only; never evidence of type, presence, or nullability. |
+CEM is the CLI's only component metadata input. Guarantees that CEM cannot
+establish stay unknown and keep their guards, even with trust enabled.
+Repeat-item guarantees are independent of field presence: `User[]` can identify
+non-null object items without proving that the collection field is always present.
 
 A receiver must have a known `type`, `nullable: false`, and `optional: false`
 before its guard can be omitted. This is checked separately for every receiver,
@@ -110,9 +70,8 @@ trusted metadata can cause runtime errors. Defaults, constructors, and current
 SSR state are not proofs that a property will always exist or remain non-null.
 The framework's existing non-null component-source guarantee is unchanged.
 
-Unknown contract fields, unsupported versions, incompatible shapes, and nesting
-greater than 32 levels are rejected, even without trust. These options do not
-apply to stylesheet conversion, server rendering, or other conversion targets.
+These options do not apply to stylesheet conversion, server rendering, or other
+conversion targets.
 The accepted authored expression grammar is unchanged.
 
 ## Reusable CEM adapter
@@ -156,8 +115,8 @@ It does not load external modules, infer inherited/mixin members that are absent
 from the manifest, inspect component source, or parse defaults. Missing components
 have no entry. Invalid module lists or paths, ambiguous registrations, and
 registrations that cannot resolve a local class fail rather than guessing a declaration.
-CEM permits multiple type languages; normalize unsupported forms before adapting
-or provide type contracts directly. The adapter does not enable trust.
+CEM permits multiple type languages; normalize unsupported forms before adapting.
+The adapter does not enable trust.
 
 ## String APIs
 
@@ -175,3 +134,20 @@ Rust callers can parse
 `TypeContracts::from_json(json)` and supply `ConvertOptions { type_contracts:
 Some(contracts), trust_type_contracts: true, ..ConvertOptions::default() }`.
 Source-type annotations remain independent of type contracts.
+
+These low-level APIs accept language-independent type contracts without coupling
+Rust to CEM. The CLI derives them from its CEM input; it does not accept a separate
+contract file. The narrow, versioned format describes only type guarantees, not
+a second general component metadata standard:
+
+| Field | Meaning |
+|---|---|
+| `type` | `unknown` (default), `object`, `array`, `string`, `number`, or `boolean`. |
+| `nullable` | Whether the value can be `null`; omitted means unknown. |
+| `optional` | Whether the value can be missing or `undefined`; omitted means unknown. |
+| `properties` | Property contracts for an `object`. |
+| `items` | Item contract for an `array`, independent of the collection's guarantees. |
+| `default` | Initialization metadata only; never evidence of type, presence, or nullability. |
+
+Unknown contract fields, unsupported versions, incompatible shapes, and type nesting
+greater than 32 levels are rejected, even without trust.

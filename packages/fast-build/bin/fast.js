@@ -38,11 +38,10 @@ const CONVERT_ALLOWED_CONFIG_KEYS = new Set([
     "type-source",
     "type-source-import",
     "cem",
-    "type-contracts",
     "trust-type-contracts",
 ]);
 const CONVERT_BOOLEAN_CONFIG_KEYS = new Set(["overwrite", "typed", "trust-type-contracts"]);
-const CONFIG_PATH_KEYS = new Set(["entry", "state", "output", "templates", "server-artifact", "native-addon", "cem", "type-contracts"]);
+const CONFIG_PATH_KEYS = new Set(["entry", "state", "output", "templates", "server-artifact", "native-addon", "cem"]);
 
 /** @typedef {import("../component-sources.js").ComponentSource} ComponentSource */
 /** @typedef {import("../component-sources.js").ResolvedComponentSource} ResolvedComponentSource */
@@ -603,61 +602,25 @@ function runConvertBatch(
     process.stdout.write(`Converted ${convertedCount} template(s).\n`);
 }
 
-function isContractRecord(value) {
-    return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function mergeTypeContractMaps(base, overrides) {
-    return Object.fromEntries([
-        ...Object.entries(base),
-        ...Object.entries(overrides).map(([name, value]) => [
-            name,
-            Object.hasOwn(base, name) ? mergeTypeContract(base[name], value) : value,
-        ]),
-    ]);
-}
-
-function mergeTypeContract(base, override) {
-    if (!isContractRecord(base) || !isContractRecord(override)) return override;
-    const inherited = Object.hasOwn(override, "type") && override.type !== base.type ? {} : base;
-    const result = { ...inherited, ...override };
-    if (isContractRecord(inherited.properties) && isContractRecord(override.properties)) {
-        result.properties = mergeTypeContractMaps(inherited.properties, override.properties);
-    }
-    if (isContractRecord(inherited.items) && isContractRecord(override.items)) {
-        result.items = mergeTypeContract(inherited.items, override.items);
-    }
-    return result;
-}
-
-function readTypeContracts(cemPath, contractsPath) {
-    let contracts;
-    if (cemPath !== undefined) {
-        const metadata = componentMetadataFromCem(JSON.parse(fs.readFileSync(cemPath, "utf8")));
-        contracts = {
-            version: 1,
-            components: Object.fromEntries(
-                Object.values(metadata).map(component => [
-                    component.tagName, component.typeContract,
-                ]),
-            ),
-        };
-    }
-    if (contractsPath !== undefined) {
-        const source = fs.readFileSync(contractsPath, "utf8");
-        if (contracts === undefined) return source;
-        const overrides = JSON.parse(source);
-        contracts = isContractRecord(overrides) && isContractRecord(overrides.components)
-            ? {
-                ...overrides,
-                components: mergeTypeContractMaps(contracts.components, overrides.components),
-            }
-            : overrides;
-    }
-    return contracts === undefined ? undefined : JSON.stringify(contracts);
+function readCemTypeContracts(cemPath) {
+    if (cemPath === undefined) return undefined;
+    const metadata = componentMetadataFromCem(JSON.parse(fs.readFileSync(cemPath, "utf8")));
+    return JSON.stringify({
+        version: 1,
+        components: Object.fromEntries(
+            Object.values(metadata).map(component => [
+                component.tagName, component.typeContract,
+            ]),
+        ),
+    });
 }
 
 async function runConvert(args) {
+    for (const name of Object.keys(args)) {
+        if (name !== "config" && !CONVERT_ALLOWED_CONFIG_KEYS.has(name)) {
+            throw new Error(`Unknown convert option --${name}.`);
+        }
+    }
     const { config, configDir } = loadConfig(
         Object.prototype.hasOwnProperty.call(args, "config") ? args["config"] : undefined,
         CONVERT_DEFAULT_CONFIG_FILENAME,
@@ -673,21 +636,19 @@ async function runConvert(args) {
     const typeSourceImport = resolveOption(args, config, configDir, "type-source-import");
     const typed = resolveBooleanOption(args, config, "typed");
     const cemPath = resolveOption(args, config, configDir, "cem");
-    const typeContractsPath = resolveOption(args, config, configDir, "type-contracts");
     const trustTypeContracts = resolveBooleanOption(args, config, "trust-type-contracts");
-    if (cemPath !== undefined || typeContractsPath !== undefined || trustTypeContracts) {
+    if (cemPath !== undefined || trustTypeContracts) {
         if (syntax !== "fast-v3-ts") {
             throw new Error("Component metadata and type contracts are only supported for syntax 'fast-v3-ts'.");
         }
-        if (cemPath === undefined && typeContractsPath === undefined) {
-            throw new Error("--trust-type-contracts requires --cem or --type-contracts.");
+        if (cemPath === undefined) {
+            throw new Error("--trust-type-contracts requires --cem.");
         }
     }
-    const inputPaths = [cemPath, typeContractsPath].filter(value => value !== undefined);
     const metadataOptions = {
-        contracts: readTypeContracts(cemPath, typeContractsPath),
+        contracts: readCemTypeContracts(cemPath),
         trust: trustTypeContracts,
-        inputs: inputPaths.flatMap(filename => [path.resolve(filename), fs.realpathSync(filename)]),
+        inputs: cemPath === undefined ? [] : [path.resolve(cemPath), fs.realpathSync(cemPath)],
     };
     const components = componentConfig(args, config);
     if (components !== undefined && syntax === "server-native") {
@@ -1175,7 +1136,6 @@ function writeConvertUsage() {
         '  --output="<path.json>" server-native artifact path (default: server.artifact.json).\n' +
         "  --overwrite           Replace an existing output file.\n" +
         '  --cem="<path.json>"    Component metadata from a Custom Elements Manifest.\n' +
-        '  --type-contracts="<path.json>"  Optional application guarantees/overrides.\n' +
         "  --trust-type-contracts         Permit guard removal using explicit guarantees.\n" +
         '  --config="<path>"      Path to a fast-convert config JSON file.\n' +
         '                         Defaults to "fast-convert.config.json" in the\n' +
