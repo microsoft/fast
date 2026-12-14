@@ -25,10 +25,9 @@ Standard CEM lacks field requiredness, so unknown presence guarantees retain
 guards. Defaults never prove nullability/presence; source-type
 imports remain annotations only. See the [component metadata guide](./docs/component-metadata.md).
 
-Native event argument typing is independent of CEM. The Rust TypeScript converter
-selects DOM event maps from element tags and namespaces and emits an erased
-conditional lookup with an `Event` fallback. No new CLI option, event metadata
-consumer or runtime wrapper is involved.
+Native event argument typing belongs to the Rust TypeScript converter. It selects
+DOM event maps from element tags and namespaces and emits an erased conditional
+lookup with an `Event` fallback.
 
 `server.js` exposes build-time `compileServerArtifact` and
 `writeServerArtifact`. Compiler WASM delegates HTML parsing, metadata validation,

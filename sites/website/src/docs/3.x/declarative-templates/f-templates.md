@@ -173,7 +173,7 @@ its component source type.
 
 Unknown events, including custom events, fall back to `Event` unless the
 applicable DOM event map is explicitly augmented with a custom event type.
-This needs no CEM input, TypeScript assertion in authored HTML or component wrapper.
+Authored HTML needs no TypeScript assertions or component wrappers.
 Generated assertions are erased: the original event, handler return value and
 default-prevention behavior are unchanged.
 

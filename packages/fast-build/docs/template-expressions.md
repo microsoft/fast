@@ -51,8 +51,8 @@ differences and the unresolved behavior choices are tracked in
 
 ## Event argument types
 
-`fast-v3-ts` types `$e` and `$c.event` using the bound element's DOM event map,
-independently of CEM input. For example, authored HTML needs no assertion:
+`fast-v3-ts` types `$e` and `$c.event` using the bound element's DOM event map.
+For example, authored HTML needs no assertion:
 
 ```html
 <slot name="close" @click="{clickHandler($e)}"></slot>
@@ -80,8 +80,8 @@ declare global {
 }
 ```
 
-Include those declarations in the application compilation. CEM event declarations
-are not consumed. Handler parameter compatibility is still checked when compiling
+Include those declarations in the application compilation.
+Handler parameter compatibility is still checked when compiling
 the generated template with its component source type. The assertion changes no
 runtime behavior: the original event, handler return value, and FAST's default
 prevention rule (allow the default only when the handler returns `true`) are preserved.

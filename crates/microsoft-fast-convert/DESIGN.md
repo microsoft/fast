@@ -242,8 +242,8 @@ Map references are global-qualified to avoid source-type shadowing.
 The scanner tracks HTML, SVG and MathML insertion contexts through nested tags,
 integration points and transparent repeat/when bodies. Tag/namespace selection
 chooses the applicable DOM map, including specialized HTML and SVG root maps;
-event-name/type pairs are never maintained in Rust. DOM declaration merging can
-provide custom event types without adding CEM event consumers.
+event-name/type pairs are never maintained in Rust. DOM declaration merging
+supplies explicit custom event types.
 The assertion is erased by TypeScript; invocation, event identity, return values
 and default prevention stay owned by the existing FAST event binding.
 
