@@ -98,6 +98,16 @@ fn invalid_repeat_value_is_rejected() {
 }
 
 #[test]
+fn invalid_repeat_key_path_is_rejected() {
+    let input = fast_template(
+        r#"<template><f-repeat value="{{item in items}}" key="item..id"></f-repeat></template>"#,
+    );
+    let err = convert_template(&input, "fast-v3-ts").unwrap_err();
+    assert!(matches!(err, ConvertError::UnsupportedExpression { .. }));
+    assert!(err.to_string().contains("item property path"));
+}
+
+#[test]
 fn missing_when_value_is_rejected() {
     let input = fast_template(r#"<template><f-when>Shown</f-when></template>"#);
     let err = convert_template(&input, "fast-v3-ts").unwrap_err();

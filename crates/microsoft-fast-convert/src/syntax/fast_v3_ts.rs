@@ -4,8 +4,8 @@ use crate::expression::{
     event_handler_to_arrow, expression_to_arrow, is_path, parse_repeat_expression, RepeatScope,
 };
 use crate::html::{
-    find_matching_close, find_tag_end, is_self_closing_tag, parse_attributes, read_tag_name,
-    ParsedAttribute,
+    find_matching_close, find_tag_end, is_self_closing_tag, parse_attributes, read_attribute_value,
+    read_tag_name, ParsedAttribute,
 };
 use crate::syntax::SyntaxMetadata;
 use crate::ConvertOptions;
@@ -298,6 +298,27 @@ fn convert_repeat(
     let expr = required_binding_value(open_tag, "f-repeat", template, start)?;
     let (alias, source) = parse_repeat_expression(&expr, template, start)?;
     let selector = expression_to_arrow(&source, scopes, template, start)?;
+    let options = if let Some(path) = read_attribute_value(open_tag, "key") {
+        if !path.split('.').all(|segment| {
+            !segment.is_empty()
+                && segment
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$'))
+        }) {
+            return Err(ConvertError::UnsupportedExpression {
+                expr: path,
+                reason: "an f-repeat key must be a non-empty item property path".to_string(),
+                context: template_context(template, start),
+            });
+        }
+        let access = path
+            .split('.')
+            .map(|segment| format!("?.[\"{segment}\"]"))
+            .collect::<String>();
+        format!(", {{ key: item => item{access} }}")
+    } else {
+        String::new()
+    };
     let (close_start, close_end) =
         find_matching_close(template, start, "f-repeat").ok_or_else(|| {
             ConvertError::UnclosedElement {
@@ -313,7 +334,7 @@ fn convert_repeat(
     state.repeat = true;
 
     Ok((
-        format!("${{repeat({selector}, x => html`{inner}`)}}"),
+        format!("${{repeat({selector}, x => html`{inner}`{options})}}"),
         close_end,
     ))
 }

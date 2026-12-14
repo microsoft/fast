@@ -207,6 +207,9 @@ non-ASCII text starts immediately after a tag or binding.
 
 Repeat bodies use the same local alias mapping as FAST declarative templates: `{{item.name}}` inside `item in items` becomes `x => x.name`. Event handlers inside repeats map root handlers through FAST's repeat context chain (`c.parent`, `c.parentContext.parent`, and so on).
 
+The `f-repeat` `key` attribute is parsed separately from binding expressions.
+It emits a null-safe item-relative selector in the third argument to `repeat()`.
+
 Literal template content is escaped for TypeScript template literals by escaping backticks, literal `${` sequences, and backslashes.
 
 Triple-brace content bindings emit a `div` with an `innerHTML` property binding,
