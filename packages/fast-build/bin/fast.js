@@ -975,10 +975,11 @@ function readComponentTemplate(component) {
 }
 
 function protectComponentInputs(outputs, inputs) {
-    const authored = new Set(inputs);
+    // Match fs.promises.realpath, including Windows short-name expansion.
+    const authored = new Set(inputs.flatMap(input => [input, fs.realpathSync.native(input)]));
     for (const output of outputs) {
         if (authored.has(path.resolve(output)) ||
-            (fs.existsSync(output) && authored.has(fs.realpathSync(output)))) {
+            (fs.existsSync(output) && authored.has(fs.realpathSync.native(output)))) {
             throw new Error(`Output paths must not replace authored component inputs: ${output}`);
         }
     }

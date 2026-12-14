@@ -533,6 +533,43 @@ test("CLI rejects unsupported targets and protects CEM files through output alia
     assert.notEqual(componentFailure.status, 0);
     assert.match(componentFailure.stderr, /input/i);
     assert.equal(fs.readFileSync(componentMetadata, "utf8"), cem);
+
+    fs.symlinkSync(
+        path.join(directory, "generated"),
+        path.join(directory, "alias"),
+        "junction",
+    );
+    componentConfig.cem = "./alias/my-card.template.ts";
+    fs.writeFileSync(
+        path.join(directory, "fast-convert.config.json"),
+        JSON.stringify(componentConfig),
+    );
+    const preload = path.join(directory, "legacy-realpath.cjs");
+    // Model Windows short paths retained by JS realpath but expanded by native realpath.
+    fs.writeFileSync(
+        preload,
+        `const fs = require("node:fs");
+const path = require("node:path");
+const original = fs.realpathSync;
+const alias = ${JSON.stringify(path.join("alias", "my-card.template.ts"))};
+fs.realpathSync = Object.assign((filename, ...args) =>
+    typeof filename === "string" && path.resolve(filename).endsWith(path.sep + alias)
+        ? path.resolve(filename)
+        : original(filename, ...args), { native: original.native });
+`,
+    );
+    const aliasFailure = spawnSync(
+        process.execPath,
+        ["--require", preload, bin, "convert", "--overwrite"],
+        { cwd: directory, encoding: "utf8" },
+    );
+    assert.notEqual(aliasFailure.status, 0);
+    assert.match(
+        aliasFailure.stderr,
+        /Output paths must not replace authored component inputs/,
+    );
+    assert.equal(fs.readFileSync(componentMetadata, "utf8"), cem);
+
     for (const syntax of ["server-native", "webui-prerelease"]) {
         const unsupported = spawnSync(
             process.execPath,
