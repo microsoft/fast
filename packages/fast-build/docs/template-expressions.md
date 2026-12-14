@@ -49,6 +49,43 @@ native SSR, browser declarative parsing, and generated JavaScript. Those
 differences and the unresolved behavior choices are tracked in
 [issue #7890](https://github.com/microsoft/fast/issues/7890).
 
+## Event argument types
+
+`fast-v3-ts` types `$e` and `$c.event` using the bound element's DOM event map.
+For example, authored HTML needs no assertion:
+
+```html
+<slot name="close" @click="{clickHandler($e)}"></slot>
+```
+
+The generated module includes a private conditional type and passes
+`c.event as DOMEventFor<globalThis.HTMLElementEventMap, "click">` to the handler:
+
+```ts
+type DOMEventFor<TMap, TName extends string> =
+    TName extends keyof TMap ? TMap[TName] : globalThis.Event;
+```
+
+Known event names follow the application's TypeScript DOM library, not a converter
+table of event-name/type pairs. HTML media, body and frameset elements use their
+specialized maps; SVG and MathML namespaces and their HTML integration points are
+also respected. Unknown names, including unregistered custom events, use `Event`.
+Declaration merging on the applicable DOM event map supplies explicit custom typing:
+
+```ts
+declare global {
+    interface HTMLElementEventMap {
+        "item-selected": CustomEvent<{ id: string }>;
+    }
+}
+```
+
+Include those declarations in the application compilation.
+Handler parameter compatibility is still checked when compiling
+the generated template with its component source type. The assertion changes no
+runtime behavior: the original event, handler return value, and FAST's default
+prevention rule (allow the default only when the handler returns `true`) are preserved.
+
 ## Quoted-string validation limits
 
 Expression validation rejects the substrings `?.`, `[`, `]`, and `=>` before

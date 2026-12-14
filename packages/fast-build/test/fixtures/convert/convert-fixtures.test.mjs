@@ -91,13 +91,16 @@ function assertFastV3TsOutput(output) {
     assertIncludes(output, '${ref("root")}');
     assertIncludes(output, '${children("children")}');
     assertIncludes(output, '${slotted("slottedNodes")}');
-    assertIncludes(output, '@click="${(x, c) => x.handleRoot(c.event, c)}"');
+    assertIncludes(
+        output,
+        '@click="${(x, c) => x.handleRoot(c.event as DOMEventFor<globalThis.HTMLElementEventMap, "click">, c)}"',
+    );
     assertIncludes(output, "${repeat(x => x.items, x => html`");
     assertIncludes(output, "${when(x => x?.visible, html`");
     assertIncludes(output, "${repeat(x => x?.children, x => html`");
     assertIncludes(
         output,
-        '@click="${(x, c) => c.parentContext.parent.handleChild(c.event, c, x?.id)}"',
+        '@click="${(x, c) => c.parentContext.parent.handleChild(c.event as DOMEventFor<globalThis.HTMLElementEventMap, "click">, c, x?.id)}"',
     );
     assertIncludes(output, "Literal \\${ sequence, \\`backtick\\`, and \\\\ backslash");
     assert.equal(output.includes("<f-repeat"), false);

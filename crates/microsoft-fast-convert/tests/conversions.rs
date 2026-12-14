@@ -166,8 +166,91 @@ fn fast_v3_ts_converts_event_e_and_c_arguments() {
 
     assert_eq!(
         output.output,
-        "import { html } from \"@microsoft/fast-element/html.js\";\n\nexport const template = html`<template><button @click=\"${(x, c) => x.handleClick(c.event)}\" @mouseover=\"${(x, c) => x.handleOver(c)}\"></button></template>`;\n"
+        "import { html } from \"@microsoft/fast-element/html.js\";\n\ntype DOMEventFor<TMap, TName extends string> =\n    TName extends keyof TMap ? TMap[TName] : globalThis.Event;\n\nexport const template = html`<template><button @click=\"${(x, c) => x.handleClick(c.event as DOMEventFor<globalThis.HTMLElementEventMap, \"click\">)}\" @mouseover=\"${(x, c) => x.handleOver(c)}\"></button></template>`;\n"
     );
+}
+
+#[test]
+fn fast_v3_ts_selects_element_event_maps_through_nested_template_scopes() {
+    for (body, map) in [
+        (
+            r#"<slot @custom="{handle($e)}"></slot>"#,
+            "HTMLElementEventMap",
+        ),
+        (
+            r#"<audio @custom="{handle($e)}"></audio>"#,
+            "HTMLMediaElementEventMap",
+        ),
+        (
+            r#"<VIDEO @custom="{handle($e)}"></VIDEO>"#,
+            "HTMLVideoElementEventMap",
+        ),
+        (
+            r#"<body @custom="{handle($e)}"></body>"#,
+            "HTMLBodyElementEventMap",
+        ),
+        (
+            r#"<frameset @custom="{handle($e)}"></frameset>"#,
+            "HTMLFrameSetElementEventMap",
+        ),
+        (
+            r#"<svg @custom="{handle($e)}"></svg>"#,
+            "SVGSVGElementEventMap",
+        ),
+        (
+            r#"<svg><g @custom="{handle($e)}"></g></svg>"#,
+            "SVGElementEventMap",
+        ),
+        (
+            r#"<svg><foreignObject><video @custom="{handle($e)}"></video></foreignObject></svg>"#,
+            "HTMLVideoElementEventMap",
+        ),
+        (
+            r#"<svg><foreignObject></foreignObject><a @custom="{handle($e)}"></a></svg>"#,
+            "SVGElementEventMap",
+        ),
+        (
+            r#"<svg><f-when value="{{shown}}"><g @custom="{handle($e)}"></g></f-when></svg>"#,
+            "SVGElementEventMap",
+        ),
+        (
+            r#"<svg><f-repeat value="{{item in items}}"><g @custom="{handle($e)}"></g></f-repeat></svg>"#,
+            "SVGElementEventMap",
+        ),
+        (
+            r#"<math><mi @custom="{handle($e)}"></mi></math>"#,
+            "MathMLElementEventMap",
+        ),
+        (
+            r#"<math><mtext><span @custom="{handle($e)}"></span></mtext></math>"#,
+            "HTMLElementEventMap",
+        ),
+        (
+            r#"<math><mtext><mglyph @custom="{handle($e)}"></mglyph></mtext></math>"#,
+            "MathMLElementEventMap",
+        ),
+        (
+            r#"<math><annotation-xml encoding="application/xhtml+xml"><video @custom="{handle($e)}"></video></annotation-xml></math>"#,
+            "HTMLVideoElementEventMap",
+        ),
+        (
+            r#"<math><annotation-xml><svg @custom="{handle($e)}"></svg></annotation-xml></math>"#,
+            "SVGSVGElementEventMap",
+        ),
+    ] {
+        let output = convert_template(
+            &fast_template(&format!("<template>{body}</template>")),
+            "fast-v3-ts",
+        )
+        .unwrap()
+        .output;
+        assert!(
+            output.contains(&format!(
+                "c.event as DOMEventFor<globalThis.{map}, \"custom\">"
+            )),
+            "{body}: {output}"
+        );
+    }
 }
 
 #[test]
@@ -222,10 +305,15 @@ fn fast_v3_ts_preserves_execution_context_paths() {
         r#"<template><button @click="{handle($c.event)}"></button><f-repeat value="{{item in items}}"><b>{{$c.parent.title}}</b><button @click="{$c.parent.handle($c.event)}"></button></f-repeat></template>"#,
     );
     let output = convert_template(&input, "fast-v3-ts").unwrap().output;
-    assert!(output.contains("(x, c) => x.handle(c.event)"), "{output}");
+    assert!(
+        output.contains(
+            "(x, c) => x.handle(c.event as DOMEventFor<globalThis.HTMLElementEventMap, \"click\">)"
+        ),
+        "{output}"
+    );
     assert!(output.contains("(x, c) => c.parent?.title"), "{output}");
     assert!(
-        output.contains("(x, c) => c.parent.handle(c.event)"),
+        output.contains("(x, c) => c.parent.handle(c.event as DOMEventFor<globalThis.HTMLElementEventMap, \"click\">)"),
         "{output}"
     );
 }
@@ -239,7 +327,7 @@ fn fast_v3_ts_maps_nested_repeat_event_parent_chain() {
 
     assert_eq!(
         output.output,
-        "import { html } from \"@microsoft/fast-element/html.js\";\nimport { repeat } from \"@microsoft/fast-element/repeat.js\";\n\nexport const template = html`<template>${repeat(x => x.items, x => html`${repeat(x => x?.children, x => html`<button @click=\"${(x, c) => c.parentContext.parent.handleClick(c.event)}\">${x => x?.name}</button>`)}`)}</template>`;\n"
+        "import { html } from \"@microsoft/fast-element/html.js\";\nimport { repeat } from \"@microsoft/fast-element/repeat.js\";\n\ntype DOMEventFor<TMap, TName extends string> =\n    TName extends keyof TMap ? TMap[TName] : globalThis.Event;\n\nexport const template = html`<template>${repeat(x => x.items, x => html`${repeat(x => x?.children, x => html`<button @click=\"${(x, c) => c.parentContext.parent.handleClick(c.event as DOMEventFor<globalThis.HTMLElementEventMap, \"click\">)}\">${x => x?.name}</button>`)}`)}</template>`;\n"
     );
 }
 

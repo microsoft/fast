@@ -93,10 +93,11 @@ pub(crate) fn expression_to_arrow(
 
 pub(crate) fn event_handler_to_arrow(
     value: &str,
+    event_type: &str,
     scopes: &BindingContext<'_>,
     context: &str,
     at: usize,
-) -> Result<String, ConvertError> {
+) -> Result<(String, bool), ConvertError> {
     let expr = value.trim();
     let open = expr
         .find('(')
@@ -123,15 +124,19 @@ pub(crate) fn event_handler_to_arrow(
     }
 
     let args = &expr[open + 1..expr.len() - 1];
+    let mut uses_event_type = false;
     let converted_args = split_arguments(args)
         .into_iter()
-        .map(|arg| event_argument_to_js(arg, scopes, context, at))
+        .map(|arg| event_argument_to_js(arg, event_type, &mut uses_event_type, scopes, context, at))
         .collect::<Result<Vec<_>, _>>()?;
 
-    Ok(format!(
-        "(x, c) => {}({})",
-        event_handler_target(path, scopes, context, at)?,
-        converted_args.join(", ")
+    Ok((
+        format!(
+            "(x, c) => {}({})",
+            event_handler_target(path, scopes, context, at)?,
+            converted_args.join(", ")
+        ),
+        uses_event_type,
     ))
 }
 
@@ -359,6 +364,8 @@ fn event_handler_target(
 
 fn event_argument_to_js(
     arg: &str,
+    event_type: &str,
+    uses_event_type: &mut bool,
     scopes: &BindingContext<'_>,
     context: &str,
     at: usize,
@@ -366,7 +373,10 @@ fn event_argument_to_js(
     let arg = arg.trim();
     match arg {
         "" => Ok(String::new()),
-        "$e" => Ok("c.event".to_string()),
+        "$e" | "$c.event" => {
+            *uses_event_type = true;
+            Ok(format!("c.event as {event_type}"))
+        }
         "$c" => Ok("c".to_string()),
         _ if is_path(arg) && !scopes.repeats.is_empty() => path_to_js(arg, scopes, context, at),
         _ => expression_to_js(arg, scopes, context, at),

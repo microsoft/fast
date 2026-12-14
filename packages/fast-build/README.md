@@ -167,6 +167,12 @@ SSR resolves `$c.parent` data and nested `parentContext` traversals inside repea
 contexts and DOM events themselves remain client objects, not server JSON state.
 Positioning fields follow declarative repeats' default non-positioning behavior.
 
+For TypeScript output, `$e` and `$c.event` use the element's DOM event map, preserving
+native handler types without assertions in authored HTML. Unknown/custom events
+fall back to `Event` unless the DOM map is explicitly augmented. Event identity,
+handler returns and default prevention are unchanged. See
+[event argument types](./docs/template-expressions.md#event-argument-types).
+
 ### Browser hydration and client-only styles
 
 The server nonce authorizes generated HTML, not future DOM operations. Hydration

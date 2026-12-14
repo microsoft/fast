@@ -22,6 +22,12 @@ The `fast-v3-ts` target preserves explicit `$c` paths, including `$c.parent.titl
 `$c.parent.handle($c.event)`. These refer to FAST's execution context, not a `$c`
 property on the source object.
 
+Event arguments `$e` and `$c.event` receive type-only assertions resolved from the
+element's DOM event map. Known events follow the application's TypeScript DOM
+library; unknown events fall back to `Event` unless the map declares custom typing.
+No authored assertions, component wrappers, or runtime event changes are required.
+See [event argument types](../../packages/fast-build/docs/template-expressions.md#event-argument-types).
+
 Inside a repeat, the current alias (for example `item.name`) selects the item.
 Other paths (for example `title`) select the component source, including nested
 repeats. To access an ancestor item, use an explicit `$c.parent` path rather than
