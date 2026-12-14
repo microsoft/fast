@@ -47,6 +47,22 @@ export interface FastBuildError extends Error {
     length?: number;
     templateName?: string;
 }
+
+/** Explicit runtime guarantees; defaults are initialization metadata only. */
+export interface TypeContract {
+    type?: "unknown" | "object" | "array" | "string" | "number" | "boolean";
+    nullable?: boolean;
+    optional?: boolean;
+    properties?: Record<string, TypeContract>;
+    items?: TypeContract;
+    default?: unknown;
+}
+
+/** Language-independent contracts keyed by the authored f-template name. */
+export interface TypeContracts {
+    version: 1;
+    components: Record<string, TypeContract>;
+}
 "#;
 
 /// The wasm-facing result of a successful template conversion: the converted
@@ -113,6 +129,8 @@ pub fn convert_stylesheet(
 /// matching `import type` statement (`type_source_import`) for `fast-v3-ts`
 /// output. Both are only honored for the `fast-v3-ts` syntax; `type_source`
 /// must be provided when `type_source_import` is.
+/// `type_contracts` is a JSON contract; it only refines output when
+/// `trust_type_contracts` is explicitly true.
 #[wasm_bindgen]
 pub fn convert_template_with_options(
     template: &str,
@@ -120,11 +138,19 @@ pub fn convert_template_with_options(
     type_source: Option<String>,
     type_source_import: Option<String>,
     typed: Option<bool>,
+    type_contracts: Option<String>,
+    trust_type_contracts: Option<bool>,
 ) -> Result<ConvertResult, JsValue> {
     let options = ConvertOptions {
         typed: typed.unwrap_or(false),
         type_source,
         type_source_import,
+        type_contracts: type_contracts
+            .as_deref()
+            .map(crate::TypeContracts::from_json)
+            .transpose()
+            .map_err(convert_error)?,
+        trust_type_contracts: trust_type_contracts.unwrap_or(false),
     };
     crate::convert_template_with_options(template, syntax, &options)
         .map(ConvertResult::from)

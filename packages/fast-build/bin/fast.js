@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const { randomUUID } = require("node:crypto");
 const { resolveComponentSources } = require("../component-sources.js");
+const { deriveMetadata } = require("../cem.js");
 
 const BUILD_WASM_MODULE = path.join(__dirname, "../wasm/microsoft_fast_build.js");
 const CONVERT_WASM_MODULE = path.join(
@@ -36,9 +37,10 @@ const CONVERT_ALLOWED_CONFIG_KEYS = new Set([
     "overwrite",
     "type-source",
     "type-source-import",
+    "cem",
 ]);
 const CONVERT_BOOLEAN_CONFIG_KEYS = new Set(["overwrite", "typed"]);
-const CONFIG_PATH_KEYS = new Set(["entry", "state", "output", "templates", "server-artifact", "native-addon"]);
+const CONFIG_PATH_KEYS = new Set(["entry", "state", "output", "templates", "server-artifact", "native-addon", "cem"]);
 
 /** @typedef {import("../component-sources.js").ComponentSource} ComponentSource */
 /** @typedef {import("../component-sources.js").ResolvedComponentSource} ResolvedComponentSource */
@@ -549,6 +551,7 @@ function runConvertBatch(
     typeSource,
     typeSourceImport,
     typed,
+    metadataOptions,
 ) {
     const patterns = templatesArg.split(",").map((p) => p.trim());
     const seen = new Set();
@@ -572,12 +575,15 @@ function runConvertBatch(
     for (const file of files) {
         const output = resolveConvertOutput(file, syntax, outputArg, syntaxMetadata);
         validateConvertOutput(output, syntax, overwrite, syntaxMetadata);
+        protectComponentInputs([output], metadataOptions.inputs);
         const result = wasm.convert_template_with_options(
             fs.readFileSync(file, "utf8"),
             syntax,
             typeSource,
             typeSourceImport,
             typed || undefined,
+            metadataOptions.contracts,
+            metadataOptions.trust || undefined,
         );
         for (const warning of result.warnings) {
             process.stderr.write(`Warning: ${warning}\n`);
@@ -595,7 +601,25 @@ function runConvertBatch(
     process.stdout.write(`Converted ${convertedCount} template(s).\n`);
 }
 
+function readCemTypeContracts(cemPath) {
+    if (cemPath === undefined) return undefined;
+    const metadata = deriveMetadata(JSON.parse(fs.readFileSync(cemPath, "utf8")));
+    return JSON.stringify({
+        version: 1,
+        components: Object.fromEntries(
+            Object.values(metadata).map(component => [
+                component.tagName, component.typeContract,
+            ]),
+        ),
+    });
+}
+
 async function runConvert(args) {
+    for (const name of Object.keys(args)) {
+        if (name !== "config" && !CONVERT_ALLOWED_CONFIG_KEYS.has(name)) {
+            throw new Error(`Unknown convert option --${name}.`);
+        }
+    }
     const { config, configDir } = loadConfig(
         Object.prototype.hasOwnProperty.call(args, "config") ? args["config"] : undefined,
         CONVERT_DEFAULT_CONFIG_FILENAME,
@@ -610,6 +634,15 @@ async function runConvert(args) {
     const typeSource = resolveOption(args, config, configDir, "type-source");
     const typeSourceImport = resolveOption(args, config, configDir, "type-source-import");
     const typed = resolveBooleanOption(args, config, "typed");
+    const cemPath = resolveOption(args, config, configDir, "cem");
+    if (cemPath !== undefined && syntax !== "fast-v3-ts") {
+        throw new Error("Component metadata is only supported for syntax 'fast-v3-ts'.");
+    }
+    const metadataOptions = {
+        contracts: readCemTypeContracts(cemPath),
+        trust: cemPath !== undefined,
+        inputs: cemPath === undefined ? [] : [path.resolve(cemPath), fs.realpathSync(cemPath)],
+    };
     const components = componentConfig(args, config);
     if (components !== undefined && syntax === "server-native") {
         if (typed) {
@@ -704,7 +737,7 @@ async function runConvert(args) {
             throw new Error("Component conversion uses each component's generated directory, not output.");
         }
         await convertComponents(components, configDir || process.cwd(), syntax,
-            overwrite, wasm, syntaxMetadata[syntax]);
+            overwrite, wasm, syntaxMetadata[syntax], metadataOptions);
         return;
     }
 
@@ -723,6 +756,7 @@ async function runConvert(args) {
         typeSource,
         typeSourceImport,
         typed,
+        metadataOptions,
     );
 }
 
@@ -974,7 +1008,7 @@ function writeComponentOutput(output, content) {
     }
 }
 
-async function convertComponents(components, baseDir, syntax, overwrite, wasm, metadata) {
+async function convertComponents(components, baseDir, syntax, overwrite, wasm, metadata, metadataOptions) {
     if (components.length === 0) {
         throw new Error("Conversion requires at least one configured component.");
     }
@@ -998,6 +1032,7 @@ async function convertComponents(components, baseDir, syntax, overwrite, wasm, m
                 source, syntax, typescript ? component.className : undefined,
                 typescript ? component.typeSourceImport : undefined,
                 typescript || undefined,
+                metadataOptions.contracts, metadataOptions.trust || undefined,
             );
             try {
                 outputs.set(component.templateOutput, result.output);
@@ -1018,6 +1053,7 @@ async function convertComponents(components, baseDir, syntax, overwrite, wasm, m
             }
         }
     }
+    protectComponentInputs([...outputs.keys()], metadataOptions.inputs);
     for (const output of outputs.keys()) {
         checkComponentOutput(output, overwrite);
     }
@@ -1092,6 +1128,7 @@ function writeConvertUsage() {
         "                         importing browser classes at request time.\n" +
         '  --output="<path.json>" server-native artifact path (default: server.artifact.json).\n' +
         "  --overwrite           Replace an existing output file.\n" +
+        '  --cem="<path.json>"    Trusted component metadata from a Custom Elements Manifest.\n' +
         '  --config="<path>"      Path to a fast-convert config JSON file.\n' +
         '                         Defaults to "fast-convert.config.json" in the\n' +
         "                         current directory if it exists. File paths in\n" +
