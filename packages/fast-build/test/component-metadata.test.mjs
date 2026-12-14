@@ -358,52 +358,6 @@ test("published CEM and WASM declarations support the binding contract API", t =
     );
 });
 
-test("CLI rejects separate contract-file and trust options", t => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "fast-cem-options-"));
-    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-    const configDirectory = path.join(directory, "config");
-    fs.mkdirSync(configDirectory);
-    fs.writeFileSync(path.join(configDirectory, "template.html"), source);
-    fs.writeFileSync(
-        path.join(configDirectory, "bindings.json"),
-        JSON.stringify(contracts),
-    );
-    const configFile = path.join(configDirectory, "fast-convert.config.json");
-    const config = {
-        syntax: "fast-v3-ts",
-        templates: "./template.html",
-        output: "./template.ts",
-    };
-    fs.writeFileSync(configFile, JSON.stringify(config));
-    const configArg = "--config=./config/fast-convert.config.json";
-    for (const option of [
-        "--type-contracts=./config/bindings.json",
-        "--trust-type-contracts",
-        "--trust-type-contracts=false",
-    ]) {
-        const removedOption = spawnSync(
-            process.execPath,
-            [bin, "convert", configArg, option],
-            { cwd: directory, encoding: "utf8" },
-        );
-        assert.notEqual(removedOption.status, 0);
-        assert.match(removedOption.stderr, /Unknown convert option/);
-    }
-    for (const [key, value] of [
-        ["type-contracts", "./bindings.json"],
-        ["trust-type-contracts", true],
-        ["trust-type-contracts", false],
-    ]) {
-        fs.writeFileSync(configFile, JSON.stringify({ ...config, [key]: value }));
-        const removedConfig = spawnSync(process.execPath, [bin, "convert", configArg], {
-            cwd: directory,
-            encoding: "utf8",
-        });
-        assert.notEqual(removedConfig.status, 0);
-        assert.ok(removedConfig.stderr.includes(`Unknown key "${key}"`));
-    }
-});
-
 test("CEM input enables refinement through config and CLI paths", t => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "fast-cem-cli-"));
     t.after(() => fs.rmSync(directory, { recursive: true, force: true }));

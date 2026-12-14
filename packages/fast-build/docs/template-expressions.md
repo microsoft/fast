@@ -20,11 +20,12 @@ Numeric and dashed path segments remain unsupported. Expose a named property
 or a supported view-model path instead of relying on bracket access. A numeric
 literal such as `count > 0` is distinct from a numeric path segment.
 
-Converted data bindings guard missing/null intermediate values automatically;
+Converted data bindings guard missing/null intermediate values by default;
 authors still write `user.address.city`, not JavaScript optional chaining.
-Explicitly trusted [CEM-backed type contracts](./component-metadata.md) can omit individual
-guards when type, presence, and nullability are guaranteed. Metadata-only conversion
-keeps the default output, and defaults never establish those guarantees.
+Supplying `--cem` for CLI conversion opts into using
+[CEM-backed component metadata](./component-metadata.md) to omit individual guards
+when type, presence, and nullability are guaranteed. Missing guarantees retain
+their guards, and defaults never establish those guarantees.
 
 Inside `<f-repeat value="{{item in items}}">`, `item.name` selects the current
 item and other paths select the component source. Implicit ancestor aliases are
