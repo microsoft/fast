@@ -138,6 +138,12 @@ whose view indices have multiple digits. If structural edits and sorting occur
 before the same update flush, repeat refreshes from the final array state so
 added and removed items are not lost.
 
+## Array mutation reactivity
+
+`observerMap()` notifies array owners after removals as well as additions, so
+bindings to nested array lengths stay current. Mixed mutation resets also make
+new records observable before notifying owners.
+
 ## Export Sizes
 
 Bundle sizes for each tree-shakeable export are tracked in [`SIZES.md`](./SIZES.md) and regenerated on every build. See the [Export Sizes](https://www.fast.design/docs/3.x/resources/export-sizes/) documentation page for the latest numbers.
