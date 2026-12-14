@@ -2,6 +2,27 @@
   "name": "@microsoft/fast-element",
   "entries": [
     {
+      "date": "Mon, 14 Dec 2026 18:02:21 GMT",
+      "version": "3.1.4",
+      "tag": "@microsoft/fast-element_v3.1.4",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "96da822be32146c8110637f9ae54ef292304dbcf",
+            "comment": "Exercise trusted binding contracts in declarative browser fixtures."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "1480c003f55a8035d4f06c6e47252b7ca3318107",
+            "comment": "Record declarative fixture validation metadata."
+          }
+        ]
+      }
+    },
+    {
       "date": "Sun, 13 Dec 2026 03:28:09 GMT",
       "version": "3.1.4",
       "tag": "@microsoft/fast-element_v3.1.4",
