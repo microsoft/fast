@@ -28,6 +28,11 @@ item and other paths select the component source. Implicit ancestor aliases are
 not supported inside nested repeats. Use explicit execution-context paths such
 as `$c.parent.name` or `$c.parentContext.parent.title` instead.
 
+Use a literal `key="metadata.id"` on `<f-repeat>` to preserve item identity in
+the converted TypeScript template. This is a path relative to the item, with
+no repeat alias or binding delimiters. Unlike data-binding expressions, these
+paths accept numeric property segments such as `ids.0`.
+
 ## Expressions and calls
 
 Accepted syntax includes paths, quoted strings, numbers, `true`, `false`, `null`,

@@ -98,6 +98,17 @@ fn fast_v3_ts_converts_repeat() {
 }
 
 #[test]
+fn fast_v3_ts_converts_repeat_key_paths() {
+    let input = fast_template(
+        r#"<template><f-repeat key="metadata.id" value="{{group in groups}}"><f-repeat value="{{item in group.items}}" key="ids.0">{{item.label}}</f-repeat></f-repeat></template>"#,
+    );
+    let output = convert_template(&input, "fast-v3-ts").unwrap().output;
+
+    assert!(output.contains(r#"{ key: item => item?.["metadata"]?.["id"] }"#));
+    assert!(output.contains(r#"{ key: item => item?.["ids"]?.["0"] }"#));
+}
+
+#[test]
 fn fast_v3_ts_converts_when() {
     let input = fast_template(
         r#"<template><f-when value="{{isVisible && count > 0}}"><span>Shown</span></f-when></template>"#,
