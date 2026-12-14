@@ -9,6 +9,7 @@ fn typed_exports_preserve_source_generics_and_add_type_only_imports() {
         typed: true,
         type_source: Some("Card".into()),
         type_source_import: Some("./card.js".into()),
+        ..ConvertOptions::default()
     };
     let output = convert_template_with_options(source, "fast-v3-ts", &options)
         .unwrap()
@@ -53,6 +54,7 @@ fn typed_imports_handle_dotted_sources_and_name_collisions() {
                 typed: true,
                 type_source: Some(name.into()),
                 type_source_import: Some("./card.js".into()),
+                ..ConvertOptions::default()
             },
         )
         .unwrap()
