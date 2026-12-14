@@ -706,6 +706,120 @@ export function diagnostic(error: FastBuildError | ConvertError): [
     }
 });
 
+test("converted event arguments retain DOM event-map types and handler compatibility", () => {
+    const directory = fs.mkdtempSync(path.join(__dirname, ".plugin-events-"));
+    try {
+        fs.writeFileSync(
+            path.join(directory, "card.ts"),
+            `export interface Card {
+    click(event: PointerEvent): boolean;
+    key(event: KeyboardEvent): boolean;
+    unknown(event: Event): void;
+    custom(event: CustomEvent<{ value: number }>): void;
+    svgCustom(event: CustomEvent<{ svg: boolean }>): void;
+    mathCustom(event: CustomEvent<{ math: boolean }>): void;
+    encrypted(event: MediaEncryptedEvent): void;
+    picture(event: PictureInPictureEvent): void;
+    hash(event: HashChangeEvent): void;
+}
+export interface HTMLElementEventMap extends Card {}
+export interface DOMEventFor extends Card {}
+declare global {
+    interface HTMLElementEventMap {
+        "typed-custom": CustomEvent<{ value: number }>;
+    }
+    interface SVGElementEventMap {
+        "svg-custom": CustomEvent<{ svg: boolean }>;
+    }
+    interface MathMLElementEventMap {
+        "math-custom": CustomEvent<{ math: boolean }>;
+    }
+}
+`,
+        );
+        const valid = `
+<slot name="close" @click="{click($e)}"></slot>
+<button @click="{click($c.event)}" @keydown="{key($e)}"></button>
+<my-element @untyped-custom="{unknown($e)}" @typed-custom="{custom($e)}"></my-element>
+<div @constructor="{unknown($e)}" @__proto__="{unknown($e)}"></div>
+<audio @encrypted="{encrypted($e)}"></audio>
+<VIDEO @enterpictureinpicture="{picture($e)}"></VIDEO>
+<body @hashchange="{hash($e)}"></body>
+<frameset @hashchange="{hash($e)}"></frameset>
+<svg @hashchange="{hash($e)}">
+    <a @svg-custom="{svgCustom($e)}"></a>
+    <foreignObject><video @enterpictureinpicture="{picture($e)}"></video></foreignObject>
+    <g @svg-custom="{svgCustom($e)}"></g>
+</svg>
+<a @typed-custom="{custom($e)}"></a>
+<math @math-custom="{mathCustom($e)}">
+    <mtext><span @typed-custom="{custom($e)}"></span><input @keydown="{key($e)}"><mglyph @math-custom="{mathCustom($e)}"></mglyph></mtext>
+    <annotation-xml encoding="text/html"><video @enterpictureinpicture="{picture($e)}"></video></annotation-xml>
+</math>`;
+        const cases = [
+            ["valid", valid],
+            ["alias-collision", '<slot @click="{click($e)}"></slot>'],
+            ["click-keyboard", '<slot @click="{key($e)}"></slot>'],
+            ["keyboard-pointer", '<input @keydown="{click($e)}">'],
+            ["unknown-pointer", '<div @untyped-custom="{click($e)}"></div>'],
+            ["custom-keyboard", '<div @typed-custom="{key($e)}"></div>'],
+            ["non-media", '<div @encrypted="{encrypted($e)}"></div>'],
+            ["non-window", '<div @hashchange="{hash($e)}"></div>'],
+            ["non-svg", '<a @svg-custom="{svgCustom($e)}"></a>'],
+            ["non-math", '<span @math-custom="{mathCustom($e)}"></span>'],
+        ];
+        const files = cases.map(([name, body]) => {
+            const file = path.join(directory, `${name}.ts`);
+            fs.writeFileSync(
+                file,
+                convert.convert_template_with_options(
+                    `<f-template name="test-card"><template>${body}</template></f-template>`,
+                    "fast-v3-ts",
+                    name === "alias-collision" ? "DOMEventFor" : "HTMLElementEventMap",
+                    "./card.js",
+                    true,
+                ).output,
+            );
+            return file;
+        });
+        const program = typescript.createProgram(files, {
+            module: typescript.ModuleKind.ESNext,
+            moduleResolution: typescript.ModuleResolutionKind.Bundler,
+            target: typescript.ScriptTarget.ES2020,
+            strict: true,
+            noEmit: true,
+            skipLibCheck: true,
+            types: [],
+        });
+        const diagnostics = typescript.getPreEmitDiagnostics(program);
+        const unexpected = diagnostics.filter(
+            diagnostic =>
+                !diagnostic.file ||
+                !files.slice(2).includes(diagnostic.file.fileName) ||
+                diagnostic.code !== 2345,
+        );
+        assert.equal(
+            unexpected.length,
+            0,
+            unexpected
+                .map(diagnostic =>
+                    typescript.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+                )
+                .join("\n"),
+        );
+        for (const file of files.slice(2)) {
+            assert.equal(
+                diagnostics.filter(diagnostic => diagnostic.file?.fileName === file)
+                    .length,
+                1,
+                `${path.basename(file)} must reject its incompatible handler`,
+            );
+        }
+    } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+    }
+});
+
 test("typed CLI/config output emits declarations with isolatedDeclarations and explicit false overrides", () => {
     const directory = fs.mkdtempSync(path.join(__dirname, ".plugin-types-"));
     const cli = path.resolve(__dirname, "../bin/fast.js");
