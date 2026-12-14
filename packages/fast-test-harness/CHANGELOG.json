@@ -2,6 +2,36 @@
   "name": "@microsoft/fast-test-harness",
   "entries": [
     {
+      "date": "Mon, 14 Dec 2026 18:07:46 GMT",
+      "version": "0.8.3",
+      "tag": "@microsoft/fast-test-harness_v0.8.3",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "not available",
+            "comment": "Support FAST Build 0.25 while retaining compatibility with 0.24."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Mon, 14 Dec 2026 18:02:21 GMT",
+      "version": "0.8.2",
+      "tag": "@microsoft/fast-test-harness_v0.8.2",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "1480c003f55a8035d4f06c6e47252b7ca3318107",
+            "comment": "Synchronize FAST Build compatibility metadata."
+          }
+        ]
+      }
+    },
+    {
       "date": "Sun, 13 Dec 2026 03:28:09 GMT",
       "version": "0.8.2",
       "tag": "@microsoft/fast-test-harness_v0.8.2",
