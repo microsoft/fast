@@ -64,6 +64,7 @@ converter API, or source-map reconstruction from messages is needed.
 | `error.rs` | `ConvertError` variants and context helpers |
 | `html.rs` | Tag, attribute, and `<f-template>` scanning utilities |
 | `expression.rs` | Limited declarative expression conversion for TypeScript output |
+| `type_contracts.rs` | Versioned language-independent binding types, validation, and receiver guarantees |
 | `converter.rs` | Syntax selection and dispatch after shared `<f-template>` validation |
 | `syntax/mod.rs` | Shared syntax-target helpers and exported syntax metadata |
 | `syntax/webui.rs` | `webui-prerelease` conversion pass |
@@ -79,6 +80,32 @@ if the target never produces warnings), add the target's metadata (`name`, outpu
 `converter.rs`, and route the new `Syntax` variant to the module. The
 `@microsoft/fast-build` CLI reads the exported WASM metadata, so syntax names,
 output extensions, and default suffixes should be defined in Rust only.
+
+## Type contracts
+
+`ConvertOptions` accepts `type_contracts` and `trust_type_contracts` for
+`fast-v3-ts`. WASM appends optional JSON-string and boolean arguments without
+changing existing call sites. Serde validates contract version, known fields,
+object/array shapes, and bounded nesting, including untrusted contract-only calls.
+The 32-level type bound accommodates object/property wrappers within the JSON
+parser's default recursion limit; that parser limit remains enabled.
+When `trust_type_contracts` is true, the contract is selected by authored template name;
+missing entries retain existing null-safe output.
+
+`BindingContext` borrows the component contract and tracks each repeat alias's
+item contract. Repeat selectors are resolved before pushing the new alias, so
+shadowing does not change lookup. Explicit parent-data paths select enclosing
+item contracts or the component root; context traversal guards are preserved.
+Every emitted data access independently checks its receiver's known kind,
+`nullable: false`, and `optional: false`. Defaults are opaque metadata and
+never establish guarantees. Event-handler targets retain their existing call
+semantics; argument expressions share data-path lowering.
+
+CEM component metadata normalization belongs to Node, whose CLI
+projects only type contracts into this crate and sets trust when a CEM is supplied.
+Direct Rust/WASM callers control trust through their existing options. No source
+language, component loading, class introspection, or TypeScript compiler is
+required by the contracts. Source-type annotations do not supply runtime evidence.
 
 ## WebUI prerelease conversion
 
@@ -206,6 +233,19 @@ Literal-text scanning advances on UTF-8 character boundaries, including when
 non-ASCII text starts immediately after a tag or binding.
 
 Repeat bodies use the same local alias mapping as FAST declarative templates: `{{item.name}}` inside `item in items` becomes `x => x.name`. Event handlers inside repeats map root handlers through FAST's repeat context chain (`c.parent`, `c.parentContext.parent`, and so on).
+
+Event arguments `$e` and `$c.event` are asserted through a private conditional
+`DOMEventFor<TMap, TName>` alias, emitted only when used and renamed if the source
+type would shadow it. `keyof TMap` selects declared event keys; unknown keys,
+including inherited Object property names, resolve to `globalThis.Event`.
+Map references are global-qualified to avoid source-type shadowing.
+The scanner tracks HTML, SVG and MathML insertion contexts through nested tags,
+integration points and transparent repeat/when bodies. Tag/namespace selection
+chooses the applicable DOM map, including specialized HTML and SVG root maps;
+event-name/type pairs are never maintained in Rust. DOM declaration merging
+supplies explicit custom event types.
+The assertion is erased by TypeScript; invocation, event identity, return values
+and default prevention stay owned by the existing FAST event binding.
 
 Literal template content is escaped for TypeScript template literals by escaping backticks, literal `${` sequences, and backslashes.
 

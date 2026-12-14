@@ -1,6 +1,6 @@
 [package]
 name = "microsoft-fast-convert"
-version = "0.24.0"
+version = "0.25.0"
 edition = "2021"
 description = "Converter for FAST declarative HTML templates into WebUI prerelease HTML or FAST v3 TypeScript templates."
 license = "MIT"
@@ -14,6 +14,10 @@ categories = ["template-engine", "web-programming"]
 name = "microsoft_fast_convert"
 path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

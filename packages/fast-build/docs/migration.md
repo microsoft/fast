@@ -3,9 +3,9 @@
 Migration guides cover the current publish, not a permanent history of changes.
 For current APIs and behavior, see the [native artifact contract](./server-modules.md).
 
-## 0.24.0
+## 0.25.0
 
-- [Request-scoped styles and schema-3 artifact deployment](./migration/request-scoped-styles.md)
+No migrations are required for this publish.
 
 Existing schema-1 and schema-2 artifacts remain supported. See the
 [native hosting guide](./native-node-host.md) for deployment requirements.

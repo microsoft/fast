@@ -20,8 +20,12 @@ Numeric and dashed path segments remain unsupported. Expose a named property
 or a supported view-model path instead of relying on bracket access. A numeric
 literal such as `count > 0` is distinct from a numeric path segment.
 
-Converted data bindings guard missing/null intermediate values automatically;
+Converted data bindings guard missing/null intermediate values by default;
 authors still write `user.address.city`, not JavaScript optional chaining.
+Supplying `--cem` for CLI conversion opts into using
+[CEM-backed component metadata](./component-metadata.md) to omit individual guards
+when type, presence, and nullability are guaranteed. Missing guarantees retain
+their guards, and defaults never establish those guarantees.
 
 Inside `<f-repeat value="{{item in items}}">`, `item.name` selects the current
 item and other paths select the component source. Implicit ancestor aliases are
@@ -44,6 +48,43 @@ Accepted syntax does not imply identical comparison/coercion semantics across
 native SSR, browser declarative parsing, and generated JavaScript. Those
 differences and the unresolved behavior choices are tracked in
 [issue #7890](https://github.com/microsoft/fast/issues/7890).
+
+## Event argument types
+
+`fast-v3-ts` types `$e` and `$c.event` using the bound element's DOM event map.
+For example, authored HTML needs no assertion:
+
+```html
+<slot name="close" @click="{clickHandler($e)}"></slot>
+```
+
+The generated module includes a private conditional type and passes
+`c.event as DOMEventFor<globalThis.HTMLElementEventMap, "click">` to the handler:
+
+```ts
+type DOMEventFor<TMap, TName extends string> =
+    TName extends keyof TMap ? TMap[TName] : globalThis.Event;
+```
+
+Known event names follow the application's TypeScript DOM library, not a converter
+table of event-name/type pairs. HTML media, body and frameset elements use their
+specialized maps; SVG and MathML namespaces and their HTML integration points are
+also respected. Unknown names, including unregistered custom events, use `Event`.
+Declaration merging on the applicable DOM event map supplies explicit custom typing:
+
+```ts
+declare global {
+    interface HTMLElementEventMap {
+        "item-selected": CustomEvent<{ id: string }>;
+    }
+}
+```
+
+Include those declarations in the application compilation.
+Handler parameter compatibility is still checked when compiling
+the generated template with its component source type. The assertion changes no
+runtime behavior: the original event, handler return value, and FAST's default
+prevention rule (allow the default only when the handler returns `true`) are preserved.
 
 ## Quoted-string validation limits
 

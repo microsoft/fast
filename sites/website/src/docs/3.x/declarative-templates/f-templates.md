@@ -163,6 +163,20 @@ You can pass special arguments to event handlers:
 Event bindings use single curly braces `{...}` because they are client-only — the server does not need to evaluate them.
 :::
 
+When converting to TypeScript with FAST Build's `fast-v3-ts` target, `$e` and
+`$c.event` retain the event type from the element's applicable DOM event map.
+For example, `@click="{handleClick($e)}"` on a `<slot>` uses
+`HTMLElementEventMap["click"]`; keyboard bindings use their corresponding map keys.
+Types follow the application's TypeScript DOM library, and incompatible handler
+parameters remain compilation errors when the generated template is compiled with
+its component source type.
+
+Unknown events, including custom events, fall back to `Event` unless the
+applicable DOM event map is explicitly augmented with a custom event type.
+Authored HTML needs no TypeScript assertions or component wrappers.
+Generated assertions are erased: the original event, handler return value and
+default-prevention behavior are unchanged.
+
 ## Dot-Notation Paths
 
 Binding expressions support dot-notation for accessing nested properties:

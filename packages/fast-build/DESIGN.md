@@ -10,6 +10,25 @@ Node source integrations use the exported resolver and
 Build and Convert consume the same explicit `components` array as Test Harness;
 operation-specific requirements do not create another discovery schema.
 
+Browser conversion accepts CEM-backed component metadata through `--cem`, without
+changing the component-source identity contract. The reusable `deriveMetadata`
+adapter from `cem.js` normalizes a manifest once into `ComponentMetadata` entries
+keyed by tag name.
+Only type contracts have a consumer; attributes, events, slots and CSS do not
+gain behavior here. The CLI projects narrow language-independent `TypeContracts`
+into Rust, which owns validation and per-receiver path refinement.
+CEM is the CLI's only component metadata input and is protected from output
+replacement. Supplying or configuring `cem` opts into trusting its supported
+type guarantees; without CEM, output remains null-safe. The adapter reads a conservative
+type-text subset and local class references without loading modules.
+Standard CEM lacks field requiredness, so unknown presence guarantees retain
+guards. Defaults never prove nullability/presence; source-type
+imports remain annotations only. See the [component metadata guide](./docs/component-metadata.md).
+
+Native event argument typing belongs to the Rust TypeScript converter. It selects
+DOM event maps from element tags and namespaces and emits an erased conditional
+lookup with an `Event` fallback.
+
 `server.js` exposes build-time `compileServerArtifact` and
 `writeServerArtifact`. Compiler WASM delegates HTML parsing, metadata validation,
 expression lowering and artifact serialization to Rust. The resulting UTF-8 JSON

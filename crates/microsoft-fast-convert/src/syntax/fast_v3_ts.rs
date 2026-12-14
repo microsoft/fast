@@ -1,14 +1,15 @@
 use super::{required_binding_value, strip_single_brace, validate_directive_attrs};
 use crate::error::{template_context, ConvertError};
 use crate::expression::{
-    event_handler_to_arrow, expression_to_arrow, is_path, parse_repeat_expression, RepeatScope,
+    event_handler_to_arrow, expression_to_arrow, is_path, parse_repeat_expression, BindingContext,
+    RepeatScope,
 };
 use crate::html::{
-    find_matching_close, find_tag_end, is_self_closing_tag, parse_attributes, read_tag_name,
-    ParsedAttribute,
+    find_matching_close, find_tag_end, is_self_closing_tag, parse_attributes,
+    read_closing_tag_name, read_tag_name, ParsedAttribute,
 };
 use crate::syntax::SyntaxMetadata;
-use crate::ConvertOptions;
+use crate::{ConvertOptions, TypeContract};
 
 pub(crate) const METADATA: SyntaxMetadata = SyntaxMetadata {
     name: "fast-v3-ts",
@@ -16,7 +17,11 @@ pub(crate) const METADATA: SyntaxMetadata = SyntaxMetadata {
     suffix: ".template.ts",
 };
 
-pub(crate) fn convert(template: &str, options: &ConvertOptions) -> Result<String, ConvertError> {
+pub(crate) fn convert(
+    template: &str,
+    options: &ConvertOptions,
+    root: Option<&TypeContract>,
+) -> Result<String, ConvertError> {
     let type_source_root = options
         .type_source
         .as_deref()
@@ -27,9 +32,22 @@ pub(crate) fn convert(template: &str, options: &ConvertOptions) -> Result<String
         } else {
             "elements"
         },
+        event_type_helper: if type_source_root == Some("DOMEventFor") {
+            "_DOMEventFor"
+        } else {
+            "DOMEventFor"
+        },
         ..TsState::default()
     };
-    let body = convert_segment(template, &mut state, &[])?;
+    let body = convert_segment(
+        template,
+        &mut state,
+        &BindingContext {
+            root,
+            ..BindingContext::default()
+        },
+        ElementContext::Html,
+    )?;
 
     let mut output = String::new();
     let template_type = if type_source_root == Some("ElementViewTemplate") {
@@ -84,6 +102,12 @@ pub(crate) fn convert(template: &str, options: &ConvertOptions) -> Result<String
                 .next()
                 .expect("Type source was validated"),
             escape_js_string(type_source_import)
+        ));
+    }
+    if state.event_type {
+        output.push_str(&format!(
+            "\ntype {}<TMap, TName extends string> =\n    TName extends keyof TMap ? TMap[TName] : globalThis.Event;\n",
+            state.event_type_helper
         ));
     }
     output.push_str("\nexport const template");
@@ -151,17 +175,103 @@ struct TsState {
     slotted: bool,
     elements: bool,
     elements_helper: &'static str,
+    event_type: bool,
+    event_type_helper: &'static str,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ElementContext {
+    Html,
+    Svg,
+    MathMl,
+    MathMlText,
+    MathMlAnnotation,
+}
+
+impl ElementContext {
+    fn element(self, tag: &str) -> Self {
+        match self {
+            Self::Html => match tag {
+                "svg" => Self::Svg,
+                "math" => Self::MathMl,
+                _ => Self::Html,
+            },
+            Self::MathMlText if matches!(tag, "mglyph" | "malignmark") => Self::MathMl,
+            Self::MathMlText => Self::Html.element(tag),
+            Self::MathMlAnnotation if tag == "svg" => Self::Svg,
+            Self::MathMlAnnotation => Self::MathMl,
+            _ => self,
+        }
+    }
+
+    fn children(self, tag: &str, open_tag: &str) -> Self {
+        match (self, tag) {
+            (Self::Svg, "foreignobject" | "desc" | "title") => Self::Html,
+            (Self::MathMl, "mi" | "mo" | "mn" | "ms" | "mtext") => Self::MathMlText,
+            (Self::MathMl, "annotation-xml") => {
+                if parse_attributes(open_tag).iter().any(|attr| {
+                    attr.name.eq_ignore_ascii_case("encoding")
+                        && attr.value.as_deref().is_some_and(|value| {
+                            value.eq_ignore_ascii_case("text/html")
+                                || value.eq_ignore_ascii_case("application/xhtml+xml")
+                        })
+                }) {
+                    Self::Html
+                } else {
+                    Self::MathMlAnnotation
+                }
+            }
+            _ => self,
+        }
+    }
+
+    fn event_map(self, tag: &str) -> &'static str {
+        match (self, tag) {
+            (Self::Html, "body") => "HTMLBodyElementEventMap",
+            (Self::Html, "frameset") => "HTMLFrameSetElementEventMap",
+            (Self::Html, "audio") => "HTMLMediaElementEventMap",
+            (Self::Html, "video") => "HTMLVideoElementEventMap",
+            (Self::Html, _) => "HTMLElementEventMap",
+            (Self::Svg, "svg") => "SVGSVGElementEventMap",
+            (Self::Svg, _) => "SVGElementEventMap",
+            _ => "MathMLElementEventMap",
+        }
+    }
+
+    fn is_void(self, tag: &str) -> bool {
+        self == Self::Html
+            && matches!(
+                tag,
+                "area"
+                    | "base"
+                    | "br"
+                    | "col"
+                    | "embed"
+                    | "hr"
+                    | "img"
+                    | "input"
+                    | "link"
+                    | "meta"
+                    | "param"
+                    | "source"
+                    | "track"
+                    | "wbr"
+            )
+    }
 }
 
 fn convert_segment(
     template: &str,
     state: &mut TsState,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
+    namespace: ElementContext,
 ) -> Result<String, ConvertError> {
     let mut out = String::with_capacity(template.len());
     let mut pos = 0usize;
+    let mut parents: Vec<(String, ElementContext)> = Vec::new();
 
     while pos < template.len() {
+        let context = parents.last().map_or(namespace, |(_, context)| *context);
         if let Some(end) = crate::html::style_element_end(template, pos) {
             out.push_str(&escape_ts_literal_with_carriage_returns(
                 &template[pos..end],
@@ -211,6 +321,14 @@ fn convert_segment(
             let tag_end = find_tag_end(template, pos).ok_or_else(|| ConvertError::UnclosedTag {
                 context: template_context(template, pos),
             })?;
+            if let Some(tag) = read_closing_tag_name(template, pos) {
+                if let Some(index) = parents
+                    .iter()
+                    .rposition(|(name, _)| name.eq_ignore_ascii_case(&tag))
+                {
+                    parents.truncate(index);
+                }
+            }
             out.push_str(&escape_ts_literal(&template[pos..tag_end]));
             pos = tag_end;
             continue;
@@ -220,13 +338,15 @@ fn convert_segment(
             if let Some(tag_name) = read_tag_name(template, pos) {
                 match tag_name.as_str() {
                     "f-repeat" => {
-                        let (converted, next) = convert_repeat(template, pos, state, scopes)?;
+                        let (converted, next) =
+                            convert_repeat(template, pos, state, scopes, context)?;
                         out.push_str(&converted);
                         pos = next;
                         continue;
                     }
                     "f-when" => {
-                        let (converted, next) = convert_when(template, pos, state, scopes)?;
+                        let (converted, next) =
+                            convert_when(template, pos, state, scopes, context)?;
                         out.push_str(&converted);
                         pos = next;
                         continue;
@@ -238,7 +358,15 @@ fn convert_segment(
                         });
                     }
                     _ => {
-                        let (tag, next) = convert_open_tag(template, pos, state, scopes)?;
+                        let normalized = tag_name.to_ascii_lowercase();
+                        let namespace = context.element(&normalized);
+                        let (tag, next) =
+                            convert_open_tag(template, pos, state, scopes, namespace)?;
+                        let open_tag = &template[pos..next];
+                        if !is_self_closing_tag(open_tag) && !namespace.is_void(&normalized) {
+                            let children = namespace.children(&normalized, open_tag);
+                            parents.push((normalized, children));
+                        }
                         out.push_str(&tag);
                         pos = next;
                         continue;
@@ -259,7 +387,7 @@ fn convert_segment(
 fn convert_text_binding(
     template: &str,
     start: usize,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
 ) -> Result<(String, usize), ConvertError> {
     let expr_start = start + 2;
     let end = template[expr_start..]
@@ -288,7 +416,8 @@ fn convert_repeat(
     template: &str,
     start: usize,
     state: &mut TsState,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
+    namespace: ElementContext,
 ) -> Result<(String, usize), ConvertError> {
     let tag_end = find_tag_end(template, start).ok_or_else(|| ConvertError::UnclosedTag {
         context: template_context(template, start),
@@ -306,10 +435,18 @@ fn convert_repeat(
             }
         })?;
 
-    let mut child_scopes = scopes.to_vec();
-    child_scopes.push(RepeatScope { alias });
-    let inner = convert_segment(&template[tag_end..close_start], state, &child_scopes)
-        .map_err(|error| error.rebase(template, tag_end))?;
+    let mut child_scopes = scopes.clone();
+    child_scopes.repeats.push(RepeatScope {
+        alias,
+        item: scopes.value_type(&source).and_then(TypeContract::item),
+    });
+    let inner = convert_segment(
+        &template[tag_end..close_start],
+        state,
+        &child_scopes,
+        namespace,
+    )
+    .map_err(|error| error.rebase(template, tag_end))?;
     state.repeat = true;
 
     Ok((
@@ -322,7 +459,8 @@ fn convert_when(
     template: &str,
     start: usize,
     state: &mut TsState,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
+    namespace: ElementContext,
 ) -> Result<(String, usize), ConvertError> {
     let tag_end = find_tag_end(template, start).ok_or_else(|| ConvertError::UnclosedTag {
         context: template_context(template, start),
@@ -338,7 +476,7 @@ fn convert_when(
                 context: template_context(template, start),
             }
         })?;
-    let inner = convert_segment(&template[tag_end..close_start], state, scopes)
+    let inner = convert_segment(&template[tag_end..close_start], state, scopes, namespace)
         .map_err(|error| error.rebase(template, tag_end))?;
     state.when = true;
 
@@ -349,7 +487,8 @@ fn convert_open_tag(
     template: &str,
     start: usize,
     state: &mut TsState,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
+    namespace: ElementContext,
 ) -> Result<(String, usize), ConvertError> {
     let tag_end = find_tag_end(template, start).ok_or_else(|| ConvertError::UnclosedTag {
         context: template_context(template, start),
@@ -359,9 +498,10 @@ fn convert_open_tag(
     let mut out = String::new();
     out.push('<');
     out.push_str(&tag_name);
+    let event_map = namespace.event_map(&tag_name.to_ascii_lowercase());
 
     for attr in parse_attributes(open_tag) {
-        append_converted_attribute(&mut out, attr, template, start, state, scopes)?;
+        append_converted_attribute(&mut out, attr, template, start, state, scopes, event_map)?;
     }
 
     if is_self_closing_tag(open_tag) {
@@ -379,7 +519,8 @@ fn append_converted_attribute(
     template: &str,
     at: usize,
     state: &mut TsState,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
+    event_map: &str,
 ) -> Result<(), ConvertError> {
     if attr.name.starts_with("f-") {
         append_f_attribute(out, attr, template, at, state)?;
@@ -389,7 +530,14 @@ fn append_converted_attribute(
     if attr.name.starts_with('@') {
         if let Some(value) = attr.value.as_deref() {
             if let Some(handler) = strip_single_brace(value) {
-                let converted = event_handler_to_arrow(handler, scopes, template, at)?;
+                let event_type = format!(
+                    "{}<globalThis.{event_map}, \"{}\">",
+                    state.event_type_helper,
+                    escape_js_string(&attr.name[1..])
+                );
+                let (converted, uses_event_type) =
+                    event_handler_to_arrow(handler, &event_type, scopes, template, at)?;
+                state.event_type |= uses_event_type;
                 out.push_str(&format!(" {}=\"${{{converted}}}\"", attr.name));
                 return Ok(());
             }
@@ -492,7 +640,7 @@ fn convert_attribute_value(
     value: &str,
     template: &str,
     at: usize,
-    scopes: &[RepeatScope],
+    scopes: &BindingContext<'_>,
 ) -> Result<String, ConvertError> {
     let mut out = String::new();
     let mut pos = 0usize;

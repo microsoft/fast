@@ -14,5 +14,10 @@
         <button type="button" @click="{handleContextEventArgClick($c.event)}">
             context event argument ($c.event)
         </button>
+        <slot name="close" @click="{handleNativeClick($e)}"></slot>
+        <input id="keyboard" @keydown="{handleKeydown($e)}">
+        <button id="unknown" type="button" @untyped-custom="{handleUnknownEvent($e)}">
+            unknown event
+        </button>
     </template>
 </f-template>

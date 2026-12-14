@@ -1,8 +1,16 @@
 # Change Log - @microsoft/fast-test-harness
 
-<!-- This log was last generated on Tue, 08 Dec 2026 23:44:02 GMT and should not be manually modified. -->
+<!-- This log was last generated on Mon, 14 Dec 2026 18:07:46 GMT and should not be manually modified. -->
 
 <!-- Start content -->
+
+## 0.8.3
+
+Mon, 14 Dec 2026 18:07:46 GMT
+
+### Patches
+
+- Support FAST Build 0.25 while retaining compatibility with 0.24. (7559015+janechu@users.noreply.github.com)
 
 ## 0.8.2
 

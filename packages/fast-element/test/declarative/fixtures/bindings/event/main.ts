@@ -7,6 +7,24 @@ class TestElement extends FASTElement {
     @attr
     foo: string = "";
 
+    public lastEvent: Event | null = null;
+    public eventResult: boolean | undefined = true;
+
+    public handleNativeClick = (event: PointerEvent): boolean | undefined => {
+        this.lastEvent = event;
+        return this.eventResult;
+    };
+
+    public handleKeydown = (event: KeyboardEvent): boolean | undefined => {
+        this.lastEvent = event;
+        return this.eventResult;
+    };
+
+    public handleUnknownEvent = (event: Event): boolean | undefined => {
+        this.lastEvent = event;
+        return this.eventResult;
+    };
+
     public handleNoArgsClick = (): void => {
         console.log("no args");
     };
