@@ -1,0 +1,34 @@
+{
+    "version": 1,
+    "components": {
+        "test-element": {
+            "type": "object",
+            "nullable": false,
+            "optional": false,
+            "properties": {
+                "object": {
+                    "type": "object",
+                    "nullable": false,
+                    "optional": false,
+                    "properties": {
+                        "a": {
+                            "type": "object",
+                            "nullable": true,
+                            "optional": true
+                        },
+                        "c": {
+                            "type": "array",
+                            "nullable": false,
+                            "optional": false,
+                            "items": {
+                                "type": "object",
+                                "nullable": false,
+                                "optional": false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
