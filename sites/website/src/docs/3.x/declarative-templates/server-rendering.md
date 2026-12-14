@@ -43,7 +43,7 @@ Converted data bindings are null-safe when no CEM is supplied or configured.
 For `fast-v3-ts`, supplying `--cem` opts into refinement using its supported
 type guarantees. Receivers need a known type and explicit
 non-null/non-optional guarantees; defaults never establish those guarantees.
-The reusable `componentMetadataFromCem` adapter in `@microsoft/fast-build/cem.js`
+The reusable `deriveMetadata` adapter in `@microsoft/fast-build/cem.js`
 leaves field presence unknown
 where standard CEM cannot prove it. See the
 [component metadata guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/component-metadata.md)

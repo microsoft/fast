@@ -11,8 +11,9 @@ Build and Convert consume the same explicit `components` array as Test Harness;
 operation-specific requirements do not create another discovery schema.
 
 Browser conversion accepts CEM-backed component metadata through `--cem`, without
-changing the component-source identity contract. The reusable `cem.js` adapter
-normalizes a manifest once into `ComponentMetadata` entries keyed by tag name.
+changing the component-source identity contract. The reusable `deriveMetadata`
+adapter from `cem.js` normalizes a manifest once into `ComponentMetadata` entries
+keyed by tag name.
 Only type contracts have a consumer; attributes, events, slots and CSS do not
 gain behavior here. The CLI projects narrow language-independent `TypeContracts`
 into Rust, which owns validation and per-receiver path refinement.

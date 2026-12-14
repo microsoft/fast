@@ -13,6 +13,4 @@ export interface ComponentMetadata {
  * Recognized type text must explicitly include null/undefined; normalize other dialects.
  * Normalization does not verify component initialization or lifetime guarantees.
  */
-export function componentMetadataFromCem(
-    manifest: unknown,
-): Record<string, ComponentMetadata>;
+export function deriveMetadata(manifest: unknown): Record<string, ComponentMetadata>;

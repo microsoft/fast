@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import typescript from "typescript";
-import { componentMetadataFromCem } from "../cem.js";
+import { deriveMetadata } from "../cem.js";
 import convert from "../wasm/convert/microsoft_fast_convert.js";
 
 const bin = fileURLToPath(new URL("../bin/fast.js", import.meta.url));
@@ -202,7 +202,7 @@ test("CEM adaptation follows local references and nullable array items without u
             },
         ],
     };
-    const metadata = componentMetadataFromCem(manifest);
+    const metadata = deriveMetadata(manifest);
     assert.equal(metadata["my-card"].tagName, "my-card");
     delete manifest.modules[0].declarations[0].tagName;
     const [registration] = manifest.modules[0].exports;
@@ -211,7 +211,7 @@ test("CEM adaptation follows local references and nullable array items without u
         path: "registration.js",
         exports: [{ ...registration, declaration: { name: "Card", module: "card.js" } }],
     });
-    assert.deepEqual(componentMetadataFromCem(manifest), metadata);
+    assert.deepEqual(deriveMetadata(manifest), metadata);
     const adapted = contractsFromMetadata(metadata);
     const fields = adapted.components["my-card"].properties;
     assert.equal(fields.user.properties.name.type, "string");
@@ -279,19 +279,19 @@ test("CEM recursive, ambiguous and unsupported types remain unknown", () => {
             },
         ],
     };
-    const fields = componentMetadataFromCem(manifest)["my-card"].typeContract.properties;
+    const fields = deriveMetadata(manifest)["my-card"].typeContract.properties;
     assert.equal(fields.user.items.properties.self.type, "unknown");
     assert.equal(fields.user.items.nullable, true);
     assert.equal(fields.duplicate.type, "unknown");
     assert.equal(fields.closure.type, "unknown");
     assert.equal(fields.invalidArray.type, "unknown");
-    assert.equal(componentMetadataFromCem(manifest)["missing-card"], undefined);
+    assert.equal(deriveMetadata(manifest)["missing-card"], undefined);
     manifest.modules[0].declarations.push({
         kind: "class",
         name: "Other",
         tagName: "my-card",
     });
-    assert.throws(() => componentMetadataFromCem(manifest), /exactly one/);
+    assert.throws(() => deriveMetadata(manifest), /exactly one/);
 });
 
 test("CEM adaptation bounds expansion of shared nested type graphs", () => {
@@ -309,7 +309,7 @@ test("CEM adaptation bounds expansion of shared nested type graphs", () => {
         })),
     }));
     const adapted = contractsFromMetadata(
-        componentMetadataFromCem({
+        deriveMetadata({
             modules: [{ path: "models.js", declarations }],
         }),
     );
@@ -328,9 +328,9 @@ test("published CEM and WASM declarations support the binding contract API", t =
     fs.writeFileSync(
         file,
         `
-        import { componentMetadataFromCem } from ${modulePath("../cem.js")};
+        import { deriveMetadata } from ${modulePath("../cem.js")};
         import { convert_template_with_options, type TypeContracts } from ${modulePath("../wasm/convert/microsoft_fast_convert.js")};
-        const metadata = componentMetadataFromCem({ modules: [] });
+        const metadata = deriveMetadata({ modules: [] });
         const contracts: TypeContracts = { version: 1, components: {} };
         for (const component of Object.values(metadata)) {
             contracts.components[component.tagName] = component.typeContract;

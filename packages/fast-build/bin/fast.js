@@ -6,7 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const { randomUUID } = require("node:crypto");
 const { resolveComponentSources } = require("../component-sources.js");
-const { componentMetadataFromCem } = require("../cem.js");
+const { deriveMetadata } = require("../cem.js");
 
 const BUILD_WASM_MODULE = path.join(__dirname, "../wasm/microsoft_fast_build.js");
 const CONVERT_WASM_MODULE = path.join(
@@ -603,7 +603,7 @@ function runConvertBatch(
 
 function readCemTypeContracts(cemPath) {
     if (cemPath === undefined) return undefined;
-    const metadata = componentMetadataFromCem(JSON.parse(fs.readFileSync(cemPath, "utf8")));
+    const metadata = deriveMetadata(JSON.parse(fs.readFileSync(cemPath, "utf8")));
     return JSON.stringify({
         version: 1,
         components: Object.fromEntries(

@@ -2,7 +2,7 @@
  * @param {unknown} manifest
  * @returns {Record<string, import("./cem.js").ComponentMetadata>}
  */
-function componentMetadataFromCem(manifest) {
+function deriveMetadata(manifest) {
     if (!manifest || !Array.isArray(manifest.modules)) {
         throw new Error("A CEM manifest must contain a modules array.");
     }
@@ -166,4 +166,4 @@ function splitUnion(text) {
     return parts.every(Boolean) ? parts : undefined;
 }
 
-module.exports = { componentMetadataFromCem };
+module.exports = { deriveMetadata };

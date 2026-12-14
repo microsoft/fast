@@ -734,7 +734,7 @@ Data paths stay null-safe when no CEM is supplied or configured.
 Supplying [CEM-backed component metadata](./docs/component-metadata.md) opts into
 refinement using its supported type guarantees. Guarantees CEM cannot establish
 remain unknown and guarded. Defaults never prove non-nullability. The reusable
-`componentMetadataFromCem` adapter in `@microsoft/fast-build/cem.js` does not
+`deriveMetadata` adapter in `@microsoft/fast-build/cem.js` does not
 inspect or execute component classes.
 
 The `fast-v3-ts` target preserves `f-slotted` and `f-children` element filters:

@@ -83,10 +83,10 @@ implemented. Core conversion has no dependency on CEM.
 
 ```js
 import { readFileSync } from "node:fs";
-import { componentMetadataFromCem } from "@microsoft/fast-build/cem.js";
+import { deriveMetadata } from "@microsoft/fast-build/cem.js";
 
 const manifest = JSON.parse(readFileSync("./custom-elements.json", "utf8"));
-const metadata = componentMetadataFromCem(manifest);
+const metadata = deriveMetadata(manifest);
 const contracts = {
     version: 1,
     components: Object.fromEntries(
