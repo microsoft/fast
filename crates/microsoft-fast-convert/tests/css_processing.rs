@@ -85,6 +85,24 @@ fn rust_preserves_ambiguous_values_and_returns_authored_diagnostics_without_read
 }
 
 #[test]
+fn rust_replaces_image_set_candidates_without_touching_selection_metadata() {
+    let source = r#"a { background: image-set("one.png" 1x, url(two.png) 2x type("image/png"), linear-gradient(red, blue) 3x); }"#;
+    let (css, warnings, reads) = process(
+        source,
+        &[
+            ("one.png", "/one.png", ".png", "AA=="),
+            ("two.png", "/two.png", ".png", "AQ=="),
+        ],
+    );
+    assert_eq!(
+        css,
+        r#"a { background: image-set("data:image/png;base64,AA==" 1x, url("data:image/png;base64,AQ==") 2x type("image/png"), linear-gradient(red, blue) 3x); }"#
+    );
+    assert!(warnings.is_empty());
+    assert_eq!(reads, ["/one.png", "/two.png"]);
+}
+
+#[test]
 fn invalid_url_resolution_is_a_rust_diagnostic_and_does_not_change_source() {
     let source = "a { mask: url(./bad%FF.svg) }";
     let mut processor = CssAssetProcessor::new("card.css".into(), source.into()).unwrap();
