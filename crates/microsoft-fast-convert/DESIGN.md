@@ -49,7 +49,7 @@ Existing `convert_stylesheet` remains a literal-to-module conversion and does no
 implicitly invoke analysis.
 Analysis is not a complete selector, property-value, or browser-support validator.
 
-`CssAssetProcessor` owns resource eligibility, preservation diagnostics, image MIME
+`CssAssetProcessor` owns resource eligibility, preservation diagnostics, image/font MIME
 selection, data-URI construction, request-local payload caching, and source edits.
 It advances through typed resolve/read requests fulfilled by a host, keeping
 filesystem and module resolution outside Rust without moving transformation policy

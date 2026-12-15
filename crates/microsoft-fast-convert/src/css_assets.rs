@@ -138,6 +138,18 @@ fn image_mime(extension: &str) -> Option<&'static str> {
     })
 }
 
+fn font_mime(extension: &str) -> Option<&'static str> {
+    Some(match extension.to_ascii_lowercase().as_str() {
+        ".woff2" => "font/woff2",
+        ".woff" => "font/woff",
+        ".ttf" => "font/ttf",
+        ".otf" => "font/otf",
+        ".ttc" => "font/collection",
+        ".eot" => "application/vnd.ms-fontobject",
+        _ => return None,
+    })
+}
+
 fn base64_payload(value: &str) -> bool {
     let payload = value.trim_end_matches('=');
     value.len() % 4 == 0
@@ -259,7 +271,12 @@ impl CssAssetProcessor {
                     self.warnings.push(self.warning(&reference, "asset-url-suffix", format!("Preserved \"{}\"; query/fragment semantics are not changed by data-URI substitution.", reference.url)));
                     return Ok(None);
                 }
-                let Some(mime) = image_mime(&extension) else {
+                let mime = if reference.kind == CssReferenceKind::Font {
+                    font_mime(&extension)
+                } else {
+                    image_mime(&extension)
+                };
+                let Some(mime) = mime else {
                     self.warnings.push(self.warning(
                         &reference,
                         "unsupported-asset-type",
@@ -353,6 +370,7 @@ impl CssAssetProcessor {
                 reference.kind,
                 CssReferenceKind::Url
                     | CssReferenceKind::ImageSet
+                    | CssReferenceKind::Font
                     | CssReferenceKind::CustomProperty
             ) || !relative_url(&reference.url)
             {

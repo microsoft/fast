@@ -69,7 +69,13 @@ Unsupported extensions remain unchanged with `unsupported-asset-type` warnings.
 `image-set()` and `-webkit-image-set()` candidates use the same explicit manifest.
 Both string and `url()` candidates are replaced in place, preserving their syntax,
 order, resolution/type hints, gradients, and browser selection. Ordinary strings
-inside `type()` are not files. Imports and font sources are not processed.
+inside `type()` are not files.
+
+`@font-face` sources support WOFF2, WOFF, TTF, OTF, TTC, and EOT with font MIME
+types. Processing preserves exact bytes, source ordering, `local()` fallbacks,
+`format()`/`tech()` hints, and all descriptors. It does not subset, transcode,
+or select font sources. Unlisted sources retain their original fallback behavior.
+Imports are not processed.
 
 Warnings contain `code`, `message`, `filename`, one-based UTF-16 `line`/`column`,
 and the authored decoded `url`. Errors expose the same location fields and
