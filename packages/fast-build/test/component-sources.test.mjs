@@ -6,11 +6,73 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import {
+    resolveAssetSources,
     resolveComponentSources,
     validateComponentSources,
 } from "../component-sources.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+test("asset manifests use the explicit config base and retain canonical aliases", async t => {
+    const { directory } = fixture(t);
+    const asset = path.join(directory, "src/check.svg");
+    fs.writeFileSync(asset, "<svg/>");
+    fs.symlinkSync(
+        path.join(directory, "src"),
+        path.join(directory, "asset-alias"),
+        "junction",
+    );
+    const resolved = await resolveAssetSources(
+        ["./src/check.svg", "./asset-alias/check.svg", asset],
+        { baseDir: directory },
+    );
+    assert.deepEqual(resolved.assets, [asset]);
+    assert.deepEqual(
+        new Set(resolved.inputFiles),
+        new Set([asset, path.join(directory, "asset-alias/check.svg")]),
+    );
+    assert.deepEqual(await resolveAssetSources([], { baseDir: directory }), {
+        assets: [],
+        inputFiles: [],
+    });
+});
+
+test("asset manifests reject invalid paths, directories, and output aliases", async t => {
+    const { directory } = fixture(t);
+    for (const assets of [{}, [""], [null], ["./src/card.css", 1]]) {
+        await assert.rejects(
+            resolveAssetSources(assets, { baseDir: directory }),
+            /assets must be/,
+        );
+    }
+    await assert.rejects(resolveAssetSources([], { baseDir: "." }), /absolute baseDir/);
+    await assert.rejects(
+        resolveAssetSources(["./missing.svg"], { baseDir: directory }),
+        /Asset "\.\/missing\.svg".*missing\.svg/,
+    );
+    await assert.rejects(
+        resolveAssetSources(["./src"], { baseDir: directory }),
+        /Expected a regular file/,
+    );
+    fs.symlinkSync(
+        path.join(directory, "src"),
+        path.join(directory, "asset-alias"),
+        "junction",
+    );
+    await assert.rejects(
+        resolveAssetSources(["./asset-alias/card.css"], {
+            baseDir: directory,
+            generatedDirectories: [path.join(directory, "src")],
+        }),
+        /generated directory must not contain asset inputs/,
+    );
+    const generated = path.join(directory, "planned/generated");
+    await resolveAssetSources(["./src/card.css"], {
+        baseDir: directory,
+        generatedDirectories: [generated],
+    });
+    assert.equal(fs.existsSync(generated), false);
+});
 
 function fixture(t) {
     const directory = fs.realpathSync(

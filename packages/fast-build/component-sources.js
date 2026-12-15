@@ -252,5 +252,62 @@ async function resolveComponentSources(components, options) {
     };
 }
 
+/**
+ * Resolve an explicit asset manifest without reading contents or discovering files.
+ * @param {readonly string[]} assets
+ * @param {import("./component-sources.js").AssetSourceOptions} options
+ * @returns {Promise<import("./component-sources.js").AssetSourceResolution>}
+ */
+async function resolveAssetSources(assets, options) {
+    if (
+        !Array.isArray(assets) ||
+        assets.some(asset => typeof asset !== "string" || asset.length === 0)
+    ) {
+        throw new TypeError("assets must be an array of nonempty file paths.");
+    }
+    if (typeof options?.baseDir !== "string" || !path.isAbsolute(options.baseDir)) {
+        throw new TypeError("Asset sources require an explicit absolute baseDir.");
+    }
+    const outputs = options.generatedDirectories ?? [];
+    if (
+        !Array.isArray(outputs) ||
+        outputs.some(output => typeof output !== "string" || !path.isAbsolute(output))
+    ) {
+        throw new TypeError("generatedDirectories must be absolute directory paths.");
+    }
+    const directories = await Promise.all(outputs.map(canonicalDirectory));
+    const files = new Set();
+    const inputFiles = new Set();
+    for (const asset of assets) {
+        const filename = path.resolve(options.baseDir, asset);
+        try {
+            const canonical = await realpath(filename);
+            if (!(await stat(canonical)).isFile()) {
+                throw new Error("Expected a regular file.");
+            }
+            if (
+                directories.some(
+                    directory =>
+                        contains(directory, filename) || contains(directory, canonical),
+                )
+            ) {
+                throw new Error("A generated directory must not contain asset inputs.");
+            }
+            files.add(canonical);
+            inputFiles.add(filename);
+            inputFiles.add(canonical);
+        } catch (error) {
+            throw new Error(
+                `Asset "${asset}" resolved to "${filename}": ${error.message}`,
+                {
+                    cause: error,
+                },
+            );
+        }
+    }
+    return { assets: [...files], inputFiles: [...inputFiles] };
+}
+
 exports.validateComponentSources = validateComponentSources;
 exports.resolveComponentSources = resolveComponentSources;
+exports.resolveAssetSources = resolveAssetSources;
