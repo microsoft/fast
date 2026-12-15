@@ -112,6 +112,15 @@ owns file loading and the explicit manifest. No filesystem access occurs in Rust
 The WASM `CssAssetProcessor` class accepts the same strings in its constructor;
 `advance(response?)` exchanges JSON and `free()` releases the processor.
 
+Use `CssAssetProcessor::with_imports(filename, css, true)` to opt into import
+flattening. Fulfill `ReadStylesheet` with loaded UTF-8 CSS in a `Content` response.
+The host resolves relative requests against their supplied `filename`, returns
+canonical declared-file identities, and reports missing/undeclared files without
+reading them. Rust checks active import cycles and semantic constraints, preserves
+repeat occurrences, and composes layers/conditions. WASM accepts the import flag
+as its constructor's third argument. Diagnostic `importChain` values identify
+the original stylesheets rather than generated output.
+
 ## Rust usage
 
 ```rust

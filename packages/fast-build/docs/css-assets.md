@@ -75,7 +75,27 @@ inside `type()` are not files.
 types. Processing preserves exact bytes, source ordering, `local()` fallbacks,
 `format()`/`tech()` hints, and all descriptors. It does not subset, transcode,
 or select font sources. Unlisted sources retain their original fallback behavior.
-Imports are not processed.
+
+## Imports
+
+Set `inlineImports: true` alongside `assets` in converter JSON or Node processing
+options to flatten only explicitly listed local imported stylesheets. Listing
+CSS alone does not enable import flattening. Imports are recursively processed
+from their own file bases; repeated imports are not deduplicated.
+
+Order, named/anonymous layers, supports conditions, and media lists are retained.
+Layer wrappers remain outside conditions so layer creation is unconditional.
+Used imports and assets appear in `inputFiles`; imported diagnostics retain
+original filenames/locations and expose `importChain`.
+
+Import processing accepts UTF-8 CSS only, with optional `@charset "UTF-8";`
+declarations removed from imported files. Cycles, excessive depth, invalid import
+positions, and namespace scope changes fail explicitly. A retained import may
+precede flattened rules, but cannot follow them or remain inside flattened
+content. Imported relative resources must be processable declared assets:
+otherwise flattening fails rather than silently changing their URL base.
+Declare the missing files or leave `inlineImports` disabled. Remote, unlisted,
+and query/fragment-bearing imports are never fetched or silently rewritten.
 
 Warnings contain `code`, `message`, `filename`, one-based UTF-16 `line`/`column`,
 and the authored decoded `url`. Errors expose the same location fields and

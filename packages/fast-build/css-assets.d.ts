@@ -3,6 +3,8 @@ import type { AssetSourceOptions } from "./component-sources.js";
 export interface CssProcessingOptions extends AssetSourceOptions {
     /** Exact config-relative files eligible for processing. Unlisted URLs are unchanged. */
     assets?: readonly string[];
+    /** Flatten only listed imports. Defaults to false; unsafe base/order changes fail. */
+    inlineImports?: boolean;
 }
 
 export interface CssAssetDiagnostic {
@@ -12,6 +14,7 @@ export interface CssAssetDiagnostic {
     line: number;
     column: number;
     url?: string;
+    importChain?: string[];
 }
 
 export interface CssAssetError extends Error, CssAssetDiagnostic {

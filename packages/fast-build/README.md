@@ -859,6 +859,8 @@ component TypeScript conversion, or use `processStylesheet` from
 byte-preserving data URIs, including image-set candidates with preserved hints;
 unlisted URLs and default conversion are unchanged.
 Listed font-face resources likewise preserve bytes, fallbacks, hints, and descriptors.
+Set `inlineImports: true` to flatten explicitly listed local CSS imports with
+preserved conditions and per-file resource bases; unsafe flattening fails explicitly.
 The [CSS asset guide](./docs/css-assets.md) covers supported formats, conservative
 URL policies, diagnostics, dependencies, and reuse for SSR composition.
 

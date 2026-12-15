@@ -35,6 +35,7 @@ fn process(
                 }
             }
             CssProcessingStep::Complete { css, warnings } => return (css, warnings, reads),
+            CssProcessingStep::ReadStylesheet { .. } => panic!("imports were not enabled"),
         };
         step = processor.advance(Some(response)).unwrap();
     }
@@ -170,4 +171,146 @@ fn rejects_mismatched_host_responses_and_non_base64_payloads() {
             .code,
         "invalid-css-response"
     );
+}
+
+fn imports(
+    source: &str,
+    files: &[(&str, &str)],
+) -> Result<(String, Vec<CssDiagnostic>, Vec<String>), CssDiagnostic> {
+    let mut processor = CssAssetProcessor::with_imports("root.css".into(), source.into(), true)?;
+    let mut step = processor.advance(None)?;
+    let mut reads = Vec::new();
+    loop {
+        let response = match step {
+            CssProcessingStep::Resolve { reference, .. } => {
+                match files.iter().find(|file| file.0 == reference.url) {
+                    Some((id, _)) => CssResourceResponse::Resolved {
+                        id: (*id).into(),
+                        extension: if id.ends_with(".svg") { ".svg" } else { ".css" }.into(),
+                    },
+                    None => CssResourceResponse::Missing,
+                }
+            }
+            CssProcessingStep::ReadStylesheet { id, .. }
+            | CssProcessingStep::ReadAsset { id, .. } => {
+                let source = files.iter().find(|file| file.0 == id).unwrap().1;
+                reads.push(id);
+                CssResourceResponse::Content {
+                    content: source.into(),
+                }
+            }
+            CssProcessingStep::Complete { css, warnings } => return Ok((css, warnings, reads)),
+        };
+        step = processor.advance(Some(response))?;
+    }
+}
+
+#[test]
+fn rust_flattens_repeated_imports_and_owns_condition_order_and_shared_asset_caching() {
+    let (css, warnings, reads) = imports(
+        "@import 'child.css' layer(theme) supports(display: grid) screen; @import 'child.css'; .root{}",
+        &[("child.css", "@charset \"UTF-8\"; @import 'deep.css'; .child{mask:url(icon.svg)}"), ("deep.css", ".deep{}"), ("icon.svg", "AA==")],
+    ).unwrap();
+    assert!(css.starts_with("@layer theme {\n@supports (display: grid) {\n@media screen {\n "));
+    assert!(!css.contains("@charset"));
+    assert!(!css.contains("@import"));
+    assert_eq!(css.matches(".deep{}").count(), 2);
+    assert_eq!(css.matches("data:image/svg+xml;base64,AA==").count(), 2);
+    assert_eq!(
+        reads,
+        ["child.css", "icon.svg", "deep.css", "child.css", "deep.css"]
+    );
+    assert!(warnings.is_empty());
+}
+
+#[test]
+fn rust_rejects_import_semantic_changes_with_original_sources_and_chains() {
+    for (root, child, code, filename) in [
+        (
+            "@import 'child.css'; @namespace svg 'urn:svg';",
+            ".child{}",
+            "css-import-namespace",
+            "root.css",
+        ),
+        (
+            "@import 'child.css';",
+            "@namespace svg 'urn:svg';",
+            "css-import-namespace",
+            "child.css",
+        ),
+        (
+            "@import 'child.css'; @import 'https://example.com/a.css';",
+            ".child{}",
+            "css-import-order",
+            "root.css",
+        ),
+        (
+            "@import 'child.css';",
+            "@import 'remote.css';",
+            "css-import-retained",
+            "child.css",
+        ),
+        (
+            ".root{} @import 'child.css';",
+            ".child{}",
+            "css-import-position",
+            "root.css",
+        ),
+        (
+            "@import 'child.css';",
+            ".child{mask:url(unlisted.svg)}",
+            "css-import-url-base",
+            "child.css",
+        ),
+        (
+            "@import 'child.css';",
+            "@charset \"ISO-8859-1\"; .child{}",
+            "css-import-encoding",
+            "child.css",
+        ),
+    ] {
+        let error = imports(root, &[("child.css", child)]).unwrap_err();
+        assert_eq!(error.code, code);
+        assert_eq!(error.filename, filename);
+        if filename == "child.css" {
+            assert_eq!(error.import_chain, ["root.css", "child.css"]);
+        }
+    }
+    let error = imports(
+        "@import 'child.css';",
+        &[("child.css", "/*😀*/\r\n.child{mask:url(bad name)}")],
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "invalid-css");
+    assert_eq!((error.line, error.column), (2, 13));
+    assert_eq!(error.import_chain, ["root.css", "child.css"]);
+}
+
+#[test]
+fn rust_detects_active_canonical_import_cycles_and_depth_limits() {
+    let error = imports(
+        "@import 'child.css';",
+        &[
+            ("child.css", "@import 'root.css';"),
+            ("root.css", "@import 'child.css';"),
+        ],
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "css-import-cycle");
+    assert_eq!(error.import_chain, ["root.css", "child.css", "root.css"]);
+    let files: Vec<_> = (0..129)
+        .map(|index| {
+            (
+                format!("{index}.css"),
+                format!("@import '{}.css';", index + 1),
+            )
+        })
+        .collect();
+    let borrowed: Vec<_> = files
+        .iter()
+        .map(|(id, source)| (id.as_str(), source.as_str()))
+        .collect();
+    let error = imports("@import '0.css';", &borrowed).unwrap_err();
+    assert_eq!(error.code, "css-import-cycle");
+    assert_eq!(error.import_chain.len(), 129);
 }
