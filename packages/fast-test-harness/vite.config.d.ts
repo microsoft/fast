@@ -17,6 +17,10 @@ declare module "@microsoft/fast-test-harness/vite.config.mjs" {
     export type HarnessConfig = import("vite").UserConfig & {
         /** Explicit component inputs. Omit or pass an empty array to disable generation. */
         components?: SourceComponent[];
+        /** Exact config-relative files eligible for shared CSS asset processing. */
+        assets?: string[];
+        /** Flatten only declared local CSS imports. Defaults to false. */
+        inlineImports?: boolean;
     };
 
     /** Preserve the harness defaults and optionally enable automatic source generation. */

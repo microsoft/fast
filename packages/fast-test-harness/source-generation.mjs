@@ -38,14 +38,17 @@ async function readOutput(file, header) {
     }
 }
 
-export function sourceGenerationPlugin(options) {
+export function sourceGenerationPlugin(options, assetConfig = {}) {
     let resolveComponentSources;
+    let resolveAssetSources;
+    let processStylesheet;
     try {
         const sources = createRequire(import.meta.url)(
             "@microsoft/fast-build/component-sources.js",
         );
         sources.validateComponentSources(options, "typescript");
         resolveComponentSources = sources.resolveComponentSources;
+        resolveAssetSources = sources.resolveAssetSources;
     } catch (error) {
         if (
             error.code === "MODULE_NOT_FOUND" ||
@@ -58,8 +61,31 @@ export function sourceGenerationPlugin(options) {
         }
         throw error;
     }
+    const assetProcessing = assetConfig.assets?.length > 0;
+    if (assetProcessing) {
+        try {
+            ({ processStylesheet } = createRequire(import.meta.url)(
+                "@microsoft/fast-build/css-assets.js",
+            ));
+            if (
+                typeof resolveAssetSources !== "function" ||
+                typeof processStylesheet !== "function"
+            ) {
+                throw new Error("Missing CSS asset APIs.");
+            }
+        } catch (error) {
+            throw new Error(
+                "Configuring assets requires @microsoft/fast-build with its css-assets.js API. Install or update the optional converter peer.",
+                { cause: error },
+            );
+        }
+    }
     let mappings;
     let sourceFiles;
+    let componentInputs;
+    let stylesheetFiles;
+    let processedStylesheets = new Map();
+    let assetOptions;
     let outputRoots;
     let converter;
     let config;
@@ -68,9 +94,31 @@ export function sourceGenerationPlugin(options) {
     let closed = false;
     let pending = Promise.resolve();
 
+    function watchSources(files) {
+        for (const file of files) sourceFiles.add(file);
+        server?.watcher.add([...files]);
+    }
+
     async function generate() {
         const outputs = new Map();
         const warnings = [];
+        const dependencies = new Set(componentInputs);
+        const stylesheets = new Set(
+            mappings.flatMap(mapping =>
+                mapping.components.map(component => component.stylesheet).filter(Boolean),
+            ),
+        );
+        const processed = new Map();
+        if (assetProcessing) {
+            // Keep lexical paths watched even when a missing file prevents resolution.
+            watchSources(assetConfig.assets.map(asset => resolve(base, asset)));
+            const assets = await resolveAssetSources(assetConfig.assets, assetOptions);
+            watchSources(assets.inputFiles);
+            for (const file of assets.inputFiles) dependencies.add(file);
+            for (const file of assets.assets) {
+                if (/\.css$/i.test(file)) stylesheets.add(file);
+            }
+        }
         for (const { components, header } of mappings) {
             for (const component of components) {
                 const {
@@ -120,8 +168,25 @@ export function sourceGenerationPlugin(options) {
                                 result.free();
                             }
                         } else {
+                            let css = source;
+                            if (assetProcessing) {
+                                const result = await processStylesheet(
+                                    input,
+                                    assetOptions,
+                                );
+                                css = result.css;
+                                processed.set(input, css);
+                                for (const file of result.inputFiles)
+                                    dependencies.add(file);
+                                warnings.push(
+                                    ...result.warnings.map(
+                                        warning =>
+                                            `${warning.filename}:${warning.line}:${warning.column}: ${warning.message}`,
+                                    ),
+                                );
+                            }
                             converted = converter.convert_stylesheet(
-                                source,
+                                css,
                                 "fast-v3-ts",
                                 "styles",
                                 true,
@@ -182,9 +247,14 @@ export function sourceGenerationPlugin(options) {
         for (const warning of warnings) {
             config.logger.warn(warning);
         }
+        sourceFiles = dependencies;
+        stylesheetFiles = stylesheets;
+        processedStylesheets = processed;
+        watchSources(dependencies);
     }
 
     function isSource(file) {
+        file = resolve(file);
         return (
             !outputRoots.some(directory => contains(directory, file)) &&
             !file.split(sep).some(part => part === "node_modules" || part === ".git") &&
@@ -238,6 +308,7 @@ export function sourceGenerationPlugin(options) {
 
     return {
         name: sourceGenerationPluginName,
+        enforce: "pre",
         api: { ready },
         config(userConfig) {
             if (userConfig.server?.watch === null) {
@@ -277,7 +348,13 @@ export function sourceGenerationPlugin(options) {
             // Resolve again after creation to catch case-folded or newly aliased directories.
             resolvedSources = await resolveComponentSources(options, resolutionOptions);
             sourceFiles = new Set(resolvedSources.inputFiles);
+            componentInputs = resolvedSources.inputFiles;
             outputRoots = resolvedSources.generatedDirectories;
+            assetOptions = {
+                ...assetConfig,
+                baseDir: base,
+                generatedDirectories: outputRoots,
+            };
             for (const component of resolvedSources.components) {
                 const outDir = component.generated;
                 let mapping = mappings.find(mapping => mapping.outDir === outDir);
@@ -313,12 +390,39 @@ export function sourceGenerationPlugin(options) {
         },
         async load(id) {
             const file = id.split("?")[0];
+            const query = new URLSearchParams(id.split("?")[1]);
             if (
                 isAbsolute(file) &&
                 (outputRoots.some(directory => contains(directory, file)) ||
                     isSource(file))
             ) {
                 await ready();
+            }
+            if (
+                assetProcessing &&
+                /\.css$/i.test(file) &&
+                !query.has("url") &&
+                isAbsolute(file)
+            ) {
+                const canonical = await realpath(file).catch(() => undefined);
+                if (stylesheetFiles.has(canonical)) {
+                    await ready();
+                    let css = processedStylesheets.get(canonical);
+                    if (css === undefined) {
+                        const result = await processStylesheet(file, assetOptions);
+                        css = result.css;
+                        watchSources(result.inputFiles);
+                        for (const warning of result.warnings) {
+                            config.logger.warn(
+                                `${warning.filename}:${warning.line}:${warning.column}: ${warning.message}`,
+                            );
+                        }
+                        processedStylesheets.set(canonical, css);
+                    }
+                    return query.has("raw")
+                        ? `export default ${JSON.stringify(css)};`
+                        : css;
+                }
             }
         },
         async handleHotUpdate(context) {

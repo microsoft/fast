@@ -501,6 +501,12 @@ conversion also accepts the array in its JSON config. See the
 [CSS asset guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/css-assets.md)
 for supported formats and conservative suffix/custom-property handling.
 
+The test harness accepts the same top-level `assets` and `inlineImports` options
+alongside `components`. Shared preprocessing covers generated client styles and
+served authored CSS, including SSR stylesheet links, without changing delivery.
+Asset/import changes participate in regeneration, fixture invalidation, and
+missing-file recovery.
+
 ```shell
 fast build --config=fast-build.config.json
 ```

@@ -74,6 +74,40 @@ Node resolver. The optional peer is loaded only when generation is enabled.
 For Build/Convert usage and programmatic resolution, see the
 [FAST Build README](../fast-build/README.md#convert-configuration-file).
 
+Add a top-level `assets` array of exact config-relative files to opt into FAST
+Build's shared CSS preprocessing:
+
+```js
+export default createHarnessConfig({
+    components: [{
+        tagName: "my-button",
+        template: "../src/button/button.html",
+        stylesheet: "../src/button/button.css",
+        clientModule: "../src/button/button.ts",
+        className: "MyButton",
+        generated: "../src/button/generated/",
+    }],
+    assets: ["../src/button/close.svg", "../src/button/shared.css"],
+    inlineImports: true,
+});
+```
+
+Only referenced declared images, image-set candidates, fonts, and explicitly
+enabled imports are processed; no filesystem asset discovery occurs. Omit
+`inlineImports` to retain imports, even when their files are listed. The
+[CSS asset guide](../fast-build/docs/css-assets.md) documents formats,
+conservative URL policies, and unsafe-flattening diagnostics.
+
+Generated client styles and Vite-served authored CSS (including raw imports and
+SSR stylesheet links) use the same processed CSS. Delivery remains external
+when authored as a link; nonce policy is unchanged. Asset/import edits invalidate
+modules and cached CSR/SSR fixtures, and update the watched dependency aliases.
+Every declaration must remain a regular file, even unused entries. During a
+failure, previous generated outputs are retained and declared lexical/canonical
+paths remain watched so restoring a file recovers without restarting the server.
+Omit `assets` or pass `[]` for existing behavior. Asset options require configured
+components and a converter peer exposing `css-assets.js`.
+
 For example, `src/button/button.html`:
 
 ```html
