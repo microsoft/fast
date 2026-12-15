@@ -484,6 +484,17 @@ JSON resource metadata with decoded URLs and original UTF-16 coordinates.
 It distinguishes import, font, and image-set syntax without loading resources
 or changing stylesheet conversion.
 
+For explicit preprocessing, `processStylesheet` from
+`@microsoft/fast-build/css-assets.js` accepts an absolute configuration `baseDir`
+and an `assets` array of exact file paths. It returns processed CSS, used input
+aliases, and original-source diagnostics. Listed local declaration images become
+byte-preserving data URIs; unlisted references retain authored behavior.
+Use the same returned CSS for client conversion or explicit SSR style composition;
+preprocessing does not change delivery or nonce policy. Component TypeScript
+conversion also accepts the array in its JSON config. See the
+[CSS asset guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/css-assets.md)
+for supported formats and conservative suffix/custom-property handling.
+
 ```shell
 fast build --config=fast-build.config.json
 ```

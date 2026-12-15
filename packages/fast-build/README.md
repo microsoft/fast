@@ -777,7 +777,8 @@ rules as `fast-build.config.json`:
 ```
 
 Configuration keys are `syntax`, `components`, `output`, `overwrite`, and `cem`.
-`components` is an array, `overwrite` is a boolean, and other values are strings.
+`components` and optional `assets` are arrays, `overwrite` is a boolean, and
+other values are strings.
 TypeScript generation requires the class/module/output fields; HTML targets
 require only `tagName`, `template`, and `generated`; native artifacts require
 only `tagName` and `template`. `stylesheet` is optional and converted separately
@@ -851,6 +852,13 @@ component resolution to enable that protection. The resolver does not scan direc
 read contents, interpret CSS, inline files, or change stylesheet delivery.
 
 ### Analyzing CSS resource references
+
+For opt-in preprocessing, add an exact config-relative `assets` file array to
+component TypeScript conversion, or use `processStylesheet` from
+`@microsoft/fast-build/css-assets.js`. Listed local declaration images become
+byte-preserving data URIs; unlisted URLs and default conversion are unchanged.
+The [CSS asset guide](./docs/css-assets.md) covers supported formats, conservative
+URL policies, diagnostics, dependencies, and reuse for SSR composition.
 
 ```js
 import convert from "@microsoft/fast-build/wasm/convert/microsoft_fast_convert.js";

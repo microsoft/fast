@@ -20,6 +20,14 @@ decoding, construct classification, import conditions, and UTF-16 provenance.
 Node integrations own manifest selection and file loading; analysis does not
 change the literal CSS-to-TypeScript conversion path.
 
+`css-assets.js` layers Node-owned manifest validation, canonical URL matching,
+MIME selection, and byte-preserving base64 loading over that analysis. Edits use
+descending UTF-16 offsets. Only explicitly listed declaration images are
+embedded; ambiguous suffix/custom-property semantics are retained with original
+locations. The result reports used lexical/canonical inputs and warnings without
+choosing SSR delivery. Component conversion preflights the complete output batch
+and protects asset inputs before any generated file replacement.
+
 Browser conversion accepts CEM-backed component metadata through `--cem`, without
 changing the component-source identity contract. The reusable `deriveMetadata`
 adapter from `cem.js` normalizes a manifest once into `ComponentMetadata` entries
