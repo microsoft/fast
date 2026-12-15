@@ -26,7 +26,24 @@ convert_stylesheet(stylesheet, syntax, export_name)
         └─ escape stylesheet content into a `css` tagged template module
 ```
 
-The implementation intentionally uses a small hand scanner instead of an HTML parser, matching the dependency style of `microsoft-fast-build`.
+HTML conversion intentionally uses a small hand scanner instead of an HTML parser.
+
+## CSS resource analysis
+
+`analyze_stylesheet` is an independent, pure CSS analysis API backed by `cssparser`.
+It tokenizes nested blocks/functions, classifies fetching declaration references,
+and reports decoded URLs with complete token spans in UTF-16 coordinates.
+Import conditions, font sources, image-set candidates, and custom properties have
+distinct contexts. Namespace identifiers, document matchers, selectors, comments,
+and ordinary strings are not treated as fetching URLs.
+
+The analyzer records namespace/charset spans and import ordering metadata without
+loading files, choosing asset policy, or changing source text. Nesting is limited
+to 128 levels. Errors retain authored one-based line/UTF-16 column locations;
+WASM exposes the same analysis as JSON and structured `invalid-css` errors.
+Existing `convert_stylesheet` remains a literal-to-module conversion and does not
+implicitly invoke analysis.
+Analysis is not a complete selector, property-value, or browser-support validator.
 
 The Node conversion CLI additionally exposes `server-native`, a registry-level target
 owned by `microsoft-fast-build`. Its structural plans and server expression rules
@@ -59,6 +76,7 @@ converter API, or source-map reconstruction from messages is needed.
 | Module | Role |
 | --- | --- |
 | `lib.rs` | Public Rust API and crate exports |
+| `css.rs` | Pure CSS resource analysis and original-source coordinates |
 | `wasm.rs` | `wasm-bindgen` exports for Node (`convert_template`, `convert_template_with_options`, `convert_stylesheet`, `convert_syntax_metadata`) |
 | `warning.rs` | `ConvertOutput`/`ConvertWarning` — the non-fatal counterpart to `ConvertError` |
 | `error.rs` | `ConvertError` variants and context helpers |

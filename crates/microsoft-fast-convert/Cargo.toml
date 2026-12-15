@@ -16,6 +16,7 @@ path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+cssparser = "0.38.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

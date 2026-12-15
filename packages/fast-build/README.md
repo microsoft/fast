@@ -850,6 +850,24 @@ directories must not contain asset inputs; pass `generatedDirectories` from
 component resolution to enable that protection. The resolver does not scan directories,
 read contents, interpret CSS, inline files, or change stylesheet delivery.
 
+### Analyzing CSS resource references
+
+```js
+import convert from "@microsoft/fast-build/wasm/convert/microsoft_fast_convert.js";
+
+const analysis = JSON.parse(
+    convert.analyze_stylesheet('a { mask: url("./icons/check.svg") }'),
+);
+console.log(analysis.references[0].url); // "./icons/check.svg"
+```
+
+Analysis reports decoded URLs, construct kinds, import conditions, and authored
+UTF-16 token ranges without loading files or rewriting styles. Comments, ordinary
+strings, selectors, namespace identifiers, and document URL matchers are not
+asset references. Detected token/block errors expose `code: "invalid-css"`, one-based
+`line`/`column`, and a UTF-16 highlight `length`. Existing stylesheet conversion
+does not automatically enable analysis.
+
 ### Running converter fixtures locally
 
 Build the package WASM, then run the fixture validation:
