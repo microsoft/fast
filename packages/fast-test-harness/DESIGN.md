@@ -368,7 +368,13 @@ provides the template source generic for normal TypeScript binding checks.
 `tagName` names the generated modules; output filenames must be unique within
 each generated directory.
 Generation does not evaluate client modules, register elements, or replace SSR
-renderer configuration. HTML template names remain authored in the HTML input.
+renderer configuration. Unadapted filesystem inputs retain authored HTML
+identities. Package inputs and explicit `sourceTagName`/`stylePlaceholder` options
+use FAST Build's shared `prepareComponentTemplate` before conversion. Publisher
+adaptation changes only the outer name; standalone style-placeholder deletion
+requires explicit opt-in and a stylesheet. Package loading uses the consuming
+config directory and Node require-export conditions, independently of Vite
+conditions. No dependency component module is loaded to obtain HTML.
 Omission or an empty array keeps source generation disabled without installing
 the source-generation plugin. Non-array values are rejected.
 
@@ -401,6 +407,10 @@ failures reject stale module loads while leaving Vite's reload client available
 for recovery. Error pages report their source revision over Vite's WebSocket after
 connecting, so repairs completed during navigation still trigger a reload.
 Vite transpiles source TypeScript without a separate build process.
+Explicit package files inside `node_modules` use narrowly scoped `watchFile`
+listeners because Vite ignores that directory even for explicit watcher additions.
+Listeners are owned and removed individually on shutdown. Export-map/condition
+changes require a process restart because Node caches package resolution.
 The server retains SSR fixture request inputs in this mode and regenerates an
 invalidated fixture when its URL is visited again. A source revision guards
 asynchronous shell and fixture generation against repopulating caches with an
@@ -411,6 +421,16 @@ without a consumer `dist` tree; monolithic auto-discovery retains its configured
 `distDir` and filename conventions. Source-generation integration tests exercise
 native fixture rendering, DSD hydration with DOM identity preserved, and live
 HTML/CSS edits using those authored exports.
+
+`virtual:fast-component-template/<tagName>` exposes the same prepared publisher
+as a named `template` string after the generation readiness gate. Tags duplicated
+across generated directories are ambiguous for this virtual API and rejected.
+Ordinary filesystem inputs are identity-validated when this prepared-source API
+is requested. Custom SSR entry points can compose styles, compile native artifacts,
+and return the prepared publisher for hydration without independently resolving
+or renaming a dependency. The existing artifact-oriented SSR helper remains
+separate. Package-template regression coverage checks native DSD before hydration,
+DOM reuse, consumer class bindings, separate CSS, and dependency HTML updates.
 
 ---
 

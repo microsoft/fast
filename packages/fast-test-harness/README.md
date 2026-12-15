@@ -64,7 +64,8 @@ Pass `--config test/vite.config.mjs` if the config is not discovered automatical
 Paths are relative to the Vite config file, not the shell's working directory.
 Without a config file, programmatically created Vite configurations resolve paths
 relative to Vite's root. `components` is always an array, including for one component.
-Each component identifies its tag name, exact HTML input, `.ts` client module, named
+Each component identifies its tag name, exact HTML file or public package-export
+input, `.ts` client module, named
 class export, and `generated` output directory. `stylesheet`
 is optional. No glob patterns or class discovery are used; unlisted HTML/CSS
 files are ignored. All input paths are relative to the config file, not to
@@ -73,6 +74,14 @@ Build, Convert, and the harness use the same component configuration and exporte
 Node resolver. The optional peer is loaded only when generation is enabled.
 For Build/Convert usage and programmatic resolution, see the
 [FAST Build README](../fast-build/README.md#convert-configuration-file).
+
+Package inputs accept the same explicit `sourceTagName` and `stylePlaceholder`
+options as [FAST Build](../fast-build/README.md#package-export-templates).
+They resolve from the Vite config directory using Node's active require-export
+conditions, not Vite's `test`/`browser` conditions. Only an explicit publisher
+mapping renames the outer definition; nested element names remain unchanged.
+Bindings named `styles` are preserved unless the standalone placeholder is
+explicitly selected alongside your own `stylesheet`.
 
 Add a top-level `assets` array of exact config-relative files to opt into FAST
 Build's shared CSS preprocessing:
@@ -238,6 +247,47 @@ No output directory may contain any component's input files. Outputs alongside
 source files in a dedicated subdirectory are supported and excluded from watch feedback.
 All components share one generation queue; conversion and ownership checks across
 the complete batch finish before any generated file is replaced.
+
+### Prepared package-template SSR
+
+With source generation enabled, import the exact HTML prepared for a configured,
+unambiguous tag from `virtual:fast-component-template/<tagName>`. For example,
+a custom `entry-server.ts` can compile the configured `product-action` template:
+
+```ts
+import { template } from "virtual:fast-component-template/product-action";
+import { parse_f_templates } from "@microsoft/fast-build/wasm/microsoft_fast_build.js";
+import { compileServerArtifact } from "@microsoft/fast-build/server.js";
+import { loadNativeHost } from "@microsoft/fast-build/native-host.mjs";
+import { buildEntryHtml, buildState } from "@microsoft/fast-test-harness/ssr/render.js";
+
+const [{ name, ...definition }] = JSON.parse(parse_f_templates(template));
+const Program = loadNativeHost();
+
+export function render(query: Record<string, string>) {
+    const bytes = compileServerArtifact(buildEntryHtml(query), { [name]: definition });
+    const program = new Program(Buffer.from(bytes));
+    const fixture = program.renderEntryJson(
+        Buffer.from(JSON.stringify(buildState(query))),
+    ).toString("utf8");
+    return { template, fixture, preloadLinks: "" };
+}
+```
+
+Return that same `template` for declarative hydration and use
+`declarativeTemplate()` in the client registration. If server styles are needed,
+explicitly compose your separately authored CSS into the prepared template before
+parsing/compiling it; virtual imports neither load dependency styles nor choose
+stylesheet delivery. Existing artifact-oriented `createSSRRenderer` options are
+independent of this source-template integration.
+
+The virtual module exports a named string `template`. Its declaration is included
+with the Vite config types; when checking an entry independently, include
+`"@microsoft/fast-test-harness/vite.config.mjs"` in `compilerOptions.types`.
+Selected dependency HTML is watched even inside `node_modules`; edits regenerate
+client output and invalidate SSR modules/fixtures together. Restart the harness
+process after changing package export maps or Node resolution conditions.
+No dependency files or component modules are rewritten or executed by preparation.
 
 ### Authored-source SSR
 

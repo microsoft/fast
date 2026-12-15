@@ -50,6 +50,24 @@ root-host attributes. `render_host` renders a complete named host;
 Configure hydration markers, attribute naming, DSD selection and resource budgets
 through `NativeRenderOptions`.
 
+### Preparing reusable publishers
+
+`prepare_template_input(html, tag_name, source_tag_name, style_placeholder)` is a
+pure in-memory API, also exported by the build WASM. Package resolution and reads
+belong to Node integrations; this function never loads files or component modules.
+It selects one complete publisher and requires its name to match `tag_name`
+unless an explicit `source_tag_name` selects the name to replace.
+Only the outer publisher is renamed; descendant names remain authored.
+
+Bindings remain intact unless `style_placeholder` explicitly names one standalone
+double-brace text binding to remove. A binding named `styles` has no default
+meaning. Missing/ambiguous placeholders fail; attributes, comments, raw text,
+code samples and mixed text are not placeholders.
+
+`PreparedTemplateInput` contains prepared `html`, the original UTF-16
+`source_offset`, the parser's `content_offset`, and original-coordinate `edits`
+for diagnostic rebasing. Compose styles separately before compiling or converting.
+
 ### Request-scoped styles
 
 Compile ordinary `<style>` elements. Supply the nonce separately from component

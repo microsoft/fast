@@ -45,9 +45,19 @@ Distribution and source-build details live in the
 | `code_escape.rs` | Literal code-sample preprocessing and source rebasing |
 | `binding_metadata.rs` | Descriptive bindings, scopes and UTF-16 source spans |
 | `f_template.rs` | In-memory stylesheet composition and provenance |
+| `template_input.rs` | Whole-publisher selection, explicit identity/placeholder edits, UTF-16 provenance |
 | `template_slots.rs` | Authored slot discovery |
 | `error.rs` | Structured compiler/tooling diagnostics |
 | `wasm.rs` | Compiler, parsing, composition, escaping and slot tooling exports |
+
+`prepare_template_input` uses the existing HTML tokenizer and code-sample masking
+to select a complete publisher without interpreting attributes, comments, raw
+text, or code samples as stylesheet placeholders. It validates source identity
+before applying only an explicit outer-name mapping and optional unique standalone
+text-binding deletion. Unselected bindings and descendant names remain literal.
+The selected source offset, original UTF-16 edit ranges, and shared locator
+content offset let Node rebase conversion and registry-content diagnostics.
+Filesystem/package resolution and stylesheet delivery remain outside the crate.
 
 ## Lowering and emission
 

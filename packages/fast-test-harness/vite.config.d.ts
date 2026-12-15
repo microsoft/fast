@@ -2,8 +2,12 @@ declare module "@microsoft/fast-test-harness/vite.config.mjs" {
     export interface SourceComponent {
         /** Custom-element name, also used to name the generated modules. */
         tagName: string;
-        /** Exact HTML file path, relative to the Vite config file. */
+        /** Config-relative HTML file or public package-export specifier. */
         template: string;
+        /** Explicit upstream publisher; descendants are never renamed. */
+        sourceTagName?: string;
+        /** Remove one standalone {{identifier}} text binding; requires stylesheet. */
+        stylePlaceholder?: string;
         /** Optional exact CSS file path, relative to the Vite config file. */
         stylesheet?: string;
         /** Module exporting the element class, relative to the Vite config file. */
@@ -32,4 +36,9 @@ declare module "@microsoft/fast-test-harness/vite.config.mjs" {
 
     const config: import("vite").UserConfig;
     export default config;
+}
+
+declare module "virtual:fast-component-template/*" {
+    /** Prepared HTML for the configured tag, shared with client generation. */
+    export const template: string;
 }

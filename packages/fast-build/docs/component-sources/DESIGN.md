@@ -25,7 +25,8 @@ Its dependency-free implementation and declarations are exported from
 ```
 
 `tagName` is a lowercase custom-element identifier containing a hyphen.
-`template` names one exact `.html` file; `stylesheet`, when supplied, names one
+`template` names one exact `.html` file or public package-export specifier;
+`stylesheet`, when supplied, names one
 exact `.css` file. `clientModule` names one exact `.ts` file and
 `className` names its class export. No glob expansion, implicit directory scan,
 class inspection, or runtime registration occurs.
@@ -44,10 +45,19 @@ Providing a filesystem stylesheet does not insert it into SSR markup, copy
 assets, or turn its filename into a public URL. Integrations own stylesheet
 delivery, composition, browser registration, hydration, and watch policy.
 
-The CLI uses the existing Rust parser to require exactly one definition whose
-decoded `<f-template name>` equals `tagName`. The harness uses `tagName` as output
-identity; its converter validates the single definition without enforcing name
-equality. Source resolution does not parse HTML or duplicate Rust validation.
+`sourceTagName` explicitly selects an upstream publisher to rename to `tagName`.
+Without it, prepared inputs must already publish `tagName`. Preparation changes
+only that publisher's name value, never descendant element names or registrations.
+`stylePlaceholder` is an optional binding identifier and requires `stylesheet`.
+It removes exactly one standalone double-brace text binding, allowing surrounding
+whitespace. Absent or ambiguous placeholders fail. Attribute bindings, mixed text,
+triple-brace bindings, comments, raw text, and code samples are not placeholders.
+No binding, including `{{styles}}`, is special by default.
+
+The CLI always prepares inputs. The harness prepares package and explicitly
+adapted inputs; unadapted filesystem generation retains authored HTML identities.
+Its prepared-template virtual modules require matching identities as well.
+Source resolution does not parse HTML or duplicate Rust validation.
 
 ## Resolution API
 
@@ -78,6 +88,16 @@ Generation directories resolve through their existing ancestors without creating
 directories or files. Adapters re-resolve after directory creation before writing,
 so newly created case-folded aliases also receive collision checks.
 
+Absolute and dot-prefixed templates are filesystem paths. Other existing
+config-relative files retain filesystem precedence, including bare `src/card.html`.
+Otherwise Node's config-anchored `createRequire().resolve` resolves the specifier.
+Public exports and Node's active `node`, `require`, `default`, and runtime-enabled
+conditions apply in package condition order, not Vite's `test`/`browser` conditions.
+There is no guessed package layout, private HTML fallback, directory scan, or
+component module execution. Resolved records retain `templateSpecifier` when
+Node package resolution was used. `inputFiles` includes selected HTML and the
+owning package metadata located through Node's package API.
+
 The resolver rejects duplicate outputs, nested canonical generation directories,
 and directories containing any configured input. Components can share a canonical
 output directory when their filenames differ, including symlink aliases.
@@ -90,6 +110,22 @@ Type imports are relative to the generated directory, use forward slashes, and
 rewrite `.ts` to `.js`.
 Cross-filesystem-root imports are rejected. Modules are never evaluated; normal
 TypeScript checking verifies the named export and binding properties.
+
+## Template preparation API
+
+`prepareComponentTemplate(resolvedComponent)` synchronously reads the selected
+HTML and delegates syntax-aware preparation to Rust/WASM `prepare_template_input`.
+It returns `{ source, definition, mapError }`: a complete publisher for conversion
+or composition, its parsed definition without `name` for the target-tag registry,
+and diagnostic rebasing to the original file. Publisher selection uses the
+shared HTML tokenizer and code-sample masking; edits retain original UTF-16
+ranges, the selected publisher offset, and the parser's content offset.
+
+`mapError(error)` maps conversion coordinates; `mapError(error, true)` maps
+coordinates relative to the supplied definition's `content`. Codes and other
+structured fields survive, and messages identify the original filename/location.
+Both CLI native compilation paths retain target-name-to-preparation maps for this
+purpose. Stylesheet composition remains separate and caller-owned.
 
 ## Explicit asset manifests
 

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import {
+    prepareComponentTemplate,
     resolveAssetSources,
     resolveComponentSources,
     validateComponentSources,
@@ -120,6 +121,297 @@ function cli(directory, command, config, args = []) {
         { cwd: __dirname, env: process.env, encoding: "utf8" },
     );
 }
+
+function packageFixture(
+    t,
+    html = '<f-template name="library-action"><template>{{styles}}<p>{{title}}</p><library-icon></library-icon></template></f-template>',
+) {
+    const app = fixture(t);
+    const packageRoot = path.join(
+        app.directory,
+        "node_modules/@template-fixture/library",
+    );
+    fs.mkdirSync(packageRoot, { recursive: true });
+    const filename = path.join(packageRoot, "publisher.html");
+    fs.writeFileSync(filename, html);
+    fs.writeFileSync(path.join(packageRoot, "private.html"), html);
+    fs.writeFileSync(
+        path.join(packageRoot, "must-not-run.js"),
+        'throw new Error("Dependency modules must not execute");',
+    );
+    fs.writeFileSync(
+        path.join(packageRoot, "package.json"),
+        JSON.stringify({
+            name: "@template-fixture/library",
+            exports: {
+                ".": "./must-not-run.js",
+                "./action/template.html": {
+                    import: "./not-the-require-condition.html",
+                    require: "./publisher.html",
+                    default: "./not-the-default-condition.html",
+                },
+                "./action/template": "./publisher.html",
+                "./missing.html": "./missing.html",
+            },
+        }),
+    );
+    return {
+        ...app,
+        filename,
+        packageRoot,
+        component: {
+            ...app.component,
+            template: "@template-fixture/library/action/template.html",
+            sourceTagName: "library-action",
+        },
+    };
+}
+
+test("package templates resolve public require exports from the consuming configuration", async t => {
+    const { directory, component, filename, packageRoot } = packageFixture(t);
+    const result = await resolveComponentSources([component], {
+        baseDir: directory,
+        operation: "typescript",
+    });
+    assert.equal(result.components[0].template, filename);
+    assert.equal(result.components[0].templateSpecifier, component.template);
+    assert.ok(result.inputFiles.includes(filename));
+    assert.ok(result.inputFiles.includes(path.join(packageRoot, "package.json")));
+    const alias = await resolveComponentSources(
+        [
+            {
+                ...component,
+                template: "@template-fixture/library/action/template",
+            },
+        ],
+        { baseDir: directory, operation: "ssr" },
+    );
+    assert.equal(alias.components[0].template, filename);
+    assert.match(prepareComponentTemplate(alias.components[0]).source, /name="my-card"/);
+    await assert.rejects(
+        resolveComponentSources(
+            [
+                {
+                    ...component,
+                    template: "src/card.ts",
+                },
+            ],
+            { baseDir: directory, operation: "ssr" },
+        ),
+        /Filesystem templates must use a \.html path/,
+    );
+    assert.equal(fs.existsSync(path.join(directory, component.generated)), false);
+    for (const [template, code] of [
+        ["@template-fixture/library/private.html", "ERR_PACKAGE_PATH_NOT_EXPORTED"],
+        ["@template-fixture/library/missing.html", "MODULE_NOT_FOUND"],
+        ["@missing-template-fixture/library/template.html", "MODULE_NOT_FOUND"],
+    ]) {
+        await assert.rejects(
+            resolveComponentSources([{ ...component, template }], {
+                baseDir: directory,
+                operation: "ssr",
+            }),
+            error => error.message.includes(template) && error.cause.code === code,
+        );
+    }
+    // Existing bare filesystem paths win over package-looking names.
+    const local = await resolveComponentSources(
+        [
+            {
+                ...component,
+                template: "src/card.html",
+                sourceTagName: undefined,
+            },
+        ],
+        { baseDir: directory, operation: "ssr" },
+    );
+    assert.equal(local.components[0].template, path.join(directory, "src/card.html"));
+});
+
+test("shared preparation preserves ordinary styles bindings and requires explicit adaptation", async t => {
+    const { directory, component, filename } = packageFixture(t);
+    const resolved = (
+        await resolveComponentSources([component], {
+            baseDir: directory,
+            operation: "ssr",
+        })
+    ).components[0];
+    const original = fs.readFileSync(filename, "utf8");
+    const prepared = prepareComponentTemplate(resolved);
+    assert.match(prepared.source, /name="my-card"/);
+    assert.match(prepared.source, /\{\{styles\}\}/);
+    assert.match(prepared.source, /<library-icon><\/library-icon>/);
+    const removed = prepareComponentTemplate({ ...resolved, stylePlaceholder: "styles" });
+    assert.doesNotMatch(removed.source, /\{\{styles\}\}/);
+    assert.match(removed.source, /<p>\{\{title\}\}<\/p>/);
+    assert.throws(
+        () =>
+            prepareComponentTemplate({
+                ...resolved,
+                stylesheet: undefined,
+                stylePlaceholder: "styles",
+            }),
+        /stylePlaceholder requires/,
+    );
+    assert.equal(fs.readFileSync(filename, "utf8"), original);
+    assert.throws(
+        () => prepareComponentTemplate({ ...resolved, sourceTagName: undefined }),
+        /my-card.*must contain exactly one.*library-action/,
+    );
+    assert.throws(
+        () => prepareComponentTemplate({ ...resolved, sourceTagName: "wrong-action" }),
+        /wrong-action.*library-action/,
+    );
+    assert.throws(
+        () =>
+            validateComponentSources(
+                [
+                    {
+                        tagName: "my-card",
+                        template: component.template,
+                        stylePlaceholder: "styles",
+                    },
+                ],
+                "ssr",
+            ),
+        /stylePlaceholder requires/,
+    );
+});
+
+test("package input preparation is shared by typed conversion, build and native artifacts", t => {
+    const { directory, component, filename } = packageFixture(t);
+    const original = fs.readFileSync(filename, "utf8");
+    const adapted = { ...component, stylePlaceholder: "styles" };
+    const converted = cli(directory, "convert", {
+        syntax: "fast-v3-ts",
+        components: [adapted],
+    });
+    assert.equal(converted.status, 0, converted.stderr);
+    const output = fs.readFileSync(
+        path.join(directory, component.generated, "my-card.template.ts"),
+        "utf8",
+    );
+    assert.match(output, /html<MyCard>/);
+    assert.match(output, /import type \{ MyCard \} from "\.\.\/card\.js"/);
+    assert.doesNotMatch(output, /x\.styles|library-action/);
+    assert.match(output, /library-icon/);
+    const built = cli(directory, "build", {
+        components: [adapted],
+        entry: "index.html",
+        state: "state.json",
+        output: "rendered.html",
+        "server-artifact": "cache/page.json",
+    });
+    assert.equal(built.status, 0, built.stderr);
+    const html = fs.readFileSync(path.join(directory, "rendered.html"), "utf8");
+    assert.match(html, /<my-card.*shadowrootmode="open".*Hello/s);
+    assert.doesNotMatch(html, /\{\{styles\}\}|library-action/);
+    assert.match(html, /library-icon/);
+    fs.writeFileSync(
+        path.join(directory, "state.json"),
+        '{"title":"Hello","styles":"A normal state binding"}',
+    );
+    const binding = cli(directory, "build", {
+        components: [component],
+        entry: "index.html",
+        state: "state.json",
+        output: "binding.html",
+    });
+    assert.equal(binding.status, 0, binding.stderr);
+    assert.match(
+        fs.readFileSync(path.join(directory, "binding.html"), "utf8"),
+        /A normal state binding/,
+    );
+    const artifact = cli(directory, "convert", {
+        syntax: "server-native",
+        components: [adapted],
+        output: "cache/registry.json",
+    });
+    assert.equal(artifact.status, 0, artifact.stderr);
+    assert.equal(fs.readFileSync(filename, "utf8"), original);
+    const diagnostics = ts.getPreEmitDiagnostics(
+        ts.createProgram({
+            rootNames: [path.join(directory, component.generated, "my-card.template.ts")],
+            options: {
+                noEmit: true,
+                strict: true,
+                skipLibCheck: true,
+                target: ts.ScriptTarget.ES2022,
+                module: ts.ModuleKind.NodeNext,
+                moduleResolution: ts.ModuleResolutionKind.NodeNext,
+            },
+        }),
+    );
+    assert.deepEqual(
+        diagnostics.map(d => ts.flattenDiagnosticMessageText(d.messageText, "\n")),
+        [],
+    );
+});
+
+test("adapted-template diagnostics point back to original UTF-16 locations", async t => {
+    const original =
+        '<!-- 🙂 -->\r\n<f-template name="library-action"><template><i>🙂</i>{{styles}}<p>{{}}</p></template></f-template>';
+    const { directory, component, filename } = packageFixture(t, original);
+    const resolved = (
+        await resolveComponentSources(
+            [
+                {
+                    ...component,
+                    stylePlaceholder: "styles",
+                },
+            ],
+            { baseDir: directory, operation: "ssr" },
+        )
+    ).components[0];
+    const prepared = prepareComponentTemplate(resolved);
+    const converter = (await import("../wasm/convert/microsoft_fast_convert.js")).default;
+    assert.throws(
+        () => {
+            try {
+                converter.convert_template_with_options(
+                    prepared.source,
+                    "fast-v3-ts",
+                    "MyCard",
+                    "../card.js",
+                    true,
+                );
+            } catch (error) {
+                throw prepared.mapError(error);
+            }
+        },
+        error => {
+            assert.equal(error.filename, filename);
+            assert.equal(error.line, 2);
+            assert.equal(error.column, original.split("\r\n")[1].indexOf("{{}}") + 1);
+            assert.match(error.message, /publisher\.html:2:/);
+            return true;
+        },
+    );
+    for (const [command, options] of [
+        ["build", { entry: "index.html", output: "invalid.html" }],
+        [
+            "build",
+            {
+                entry: "index.html",
+                output: "invalid.html",
+                "server-artifact": "cache/invalid.json",
+            },
+        ],
+        ["convert", { syntax: "server-native", output: "cache/invalid.json" }],
+    ]) {
+        const result = cli(directory, command, {
+            ...options,
+            components: [{ ...component, stylePlaceholder: "styles" }],
+        });
+        assert.notEqual(result.status, 0);
+        assert.ok(
+            result.stderr.includes(
+                `${filename}:2:${original.split("\r\n")[1].indexOf("{{}}") + 1}`,
+            ),
+            result.stderr,
+        );
+    }
+});
 
 test("validation is operation-specific and preserves harness tag/output identities", () => {
     for (const tagName of ["my-card", "a-", "a--b", "a_.-b"]) {
@@ -428,6 +720,21 @@ test("HTML targets use target-owned suffixes and SSR accepts minimal records", t
         state: "state.json",
     });
     assert.equal(built.status, 0, built.stderr);
+    fs.writeFileSync(
+        path.join(directory, component.template),
+        '<f-template name="my-card"><p>{{title}}</p></f-template>',
+    );
+    const unwrapped = cli(directory, "build", {
+        components: [{ tagName: component.tagName, template: component.template }],
+        entry: "index.html",
+        output: "unwrapped.html",
+        state: "state.json",
+    });
+    assert.equal(unwrapped.status, 0, unwrapped.stderr);
+    assert.match(
+        fs.readFileSync(path.join(directory, "unwrapped.html"), "utf8"),
+        /Hello/,
+    );
 });
 
 test("legacy selectors remain executable but deprecated, and cannot mix with components", t => {

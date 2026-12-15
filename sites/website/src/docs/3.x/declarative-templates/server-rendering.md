@@ -470,8 +470,26 @@ JSON state file:
 Declare exact sources in a `components` array. The same records can be used by
 FAST Build, Convert, and Test Harness; SSR requires only `tagName` and `template`
 and does not generate client modules. See the
-[shared component-source contract](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/component-sources/DESIGN.md)
+[component-source guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/README.md#resolving-component-sources-in-node)
 for file resolution, CSS/type metadata, generated outputs, and integration boundaries.
+
+`template` also accepts public package exports such as
+`@example/components/action/template.html`, resolved from the consuming config
+using Node's active require-export conditions. Set `sourceTagName` explicitly
+when the upstream `<f-template name>` differs from your `tagName`; only the outer
+publisher is renamed, never nested elements. A normal `{{styles}}` binding remains
+a binding unless `stylePlaceholder: "styles"` explicitly selects one standalone
+text placeholder alongside a separately authored `stylesheet`.
+Neither option automatically injects library CSS.
+
+Programmatic adapters use `prepareComponentTemplate` from the shared Node entry
+point to obtain conversion HTML, registry metadata, and original-file diagnostic
+rebasing. The harness exposes that same prepared HTML through the named `template`
+export of `virtual:fast-component-template/<tagName>` for custom native SSR entry
+points. See the [package-template guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/README.md#package-export-templates)
+and [harness SSR example](https://github.com/microsoft/fast/blob/main/packages/fast-test-harness/README.md#prepared-package-template-ssr).
+Dependency HTML is read, not modified, and component modules are never executed
+just to obtain a template. Rust/WASM preparation remains filesystem-independent.
 
 Node integrations can also normalize exact asset-file manifests with
 `resolveAssetSources` from `@microsoft/fast-build/component-sources.js`.

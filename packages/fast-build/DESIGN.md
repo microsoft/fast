@@ -10,6 +10,16 @@ Node source integrations use the exported resolver and
 Build and Convert consume the same explicit `components` array as Test Harness;
 operation-specific requirements do not create another discovery schema.
 
+Package template resolution uses config-anchored Node `createRequire().resolve`,
+respecting public exports and active require conditions. Existing bare local
+files retain precedence. Package metadata is located through Node's API and
+reported with selected HTML as dependencies, without executing component modules.
+`prepareComponentTemplate` delegates publisher selection, explicit outer-name
+mapping, and opt-in standalone style-placeholder removal to pure Rust/WASM.
+It returns conversion HTML and registry definitions together with original-file
+diagnostic rebasing. Build, native artifact generation, and source-first adapters
+consume that same preparation; CSS delivery remains a separate decision.
+
 The same module exposes `resolveAssetSources` for exact, config-relative asset
 manifests. It retains canonical/lexical aliases, validates regular files and
 optional output-tree exclusions, and performs no content processing or discovery.
