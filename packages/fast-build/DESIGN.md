@@ -15,7 +15,7 @@ manifests. It retains canonical/lexical aliases, validates regular files and
 optional output-tree exclusions, and performs no content processing or discovery.
 
 Pure CSS resource analysis is exported by the converter WASM as
-`analyze_stylesheet`. The Rust `cssparser`-backed implementation owns token
+`analyze_stylesheet`. The Rust implementation uses an internal tokenizer and owns token
 decoding, construct classification, import conditions, and UTF-16 provenance.
 Node integrations own manifest selection and file loading; analysis does not
 change the literal CSS-to-TypeScript conversion path.

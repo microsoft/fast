@@ -33,3 +33,22 @@ test("CSS analysis errors retain structured authored locations at the WASM bound
             error.length === 1,
     );
 });
+
+test("CSS tokenization preserves escaped constructs without treating dimensions as URLs", () => {
+    const source = String.raw`@\69mport "./base.css" l\61yer(base);
+        a { fake: 1u\72l("ignored.png"); background: image\2d set("one.png" 1x, u\72l(two\20 words.png) 2x); }`;
+    const result = JSON.parse(convert.analyze_stylesheet(source));
+    assert.deepEqual(
+        result.references.map(reference => [reference.kind, reference.url]),
+        [
+            ["import", "./base.css"],
+            ["image-set", "one.png"],
+            ["image-set", "two words.png"],
+        ],
+    );
+    assert.equal(result.imports[0].layer, "base");
+    assert.equal(
+        source.slice(result.references[2].span.start, result.references[2].span.end),
+        String.raw`u\72l(two\20 words.png)`,
+    );
+});

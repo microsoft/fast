@@ -1,4 +1,3 @@
-use cssparser::{BasicParseErrorKind, ParseError, ParseErrorKind, Parser, Token};
 use serde::Serialize;
 use std::fmt;
 
@@ -157,82 +156,353 @@ fn span(source: &str, start: usize, end: usize) -> CssSpan {
     }
 }
 
-fn tokenize(parser: &mut Parser<'_>, source: &str, depth: usize) -> Result<Vec<Node>, CssError> {
-    if depth > 128 {
-        return Err(error(
-            source,
-            parser.position().byte_index(),
-            "CSS nesting exceeds 128",
-        ));
-    }
-    let mut nodes = Vec::new();
-    loop {
-        let start = parser.position().byte_index();
-        let token = match parser.next_including_whitespace_and_comments() {
-            Ok(token) => token.clone(),
-            Err(failure) if matches!(failure.kind, BasicParseErrorKind::EndOfInput) => break,
-            Err(_) => return Err(error(source, start, "Invalid CSS token")),
-        };
-        let closing = match token {
-            Token::Function(_) | Token::ParenthesisBlock => Some(b')'),
-            Token::CurlyBracketBlock => Some(b'}'),
-            Token::SquareBracketBlock => Some(b']'),
-            _ => None,
-        };
-        let kind = match token {
-            Token::Ident(value) => Kind::Ident(value.to_string()),
-            Token::AtKeyword(value) => Kind::At(value.to_ascii_lowercase()),
-            Token::QuotedString(value) => Kind::String(value.to_string()),
-            Token::UnquotedUrl(value) => Kind::Url(value.to_string()),
-            Token::Function(value) => Kind::Function(value.to_ascii_lowercase()),
-            Token::CurlyBracketBlock => Kind::Curly,
-            Token::ParenthesisBlock | Token::SquareBracketBlock => Kind::Group,
-            Token::Colon => Kind::Colon,
-            Token::Semicolon => Kind::Semicolon,
-            Token::Comma => Kind::Comma,
-            Token::Delim('.') => Kind::Dot,
-            Token::WhiteSpace(_) | Token::Comment(_) | Token::CDO | Token::CDC => Kind::Trivia,
-            Token::BadString(_)
-            | Token::BadUrl(_)
-            | Token::CloseParenthesis
-            | Token::CloseSquareBracket
-            | Token::CloseCurlyBracket => {
-                return Err(error(
-                    source,
-                    start,
-                    "Invalid CSS string, URL, or closing delimiter",
-                ));
-            }
-            _ => Kind::Other,
-        };
-        let content_start = parser.position().byte_index();
-        let children = if closing.is_some() {
-            parser
-                .parse_nested_block(|nested| {
-                    tokenize(nested, source, depth + 1).map_err(ParseError::custom)
-                })
-                .map_err(|failure| match failure.kind {
-                    ParseErrorKind::Custom(failure) => failure,
-                    ParseErrorKind::Basic(_) => error(source, start, "Invalid CSS block"),
-                })?
-        } else {
-            Vec::new()
-        };
-        let end = parser.position().byte_index();
-        if closing
-            .is_some_and(|closing| source.as_bytes().get(end.wrapping_sub(1)) != Some(&closing))
-        {
-            return Err(error(source, start, "Unclosed CSS block"));
+fn whitespace(character: char) -> bool {
+    matches!(character, ' ' | '\t' | '\n' | '\r' | '\u{c}')
+}
+
+fn newline(character: char) -> bool {
+    matches!(character, '\n' | '\r' | '\u{c}')
+}
+
+fn name_start(character: char) -> bool {
+    character.is_ascii_alphabetic()
+        || character == '_'
+        || character == '\0'
+        || character >= '\u{80}'
+}
+
+fn valid_escape(source: &str) -> bool {
+    let mut characters = source.chars();
+    characters.next() == Some('\\') && !characters.next().is_some_and(newline)
+}
+
+fn identifier_start(source: &str) -> bool {
+    let mut characters = source.chars();
+    match characters.next() {
+        Some('-') => {
+            characters
+                .next()
+                .is_some_and(|character| name_start(character) || character == '-')
+                || valid_escape(&source[1..])
         }
-        nodes.push(Node {
-            kind,
-            start,
-            end,
-            content_start,
-            children,
-        });
+        Some('\\') => valid_escape(source),
+        Some(character) => name_start(character),
+        None => false,
     }
-    Ok(nodes)
+}
+
+fn number_start(source: &str) -> bool {
+    let bytes = source.as_bytes();
+    let start = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    bytes.get(start).is_some_and(u8::is_ascii_digit)
+        || (bytes.get(start) == Some(&b'.') && bytes.get(start + 1).is_some_and(u8::is_ascii_digit))
+}
+
+struct Tokenizer<'a> {
+    source: &'a str,
+    offset: usize,
+}
+
+impl Tokenizer<'_> {
+    fn rest(&self) -> &str {
+        &self.source[self.offset..]
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.rest().chars().next()
+    }
+
+    fn next(&mut self) -> Option<char> {
+        let character = self.peek()?;
+        self.offset += character.len_utf8();
+        Some(character)
+    }
+
+    fn skip_whitespace(&mut self) {
+        while self.peek().is_some_and(whitespace) {
+            self.next();
+        }
+    }
+
+    fn escape(&mut self) -> char {
+        self.offset += 1;
+        if self
+            .peek()
+            .is_some_and(|character| character.is_ascii_hexdigit())
+        {
+            let mut value = 0;
+            for _ in 0..6 {
+                let Some(digit) = self
+                    .peek()
+                    .filter(|character| character.is_ascii_hexdigit())
+                else {
+                    break;
+                };
+                value = value * 16 + digit.to_digit(16).unwrap();
+                self.next();
+            }
+            if self.peek().is_some_and(whitespace) {
+                let character = self.next();
+                if character == Some('\r') && self.peek() == Some('\n') {
+                    self.next();
+                }
+            }
+            char::from_u32(value)
+                .filter(|character| *character != '\0')
+                .unwrap_or('\u{fffd}')
+        } else {
+            match self.next() {
+                None | Some('\0') => '\u{fffd}',
+                Some(character) => character,
+            }
+        }
+    }
+
+    fn name(&mut self) -> String {
+        let mut value = String::new();
+        while let Some(character) = self.peek() {
+            if name_start(character) || character == '-' || character.is_ascii_digit() {
+                self.next();
+                value.push(if character == '\0' {
+                    '\u{fffd}'
+                } else {
+                    character
+                });
+            } else if valid_escape(self.rest()) {
+                value.push(self.escape());
+            } else {
+                break;
+            }
+        }
+        value
+    }
+
+    fn number(&mut self) {
+        if matches!(self.peek(), Some('+' | '-')) {
+            self.next();
+        }
+        while self
+            .peek()
+            .is_some_and(|character| character.is_ascii_digit())
+        {
+            self.next();
+        }
+        if self.rest().as_bytes().first() == Some(&b'.')
+            && self
+                .rest()
+                .as_bytes()
+                .get(1)
+                .is_some_and(u8::is_ascii_digit)
+        {
+            self.next();
+            while self
+                .peek()
+                .is_some_and(|character| character.is_ascii_digit())
+            {
+                self.next();
+            }
+        }
+        if matches!(self.peek(), Some('e' | 'E')) {
+            let bytes = self.rest().as_bytes();
+            let sign = usize::from(matches!(bytes.get(1), Some(b'+' | b'-')));
+            if bytes.get(1 + sign).is_some_and(u8::is_ascii_digit) {
+                self.offset += 1 + sign;
+                while self
+                    .peek()
+                    .is_some_and(|character| character.is_ascii_digit())
+                {
+                    self.next();
+                }
+            }
+        }
+        if identifier_start(self.rest()) {
+            self.name();
+        } else if self.peek() == Some('%') {
+            self.next();
+        }
+    }
+
+    fn string(&mut self, quote: char, start: usize) -> Result<String, CssError> {
+        self.next();
+        let mut value = String::new();
+        while let Some(character) = self.peek() {
+            match character {
+                character if character == quote => {
+                    self.next();
+                    break;
+                }
+                character if newline(character) => {
+                    return Err(error(self.source, start, "Invalid CSS string"));
+                }
+                '\\' => {
+                    if self.rest().chars().nth(1).is_some_and(newline) {
+                        self.next();
+                        let character = self.next();
+                        if character == Some('\r') && self.peek() == Some('\n') {
+                            self.next();
+                        }
+                    } else if self.rest().len() == 1 {
+                        self.next();
+                    } else {
+                        value.push(self.escape());
+                    }
+                }
+                _ => {
+                    self.next();
+                    value.push(if character == '\0' {
+                        '\u{fffd}'
+                    } else {
+                        character
+                    });
+                }
+            }
+        }
+        Ok(value)
+    }
+
+    fn url(&mut self, start: usize) -> Result<String, CssError> {
+        self.skip_whitespace();
+        let mut value = String::new();
+        while let Some(character) = self.peek() {
+            match character {
+                ')' => {
+                    self.next();
+                    break;
+                }
+                character if whitespace(character) => {
+                    self.skip_whitespace();
+                    if self.peek() == Some(')') {
+                        self.next();
+                        break;
+                    } else if self.peek().is_some() {
+                        return Err(error(self.source, start, "Invalid CSS URL"));
+                    }
+                }
+                '"' | '\'' | '(' | '\u{1}'..='\u{8}' | '\u{b}' | '\u{e}'..='\u{1f}' | '\u{7f}' => {
+                    return Err(error(self.source, start, "Invalid CSS URL"));
+                }
+                '\\' => {
+                    if !valid_escape(self.rest()) {
+                        return Err(error(self.source, start, "Invalid CSS URL escape"));
+                    }
+                    value.push(self.escape());
+                }
+                _ => {
+                    self.next();
+                    value.push(if character == '\0' {
+                        '\u{fffd}'
+                    } else {
+                        character
+                    });
+                }
+            }
+        }
+        Ok(value)
+    }
+
+    fn tokenize(
+        &mut self,
+        closing: Option<(char, usize)>,
+        depth: usize,
+    ) -> Result<Vec<Node>, CssError> {
+        if depth > 128 {
+            return Err(error(self.source, self.offset, "CSS nesting exceeds 128"));
+        }
+        let mut nodes = Vec::new();
+        while let Some(character) = self.peek() {
+            let start = self.offset;
+            if matches!(character, ')' | ']' | '}') {
+                if closing.is_some_and(|(expected, _)| character == expected) {
+                    self.next();
+                    return Ok(nodes);
+                }
+                return Err(error(self.source, start, "Invalid CSS closing delimiter"));
+            }
+            let mut content_start = start;
+            let mut children = Vec::new();
+            let kind = if whitespace(character) {
+                self.skip_whitespace();
+                Kind::Trivia
+            } else if self.rest().starts_with("/*") {
+                self.offset += 2;
+                self.offset += self
+                    .rest()
+                    .find("*/")
+                    .map_or(self.rest().len(), |end| end + 2);
+                Kind::Trivia
+            } else if self.rest().starts_with("<!--") {
+                self.offset += 4;
+                Kind::Trivia
+            } else if self.rest().starts_with("-->") {
+                self.offset += 3;
+                Kind::Trivia
+            } else if matches!(character, '"' | '\'') {
+                Kind::String(self.string(character, start)?)
+            } else if number_start(self.rest()) {
+                self.number();
+                Kind::Other
+            } else if identifier_start(self.rest()) {
+                let name = self.name();
+                if self.peek() == Some('(') {
+                    self.next();
+                    content_start = self.offset;
+                    let quoted_url = self
+                        .rest()
+                        .trim_start_matches(whitespace)
+                        .starts_with(['"', '\'']);
+                    if name.eq_ignore_ascii_case("url") && !quoted_url {
+                        Kind::Url(self.url(start)?)
+                    } else {
+                        children = self.tokenize(Some((')', start)), depth + 1)?;
+                        Kind::Function(name.to_ascii_lowercase())
+                    }
+                } else {
+                    Kind::Ident(name)
+                }
+            } else {
+                self.next();
+                match character {
+                    '@' if identifier_start(self.rest()) => {
+                        Kind::At(self.name().to_ascii_lowercase())
+                    }
+                    '#' => {
+                        self.name();
+                        Kind::Other
+                    }
+                    '{' | '(' | '[' => {
+                        content_start = self.offset;
+                        let expected = match character {
+                            '{' => '}',
+                            '(' => ')',
+                            _ => ']',
+                        };
+                        children = self.tokenize(Some((expected, start)), depth + 1)?;
+                        if character == '{' {
+                            Kind::Curly
+                        } else {
+                            Kind::Group
+                        }
+                    }
+                    ':' => Kind::Colon,
+                    ';' => Kind::Semicolon,
+                    ',' => Kind::Comma,
+                    '.' => Kind::Dot,
+                    _ => Kind::Other,
+                }
+            };
+            nodes.push(Node {
+                kind,
+                start,
+                end: self.offset,
+                content_start,
+                children,
+            });
+        }
+        if let Some((_, start)) = closing {
+            return Err(error(self.source, start, "Unclosed CSS block"));
+        }
+        Ok(nodes)
+    }
 }
 
 fn significant(nodes: &[Node]) -> Vec<&Node> {
@@ -483,8 +753,7 @@ fn rules(
 /// Ranges and locations use UTF-16 coordinates for JavaScript integrations.
 /// Selectors and at-rule preludes are not treated as fetching declarations.
 pub fn analyze_stylesheet(source: &str) -> Result<CssAnalysis, CssError> {
-    let mut parser = Parser::new(source);
-    let nodes = tokenize(&mut parser, source, 0)?;
+    let nodes = Tokenizer { source, offset: 0 }.tokenize(None, 0)?;
     let mut output = CssAnalysis::default();
     rules(source, &nodes, true, false, &mut output)?;
     output

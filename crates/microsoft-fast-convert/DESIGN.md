@@ -30,8 +30,12 @@ HTML conversion intentionally uses a small hand scanner instead of an HTML parse
 
 ## CSS resource analysis
 
-`analyze_stylesheet` is an independent, pure CSS analysis API backed by `cssparser`.
-It tokenizes nested blocks/functions, classifies fetching declaration references,
+`analyze_stylesheet` is an independent, pure CSS analysis API with an internal
+tokenizer and no CSS parser dependency. The tokenizer handles CSS names and escapes,
+strings and line continuations, comments, numbers/dimensions, URLs, and balanced
+blocks/functions while retaining original byte boundaries. Hash and dimension
+tokens are consumed whole so their name suffixes cannot become fetching functions.
+Analysis classifies fetching declaration references
 and reports decoded URLs with complete token spans in UTF-16 coordinates.
 Import conditions, font sources, image-set candidates, and custom properties have
 distinct contexts. Namespace identifiers, document matchers, selectors, comments,
