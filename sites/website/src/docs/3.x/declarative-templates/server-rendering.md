@@ -473,6 +473,12 @@ and does not generate client modules. See the
 [shared component-source contract](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/component-sources/DESIGN.md)
 for file resolution, CSS/type metadata, generated outputs, and integration boundaries.
 
+Node integrations can also normalize exact asset-file manifests with
+`resolveAssetSources` from `@microsoft/fast-build/component-sources.js`.
+The explicit absolute configuration base determines relative file paths;
+resolution returns canonical files and watch aliases without scanning directories,
+inlining assets, or changing SSR stylesheet delivery.
+
 ```shell
 fast build --config=fast-build.config.json
 ```

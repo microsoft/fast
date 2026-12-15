@@ -91,6 +91,20 @@ rewrite `.ts` to `.js`.
 Cross-filesystem-root imports are rejected. Modules are never evaluated; normal
 TypeScript checking verifies the named export and binding properties.
 
+## Explicit asset manifests
+
+`resolveAssetSources(assets, { baseDir, generatedDirectories? })` resolves an
+explicit array of exact file paths using the same config-relative path and
+canonical-file rules. It returns unique canonical `assets` and lexical/canonical
+`inputFiles` aliases. Declared assets must be regular files, including entries
+that a later processor does not use. No glob expansion, directory traversal,
+content loading, URL interpretation, or implicit import discovery occurs.
+
+Integrations pass their resolved `generatedDirectories` to reject assets inside
+output trees, including directory aliases. Resolution does not create outputs.
+The manifest declares available inputs; it does not embed every listed file,
+choose an encoding, change stylesheet delivery, or start a watcher.
+
 ## Diagnostics and publication
 
 Shape, missing-file, alias, and output-overlap errors stop the operation with

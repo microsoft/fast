@@ -10,6 +10,10 @@ Node source integrations use the exported resolver and
 Build and Convert consume the same explicit `components` array as Test Harness;
 operation-specific requirements do not create another discovery schema.
 
+The same module exposes `resolveAssetSources` for exact, config-relative asset
+manifests. It retains canonical/lexical aliases, validates regular files and
+optional output-tree exclusions, and performs no content processing or discovery.
+
 Browser conversion accepts CEM-backed component metadata through `--cem`, without
 changing the component-source identity contract. The reusable `deriveMetadata`
 adapter from `cem.js` normalizes a manifest once into `ComponentMetadata` entries

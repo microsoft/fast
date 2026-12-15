@@ -828,6 +828,28 @@ If your integration creates output directories, resolve again before writing
 to check newly created aliases. `validateComponentSources(components, operation)`
 is also exported for synchronous shape validation without filesystem access.
 
+### Resolving explicit asset files
+
+Node integrations can resolve an explicit file manifest separately from components:
+
+```js
+import { fileURLToPath } from "node:url";
+import { resolveAssetSources } from "@microsoft/fast-build/component-sources.js";
+
+const assets = await resolveAssetSources(
+    ["./src/icons/check.svg", "./src/images/texture.png"],
+    { baseDir: fileURLToPath(new URL(".", import.meta.url)) },
+);
+```
+
+Paths are relative to the explicit absolute `baseDir`, not a generated directory
+or browser URL. `assets.assets` contains unique canonical file paths;
+`assets.inputFiles` includes lexical and canonical aliases for watching and input
+protection. Every declared path must exist as a regular file. Supplied output
+directories must not contain asset inputs; pass `generatedDirectories` from
+component resolution to enable that protection. The resolver does not scan directories,
+read contents, interpret CSS, inline files, or change stylesheet delivery.
+
 ### Running converter fixtures locally
 
 Build the package WASM, then run the fixture validation:
