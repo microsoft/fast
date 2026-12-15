@@ -1,5 +1,5 @@
 use crate::attribute::parse_element_attribute_parts;
-use crate::{RenderError, SourceSpan};
+use crate::{ErrorLocation, RenderError, SourceSpan};
 use html5gum::{DefaultEmitter, Token, Tokenizer};
 
 /// One replacement in original-document UTF-16 coordinates.
@@ -13,10 +13,54 @@ pub struct TemplateInputEdit {
 /// A complete publisher, adapted without rewriting its descendants.
 #[derive(Debug, Clone)]
 pub struct PreparedTemplateInput {
+    original: String,
     pub html: String,
     pub source_offset: usize,
     pub content_offset: usize,
     pub edits: Vec<TemplateInputEdit>,
+}
+
+impl PreparedTemplateInput {
+    /// Map a prepared-document or definition-content diagnostic to the original
+    /// document. Keep preparation fields unchanged while using this mapping.
+    pub fn map_location(
+        &self,
+        location: ErrorLocation,
+        template_content: bool,
+    ) -> Result<SourceSpan, RenderError> {
+        let base = if template_content {
+            self.content_offset
+        } else {
+            0
+        };
+        let source = &self.html[crate::f_template::utf16_byte(&self.html, base)?..];
+        let generated =
+            self.source_offset + base + crate::f_template::location_offset(source, location)?;
+        let map = |offset: usize| {
+            let mut original_cursor = 0;
+            let mut generated_cursor = 0;
+            for edit in &self.edits {
+                let start = generated_cursor + edit.start - original_cursor;
+                if offset < start {
+                    break;
+                }
+                let end = start + edit.text.encode_utf16().count();
+                if offset < end {
+                    return edit.start;
+                }
+                generated_cursor = end;
+                original_cursor = edit.end;
+            }
+            original_cursor + offset - generated_cursor
+        };
+        let start = crate::f_template::utf16_byte(&self.original, map(generated))?;
+        let end = crate::f_template::utf16_byte(&self.original, map(generated + location.length))?;
+        let mut locations = crate::binding_metadata::SourceLocations::new(&self.original);
+        Ok(SourceSpan {
+            start: locations.position(start),
+            end: locations.position(end),
+        })
+    }
 }
 
 fn custom_tag(name: &str) -> bool {
@@ -184,6 +228,7 @@ pub fn prepare_template_input(
     let (content, _) = crate::locator::extract_template_content(&output[body_start..body_end]);
     let content_start = body_start + content.start;
     Ok(PreparedTemplateInput {
+        original: html.to_string(),
         content_offset: output[..content_start].encode_utf16().count(),
         html: output,
         source_offset: html[..publisher.span.start].encode_utf16().count(),

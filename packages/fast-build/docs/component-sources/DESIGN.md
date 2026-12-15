@@ -124,6 +124,10 @@ ranges, the selected publisher offset, and the parser's content offset.
 `mapError(error)` maps conversion coordinates; `mapError(error, true)` maps
 coordinates relative to the supplied definition's `content`. Codes and other
 structured fields survive, and messages identify the original filename/location.
+Coordinate conversion and edit rebasing are owned by Rust; the adapter invokes
+`map_template_input_location` on errors and only formats JavaScript error objects.
+Pure preparation is repeated from the retained original input on that cold path,
+so successful callers do not retain WASM allocations or manage disposal.
 Both CLI native compilation paths retain target-name-to-preparation maps for this
 purpose. Stylesheet composition remains separate and caller-owned.
 

@@ -66,7 +66,13 @@ code samples and mixed text are not placeholders.
 
 `PreparedTemplateInput` contains prepared `html`, the original UTF-16
 `source_offset`, the parser's `content_offset`, and original-coordinate `edits`
-for diagnostic rebasing. Compose styles separately before compiling or converting.
+for diagnostic rebasing. Its `map_location(error_location, template_content)`
+returns a `SourceSpan` in the original document; use `true` for diagnostics relative
+to parsed definition content and `false` for complete prepared HTML.
+The WASM `map_template_input_location` function accepts the original HTML,
+the same preparation options, line/column/length, and the content flag. It returns
+the same HTML `CompositionMapping` JSON shape used by stylesheet composition.
+Compose styles separately before compiling or converting.
 
 ### Request-scoped styles
 

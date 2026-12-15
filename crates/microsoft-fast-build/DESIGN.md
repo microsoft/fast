@@ -55,8 +55,11 @@ to select a complete publisher without interpreting attributes, comments, raw
 text, or code samples as stylesheet placeholders. It validates source identity
 before applying only an explicit outer-name mapping and optional unique standalone
 text-binding deletion. Unselected bindings and descendant names remain literal.
-The selected source offset, original UTF-16 edit ranges, and shared locator
-content offset let Node rebase conversion and registry-content diagnostics.
+`PreparedTemplateInput::map_location` uses the selected source offset, original
+UTF-16 edit ranges, and shared locator content offset to rebase conversion and
+registry-content diagnostics inside Rust. It shares coordinate validation with
+stylesheet composition. The WASM mapping function repeats pure preparation only
+on the error path, avoiding a retained WASM handle or a separate JS mapping engine.
 Filesystem/package resolution and stylesheet delivery remain outside the crate.
 
 ## Lowering and emission

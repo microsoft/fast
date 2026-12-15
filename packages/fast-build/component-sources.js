@@ -310,23 +310,6 @@ async function resolveComponentSources(components, options) {
     };
 }
 
-function offsetAt(source, line, column) {
-    let start = 0;
-    let current = 1;
-    for (const match of source.matchAll(/\r\n|\r|\n/g)) {
-        if (current === line) break;
-        start = match.index + match[0].length;
-        current++;
-    }
-    return Math.min(source.length, start + column - 1);
-}
-
-function positionAt(source, offset) {
-    const prefix = source.slice(0, offset);
-    const lines = prefix.split(/\r\n|\r|\n/);
-    return { line: lines.length, column: lines.at(-1).length + 1 };
-}
-
 /**
  * Prepare one resolved HTML input without evaluating component modules.
  * @param {import("./component-sources.js").ResolvedComponentSource} component
@@ -335,30 +318,27 @@ function positionAt(source, offset) {
 function prepareComponentTemplate(component) {
     let original;
     let prepared;
+    let wasm;
+    const { tagName, sourceTagName, stylePlaceholder } = component;
     function mapError(error, content = false) {
         let fields = error instanceof Error ? error : new Error(String(error));
         if (prepared && fields.line && fields.column) {
-            const map = offset => {
-                let delta = 0;
-                for (const edit of prepared.edits) {
-                    const start = edit.start + delta;
-                    if (offset < start) break;
-                    if (offset < start + edit.text.length) {
-                        return edit.start;
-                    }
-                    delta += edit.text.length - (edit.end - edit.start);
-                }
-                return offset - delta;
-            };
-            const contentOffset = content ? prepared.contentOffset : 0;
-            const generated =
-                prepared.sourceOffset +
-                contentOffset +
-                offsetAt(prepared.html.slice(contentOffset), fields.line, fields.column);
-            const start = map(generated);
+            const { span } = JSON.parse(
+                wasm.map_template_input_location(
+                    original,
+                    tagName,
+                    sourceTagName,
+                    stylePlaceholder,
+                    fields.line,
+                    fields.column,
+                    fields.length ?? 0,
+                    content,
+                ),
+            );
             fields = Object.assign(new Error(fields.message, { cause: error }), fields, {
-                ...positionAt(original, start),
-                length: map(generated + (fields.length ?? 0)) - start,
+                line: span.start.line,
+                column: span.start.column,
+                length: span.end.offset - span.start.offset,
             });
         }
         const location = fields.line ? `:${fields.line}:${fields.column}` : "";
@@ -380,13 +360,13 @@ function prepareComponentTemplate(component) {
             );
         }
         original = readFileSync(component.template, "utf8");
-        const wasm = require("./wasm/microsoft_fast_build.js");
+        wasm = require("./wasm/microsoft_fast_build.js");
         prepared = JSON.parse(
             wasm.prepare_template_input(
                 original,
-                component.tagName,
-                component.sourceTagName,
-                component.stylePlaceholder,
+                tagName,
+                sourceTagName,
+                stylePlaceholder,
             ),
         );
         const definitions = JSON.parse(wasm.parse_f_templates(prepared.html));

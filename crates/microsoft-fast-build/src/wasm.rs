@@ -112,44 +112,81 @@ pub fn parse_f_templates(html: &str) -> String {
         ));
     }
 
-    /// Prepare one whole publisher without filesystem access. Returns JSON source
-    /// offsets and original-coordinate edits for Node diagnostic rebasing.
-    #[wasm_bindgen]
-    pub fn prepare_template_input(
-        html: &str,
-        tag_name: &str,
-        source_tag_name: Option<String>,
-        style_placeholder: Option<String>,
-    ) -> Result<String, JsValue> {
-        let prepared = crate::prepare_template_input(
-            html,
-            tag_name,
-            source_tag_name.as_deref(),
-            style_placeholder.as_deref(),
+    format!("[{}]", parts.join(","))
+}
+
+/// Prepare one whole publisher without filesystem access. Returns JSON source
+/// offsets and original-coordinate edits.
+#[wasm_bindgen]
+pub fn prepare_template_input(
+    html: &str,
+    tag_name: &str,
+    source_tag_name: Option<String>,
+    style_placeholder: Option<String>,
+) -> Result<String, JsValue> {
+    let prepared = crate::prepare_template_input(
+        html,
+        tag_name,
+        source_tag_name.as_deref(),
+        style_placeholder.as_deref(),
+    )
+    .map_err(render_error)?;
+    let edits = prepared
+        .edits
+        .iter()
+        .map(|edit| {
+            format!(
+                "{{\"start\":{},\"end\":{},\"text\":\"{}\"}}",
+                edit.start,
+                edit.end,
+                escape_json_str(&edit.text),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    Ok(format!(
+        "{{\"html\":\"{}\",\"sourceOffset\":{},\"contentOffset\":{},\"edits\":[{}]}}",
+        escape_json_str(&prepared.html),
+        prepared.source_offset,
+        prepared.content_offset,
+        edits,
+    ))
+}
+
+/// Rebase diagnostics in Rust, reusing preparation only on the error path so
+/// Node callers do not need to retain or dispose a WASM source-map handle.
+#[wasm_bindgen]
+pub fn map_template_input_location(
+    html: &str,
+    tag_name: &str,
+    source_tag_name: Option<String>,
+    style_placeholder: Option<String>,
+    line: f64,
+    column: f64,
+    length: f64,
+    template_content: bool,
+) -> Result<String, JsValue> {
+    let prepared = crate::prepare_template_input(
+        html,
+        tag_name,
+        source_tag_name.as_deref(),
+        style_placeholder.as_deref(),
+    )
+    .map_err(render_error)?;
+    let span = prepared
+        .map_location(
+            crate::ErrorLocation {
+                line: mapping_coordinate(line)?,
+                column: mapping_coordinate(column)?,
+                length: mapping_coordinate(length)?,
+            },
+            template_content,
         )
         .map_err(render_error)?;
-        let edits = prepared
-            .edits
-            .iter()
-            .map(|edit| {
-                format!(
-                    "{{\"start\":{},\"end\":{},\"text\":\"{}\"}}",
-                    edit.start,
-                    edit.end,
-                    escape_json_str(&edit.text),
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        Ok(format!(
-            "{{\"html\":\"{}\",\"sourceOffset\":{},\"contentOffset\":{},\"edits\":[{}]}}",
-            escape_json_str(&prepared.html),
-            prepared.source_offset,
-            prepared.content_offset,
-            edits,
-        ))
-    }
-    format!("[{}]", parts.join(","))
+    Ok(mapping_json(crate::CompositionSpan {
+        source: crate::CompositionSource::Html,
+        span: Some(span),
+    }))
 }
 
 /// Compose `css` into the single `<f-template>` element in `template_html`.

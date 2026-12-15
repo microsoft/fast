@@ -1,4 +1,4 @@
-use microsoft_fast_build::{prepare_template_input, RenderError};
+use microsoft_fast_build::{prepare_template_input, ErrorLocation, RenderError};
 
 #[test]
 fn preparation_preserves_legacy_unwrapped_publisher_content() {
@@ -145,4 +145,95 @@ fn decoded_publisher_identity_and_original_offsets_are_retained() {
     assert!(result.html.contains("{{message}}"));
     assert_eq!(result.edits.len(), 2);
     assert!(result.edits[0].end <= result.edits[1].start);
+}
+
+#[test]
+fn rust_rebases_document_and_trimmed_content_diagnostics_after_all_preparation_edits() {
+    let html = "<!--😀-->\r\n<f-template name='library-action'>\r\n<template>\r\n{{styles}}\r\n<p>😀{{message}}</p>\r\n</template></f-template>";
+    let prepared = prepare_template_input(
+        html,
+        "my-much-longer-product-action",
+        Some("library-action"),
+        Some("styles"),
+    )
+    .unwrap();
+    for (line, content) in [(4, false), (1, true)] {
+        let span = prepared
+            .map_location(
+                ErrorLocation {
+                    line,
+                    column: 6,
+                    length: 11,
+                },
+                content,
+            )
+            .unwrap();
+        assert_eq!((span.start.line, span.start.column), (5, 6));
+        assert_eq!((span.end.line, span.end.column), (5, 17));
+        assert_eq!(
+            span.start.offset,
+            html[..html.find("{{message}}").unwrap()]
+                .encode_utf16()
+                .count()
+        );
+    }
+}
+
+#[test]
+fn diagnostics_inside_an_expanded_identity_map_to_the_original_attribute() {
+    let html = "<!--😀-->\r<f-template name='lib-action'><template>x</template></f-template>";
+    let prepared = prepare_template_input(
+        html,
+        "my-much-longer-product-action",
+        Some("lib-action"),
+        None,
+    )
+    .unwrap();
+    let span = prepared
+        .map_location(
+            ErrorLocation {
+                line: 1,
+                column: 21,
+                length: 3,
+            },
+            false,
+        )
+        .unwrap();
+    assert_eq!((span.start.line, span.start.column), (2, 19));
+    assert_eq!(span.start, span.end);
+}
+
+#[test]
+fn mapping_rejects_out_of_range_coordinates_and_partial_surrogates() {
+    let prepared = prepare_template_input(
+        "<f-template name='my-action'><template>😀</template></f-template>",
+        "my-action",
+        None,
+        None,
+    )
+    .unwrap();
+    for location in [
+        ErrorLocation {
+            line: 0,
+            column: 1,
+            length: 0,
+        },
+        ErrorLocation {
+            line: 1,
+            column: 999,
+            length: 0,
+        },
+        ErrorLocation {
+            line: 1,
+            column: 1,
+            length: usize::MAX,
+        },
+        ErrorLocation {
+            line: 1,
+            column: 1,
+            length: 1,
+        },
+    ] {
+        assert!(prepared.map_location(location, true).is_err());
+    }
 }
