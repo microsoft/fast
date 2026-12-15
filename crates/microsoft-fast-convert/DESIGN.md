@@ -49,6 +49,13 @@ Existing `convert_stylesheet` remains a literal-to-module conversion and does no
 implicitly invoke analysis.
 Analysis is not a complete selector, property-value, or browser-support validator.
 
+`CssAssetProcessor` owns resource eligibility, preservation diagnostics, image MIME
+selection, data-URI construction, request-local payload caching, and source edits.
+It advances through typed resolve/read requests fulfilled by a host, keeping
+filesystem and module resolution outside Rust without moving transformation policy
+into the adapter. Host-provided base64 payloads are validated before CSS emission.
+WASM exposes the same request-local processor with JSON requests/responses.
+
 The Node conversion CLI additionally exposes `server-native`, a registry-level target
 owned by `microsoft-fast-build`. Its structural plans and server expression rules
 are not reconstructed through this crate's browser-oriented converters.

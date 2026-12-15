@@ -19,6 +19,7 @@
 
 mod converter;
 mod css;
+mod css_assets;
 mod error;
 mod expression;
 mod html;
@@ -32,6 +33,7 @@ pub use css::{
     analyze_stylesheet, CssAnalysis, CssError, CssImport, CssReference, CssReferenceKind,
     CssReferenceSyntax, CssSpan,
 };
+pub use css_assets::{CssAssetProcessor, CssDiagnostic, CssProcessingStep, CssResourceResponse};
 pub use error::{ConvertError, ErrorContext, ErrorLocation};
 pub use syntax::SyntaxMetadata;
 pub use type_contracts::{TypeContract, TypeContracts, TypeKind};
