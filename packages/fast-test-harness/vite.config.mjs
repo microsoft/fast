@@ -43,11 +43,6 @@ export function createHarnessConfig(options = {}) {
     if (Object.hasOwn(options, "sources")) {
         throw new Error("Configure components directly instead of sources.");
     }
-    if (Object.hasOwn(options, "inlineImports")) {
-        throw new Error(
-            "Top-level inlineImports is not supported; use css.inlineImports.",
-        );
-    }
     if (css !== undefined && (!css || typeof css !== "object" || Array.isArray(css))) {
         throw new Error("css must be an object.");
     }

@@ -184,7 +184,7 @@ test("components configuration requires an array and rejects the old wrapper", (
     );
 });
 
-test("scoped CSS options preserve Vite settings and reject legacy or malformed options", () => {
+test("scoped CSS options preserve Vite settings and reject malformed options", () => {
     const viteCss = {
         devSourcemap: true,
         modules: { localsConvention: "camelCaseOnly" },
@@ -197,7 +197,6 @@ test("scoped CSS options preserve Vite settings and reject legacy or malformed o
     });
     assert.deepEqual(config.css, viteCss);
     for (const [options, message] of [
-        [{ inlineImports: false }, /use css\.inlineImports/],
         [{ css: null }, /css must be an object/],
         [{ css: [] }, /css must be an object/],
         [{ css: true }, /css must be an object/],
@@ -759,8 +758,6 @@ test("per-template source types preserve binding checks in generated TypeScript"
         createHarnessConfig({ components, assets: "./icon.svg" });
         // @ts-expect-error Import processing must be explicitly boolean.
         createHarnessConfig({ components, css: { inlineImports: "true" } });
-        // @ts-expect-error Import processing is scoped to CSS.
-        createHarnessConfig({ components, inlineImports: true });
         createHarnessConfig({ components: [] });
         // @ts-expect-error Components must always be an array.
         createHarnessConfig({ components: component });
