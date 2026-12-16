@@ -2,12 +2,13 @@
 
 Migration guides cover the current publish, not a permanent history of changes.
 
-## 0.8.3
+## 0.9.0
 
-No migrations are required for this publish. The optional FAST Build peer supports
-`^0.24.0 || ^0.25.0`; see the [usage guide](../README.md) for configuration and SSR hosting
-requirements and FAST Build's [migration index](../../fast-build/docs/migration.md)
-for schema-3 artifact deployment.
+The optional FAST Build peer requires `^0.26.0`. See the
+[0.9 upgrade guide](./migration/fast-test-harness-0.9.md) when updating an existing
+installation, the [usage guide](../README.md) for configuration and SSR hosting,
+and FAST Build's [migration index](../../fast-build/docs/migration.md)
+for artifact deployment.
 
 ## Release preparation
 

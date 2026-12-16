@@ -1,6 +1,6 @@
 {
   "type": "none",
-  "comment": "Prepare FAST Build 0.25.0 and FAST Test Harness 0.8.3 release metadata.",
+  "comment": "Prepare FAST Build 0.26.0 and FAST Test Harness 0.9.0 release metadata.",
   "packageName": "@microsoft/fast-test-harness",
   "email": "7559015+janechu@users.noreply.github.com",
   "dependentChangeType": "none"

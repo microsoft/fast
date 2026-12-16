@@ -3,7 +3,7 @@
 Migration guides cover the current publish, not a permanent history of changes.
 For current APIs and behavior, see the [native artifact contract](./server-modules.md).
 
-## 0.25.0
+## 0.26.0
 
 No migrations are required for this publish.
 

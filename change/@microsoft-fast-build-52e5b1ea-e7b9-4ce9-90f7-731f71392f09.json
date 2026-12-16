@@ -1,6 +1,6 @@
 {
-  "type": "minor",
-  "comment": "Expose filesystem-independent CSS resource analysis with authored source locations.",
+  "type": "none",
+  "comment": "Prepare FAST Build 0.26.0 and FAST Test Harness 0.9.0 release metadata.",
   "packageName": "@microsoft/fast-build",
   "email": "7559015+janechu@users.noreply.github.com",
   "dependentChangeType": "none"
