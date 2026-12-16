@@ -787,6 +787,55 @@ only for TypeScript generation. SSR preserves authored stylesheet markup.
 
 Build uses the same `components` array but never generates client modules.
 
+### Package-export templates
+
+Reuse a dependency's public HTML export with your own class and stylesheet:
+
+```json
+{
+    "syntax": "fast-v3-ts",
+    "components": [{
+        "tagName": "product-action",
+        "template": "@example/components/action/template.html",
+        "sourceTagName": "library-action",
+        "stylesheet": "./src/action.css",
+        "clientModule": "./src/action.ts",
+        "className": "Action",
+        "generated": "./src/generated/"
+    }]
+}
+```
+
+Resolution starts at the consuming configuration, not the working directory.
+FAST uses Node's `createRequire().resolve`: public exports select `node`,
+`require`, `default`, and any conditions enabled by the running Node process,
+in the package's condition order. Vite's `test`/`browser` conditions are not
+implicitly selected. The selected HTML must be a regular file. Dependency
+component modules are never executed or modified.
+
+Absolute and dot-prefixed paths remain filesystem inputs. An existing bare
+config-relative file such as `src/action.html` also retains precedence; otherwise
+a bare input is resolved by Node. Use `./` to make filesystem intent explicit.
+Public export names need not have an extension; the selected file is parsed as HTML.
+
+`sourceTagName` validates the upstream publisher and renames only its outer
+`<f-template name>` to `tagName`. Omit it to require the existing matching identity.
+Nested elements and registrations are never rewritten.
+
+Bindings are preserved by default, including `{{styles}}`. If an upstream file
+intentionally reserves one standalone text binding for separately supplied styles,
+set `"stylePlaceholder": "styles"` alongside `stylesheet`. This explicitly removes
+one `{{styles}}` (or `{{ styles }}`) text binding. Missing or multiple candidates
+fail; attributes, comments, raw-text/code samples, triple-brace bindings, and
+bindings mixed with other text are not candidates.
+
+These fields work in Build, Convert, and source-first Test Harness configuration.
+Stylesheet delivery stays explicit: the CLI generates a separate client style
+module, while SSR integrations choose CSS composition or external links.
+Supplying `stylesheet` or removing a placeholder does not automatically inject CSS.
+Whole-template reuse does not translate JavaScript template factories or guarantee
+deduplicated generated bundles.
+
 ### Resolving component sources in Node
 
 Use the exported resolver to load explicit component paths and plan outputs
@@ -829,6 +878,31 @@ create directories, convert sources, publish outputs, or start a watcher.
 If your integration creates output directories, resolve again before writing
 to check newly created aliases. `validateComponentSources(components, operation)`
 is also exported for synchronous shape validation without filesystem access.
+
+Use `prepareComponentTemplate(component)` from the same entry point after resolution.
+It returns prepared HTML as `source`, target-registry metadata as `definition`,
+and `mapError(error)` for original-file conversion diagnostics. For example:
+
+```js
+import { prepareComponentTemplate } from "@microsoft/fast-build/component-sources.js";
+import { compileServerArtifact } from "@microsoft/fast-build/server.js";
+
+const component = sources.components[0];
+const prepared = prepareComponentTemplate(component);
+try {
+    const artifact = compileServerArtifact(
+        `<${component.tagName}></${component.tagName}>`,
+        { [component.tagName]: prepared.definition },
+    );
+    console.log(artifact.byteLength);
+} catch (error) {
+    throw prepared.mapError(error, true); // Definition-content coordinates.
+}
+```
+
+Use the same `prepared.source` for client conversion or explicit stylesheet
+composition. Resolved package HTML and its package metadata are reported in
+`inputFiles`; diagnostics identify the original dependency file and UTF-16 location.
 
 ### Resolving explicit asset files
 

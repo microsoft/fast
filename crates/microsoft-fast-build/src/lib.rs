@@ -20,6 +20,7 @@ mod node;
 mod plan;
 mod server_ir;
 mod server_plan;
+mod template_input;
 mod template_slots;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
@@ -37,6 +38,7 @@ pub use native::{
     NativeRenderError, NativeRenderOptions, NativeStyleOptions, PreparedState,
 };
 pub use server_plan::NATIVE_VERSION as SERVER_ARTIFACT_VERSION;
+pub use template_input::{prepare_template_input, PreparedTemplateInput, TemplateInputEdit};
 pub use template_slots::{extract_template_slots, TemplateSlot};
 
 /// Version of generated template metadata; unversioned maps remain supported.

@@ -462,7 +462,7 @@ fn collect_shadowroot_attributes(
 ///
 /// If no `<template>` element is found, returns the trimmed input with an
 /// absent opening-tag range. All ranges are byte offsets into `html`.
-fn extract_template_content(
+pub(crate) fn extract_template_content(
     html: &str,
 ) -> (std::ops::Range<usize>, Option<std::ops::Range<usize>>) {
     let template = find_html_start_tag(html, "template", 0).and_then(|open| {

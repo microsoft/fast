@@ -386,6 +386,180 @@ test("raw SSR CSS and direct stylesheet requests share processed client bytes", 
     );
 });
 
+test("consumer package templates share publisher preparation across CSR, native SSR and dependency edits", {
+    timeout: 60_000,
+}, async t => {
+    const app = await workspace(
+        t,
+        JSON.stringify([
+            {
+                ...component(),
+                template: "@fixture/source-templates/action/template.html",
+                sourceTagName: "library-widget",
+                stylePlaceholder: "styles",
+                clientModule: "./src/element.ts",
+            },
+        ]),
+    );
+    const dependency = join(app.root, "node_modules/@fixture/source-templates");
+    const publisher = join(dependency, "publisher.html");
+    const upstream = (label: string) =>
+        `<f-template name="library-widget" shadowrootmode="open"><template>{{styles}}<p>${label} {{message}}</p></template></f-template>`;
+    await mkdir(dependency, { recursive: true });
+    await mkdir(join(app.root, "node_modules/@microsoft"));
+    for (const name of ["fast-element", "fast-build", "fast-test-harness"]) {
+        await symlink(
+            dirname(
+                fileURLToPath(import.meta.resolve(`@microsoft/${name}/package.json`)),
+            ),
+            join(app.root, `node_modules/@microsoft/${name}`),
+            "junction",
+        );
+    }
+    await Promise.all([
+        writeFile(
+            join(dependency, "package.json"),
+            JSON.stringify({
+                name: "@fixture/source-templates",
+                exports: {
+                    "./action/template.html": {
+                        import: "./not-the-selected-condition.html",
+                        require: "./publisher.html",
+                    },
+                },
+            }),
+        ),
+        writeFile(publisher, upstream("Upstream A")),
+        writeFile(
+            join(app.root, "src/element.ts"),
+            `import { FASTElement } from "@microsoft/fast-element/fast-element.js";
+            import { attr } from "@microsoft/fast-element/attr.js";
+            export class SourceWidget extends FASTElement { @attr message = "TS A"; }`,
+        ),
+        writeFile(
+            join(app.root, "src/main.ts"),
+            `import { SourceWidget } from "./element.js";
+            import { template } from "../generated/source-widget.template.js";
+            import { styles } from "../generated/source-widget.styles.js";
+            await SourceWidget.define({name:"source-widget", template, styles});`,
+        ),
+        writeFile(
+            join(app.root, "src/entry-server.ts"),
+            `import { template as source } from "virtual:fast-component-template/source-widget";
+            import css from "./widget.css?raw";
+            import { createRequire } from "node:module";
+            import { buildEntryHtml, buildState } from "@microsoft/fast-test-harness/ssr/render.js";
+            const require = createRequire(import.meta.url);
+            const wasm = require("@microsoft/fast-build/wasm/microsoft_fast_build.js");
+            const { compileServerArtifact } = require("@microsoft/fast-build/server.js");
+            const { loadNativeHost } = require("@microsoft/fast-build/native-host.mjs");
+            const Program = loadNativeHost();
+            export function render(query) {
+                const composed = wasm.compose_f_template_styles_with_options(source, {kind:"inline", css});
+                let template;
+                try { template = composed.html; } finally { composed.free(); }
+                const [{name, ...definition}] = JSON.parse(wasm.parse_f_templates(template));
+                const artifact = compileServerArtifact(buildEntryHtml(query), {[name]:definition});
+                const program = new Program(Buffer.from(artifact));
+                const fixture = program.renderEntryJson(Buffer.from(JSON.stringify(buildState(query)))).toString("utf8");
+                return {template, fixture, preloadLinks:""};
+            }`,
+        ),
+        writeFile(
+            join(app.root, "src/entry-client.ts"),
+            `import { enableHydration } from "@microsoft/fast-element/hydration.js";
+            import { declarativeTemplate } from "@microsoft/fast-element/declarative.js";
+            import { SourceWidget } from "./element.js";
+            const hydration = enableHydration();
+            await SourceWidget.define({name:"source-widget", template:declarativeTemplate()});
+            await hydration.whenHydrated();
+            window.sourceHydrated = true;`,
+        ),
+        writeFile(
+            join(app.root, "ssr.html"),
+            '<!doctype html><html><head><!--stylespreload--></head><body><!--fixture--><!--templates--><script type="module" src="/src/entry-client.ts"></script></body></html>',
+        ),
+    ]);
+    const origin = await app.start();
+    const generated = join(app.root, "generated/source-widget.template.ts");
+    assert.match(await readFile(generated, "utf8"), /html<SourceWidget>/);
+    assert.doesNotMatch(await readFile(generated, "utf8"), /x\.styles|library-widget/);
+    const response = await fetch(`${origin}/generate-fixture`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            testId: "package-template",
+            tagName: "source-widget",
+            attributes: JSON.stringify({ message: "Server" }),
+        }),
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    const { url } = await response.json();
+    const html = await (await fetch(origin + url)).text();
+    assert.match(html, /<template shadowrootmode="open"/);
+    assert.match(html, /<f-template name="source-widget"/);
+    assert.doesNotMatch(html, /library-widget|\{\{styles\}\}/);
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    let resume = () => {};
+    const gate = new Promise<void>(resolve => {
+        resume = resolve;
+    });
+    await page.route("**/src/entry-client.ts", async route => {
+        await gate;
+        await route.continue();
+    });
+    try {
+        await page.goto(origin + url, { waitUntil: "commit" });
+        await expect(page.locator("source-widget p")).toHaveText("Upstream A Server");
+        await expect
+            .poll(() =>
+                page
+                    .locator("source-widget")
+                    .evaluate(el =>
+                        getComputedStyle(el).getPropertyValue("--test-color").trim(),
+                    ),
+            )
+            .toBe("red");
+        await page.evaluate(() => {
+            (window as any).serverNode = document
+                .querySelector("source-widget")!
+                .shadowRoot!.querySelector("p");
+        });
+    } finally {
+        resume();
+    }
+    await expect
+        .poll(() => page.evaluate(() => (window as any).sourceHydrated))
+        .toBe(true);
+    assert.equal(
+        await page.evaluate(
+            () =>
+                (window as any).serverNode ===
+                document.querySelector("source-widget")!.shadowRoot!.querySelector("p"),
+        ),
+        true,
+    );
+    await page.locator("source-widget").evaluate(el => {
+        (el as any).message = "Client";
+    });
+    await expect(page.locator("source-widget p")).toHaveText("Upstream A Client");
+    const csr = await browser.newPage();
+    await csr.goto(origin);
+    await expect(csr.locator("source-widget p")).toHaveText("Upstream A TS A");
+    await writeFile(publisher, upstream("Upstream B"));
+    await expect.poll(() => readFile(generated, "utf8")).toContain("Upstream B");
+    await expect
+        .poll(async () => (await fetch(origin + url)).text())
+        .toContain("Upstream B");
+    await expect(csr.locator("source-widget p")).toHaveText("Upstream B TS A");
+    assert.equal(await readFile(publisher, "utf8"), upstream("Upstream B"));
+    assert.deepEqual(errors, []);
+});
+
 test("authored package exports render and hydrate through native SSR without dist", {
     timeout: 60_000,
 }, async t => {
@@ -750,9 +924,12 @@ test("per-template source types preserve binding checks in generated TypeScript"
         join(app.root, "config.ts"),
         `import { createHarnessConfig } from "@microsoft/fast-test-harness/vite.config.mjs";
         import type { SourceComponent } from "@microsoft/fast-test-harness/vite.config.mjs";
+        import { template as preparedHtml } from "virtual:fast-component-template/source-widget";
+        const preparedString: string = preparedHtml;
         const components: SourceComponent[] = ${JSON.stringify(components)};
         const component = components[0];
         createHarnessConfig({ components });
+        createHarnessConfig({ components: [{ ...component, sourceTagName: "library-widget", stylePlaceholder: "styles" }] });
         createHarnessConfig({ components, assets: ["./icon.svg"], css: { inlineImports: true, devSourcemap: true } });
         // @ts-expect-error Asset declarations must be file arrays.
         createHarnessConfig({ components, assets: "./icon.svg" });

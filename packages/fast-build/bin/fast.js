@@ -5,7 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const { randomUUID } = require("node:crypto");
-const { resolveAssetSources, resolveComponentSources } = require("../component-sources.js");
+const { prepareComponentTemplate, resolveAssetSources, resolveComponentSources } = require("../component-sources.js");
 const { deriveMetadata } = require("../cem.js");
 const { processStylesheet } = require("../css-assets.js");
 
@@ -690,8 +690,11 @@ async function runConvert(args) {
             throw new Error("server-native requires at least one configured component.");
         }
         const templates = Object.create(null);
+        const preparedTemplates = new Map();
         for (const component of resolved.components) {
-            templates[component.tagName] = readComponentTemplate(component).definition;
+            const prepared = readComponentTemplate(component);
+            preparedTemplates.set(component.tagName, prepared);
+            templates[component.tagName] = prepared.definition;
         }
         const output = outputArg || "server.artifact.json";
         if (path.extname(output) !== ".json") {
@@ -702,7 +705,11 @@ async function runConvert(args) {
         }
         protectComponentInputs([output, `${output}.lock`], resolved.inputFiles);
         const { writeServerArtifact } = require("../server.js");
-        writeServerArtifact(output, { entry: "", templates }, { overwrite });
+        try {
+            writeServerArtifact(output, { entry: "", templates }, { overwrite });
+        } catch (error) {
+            throw preparedTemplates.get(error.templateName)?.mapError(error, true) ?? error;
+        }
         process.stdout.write(`Converted server registry: ${output}\n`);
         return;
     }
@@ -847,6 +854,7 @@ async function runBuild(args) {
 
     // Resolve template files
     const templatesMap = Object.create(null);
+    const preparedTemplates = new Map();
     let componentInputs = [];
     /** @type {string[]} */
     const sources = [];
@@ -858,7 +866,9 @@ async function runBuild(args) {
         });
         componentInputs = resolved.inputFiles;
         for (const component of resolved.components) {
-            templatesMap[component.tagName] = readComponentTemplate(component).definition;
+            const prepared = readComponentTemplate(component);
+            preparedTemplates.set(component.tagName, prepared);
+            templatesMap[component.tagName] = prepared.definition;
         }
     } else if (templatesArg === undefined) {
         process.stderr.write(
@@ -937,25 +947,29 @@ async function runBuild(args) {
     const Program = loadNativeHost(addonPath);
     const { compileServerArtifact, writeServerArtifact } = require("../server.js");
     let artifact;
-    if (serverArtifact === undefined) {
-        artifact = Buffer.from(compileServerArtifact(entryContent, templatesMap));
-    } else {
-        const result = writeServerArtifact(
-            serverArtifact,
-            components !== undefined || templatesArg === undefined
-                ? { entry: entryContent, templates: templatesMap }
-                : { entry: entryContent, templateSources: sources },
-            {
-                overwrite: true,
-                includeBytes: true,
-                onWarning({ sourceIndex, content }) {
-                    process.stderr.write(
-                        `Warning: <f-template> without a 'name' attribute in '${filenames[sourceIndex]}': ${content.trim()}\n`,
-                    );
+    try {
+        if (serverArtifact === undefined) {
+            artifact = Buffer.from(compileServerArtifact(entryContent, templatesMap));
+        } else {
+            const result = writeServerArtifact(
+                serverArtifact,
+                components !== undefined || templatesArg === undefined
+                    ? { entry: entryContent, templates: templatesMap }
+                    : { entry: entryContent, templateSources: sources },
+                {
+                    overwrite: true,
+                    includeBytes: true,
+                    onWarning({ sourceIndex, content }) {
+                        process.stderr.write(
+                            `Warning: <f-template> without a 'name' attribute in '${filenames[sourceIndex]}': ${content.trim()}\n`,
+                        );
+                    },
                 },
-            },
-        );
-        artifact = Buffer.from(/** @type {Uint8Array} */ (result.bytes));
+            );
+            artifact = Buffer.from(/** @type {Uint8Array} */ (result.bytes));
+        }
+    } catch (error) {
+        throw preparedTemplates.get(error.templateName)?.mapError(error, true) ?? error;
     }
     const server = new Program(
         artifact,
@@ -994,19 +1008,7 @@ function componentConfig(args, config) {
 
 /** @param {ResolvedComponentSource} component */
 function readComponentTemplate(component) {
-    try {
-        const source = fs.readFileSync(component.template, "utf8");
-        const wasm = require(BUILD_WASM_MODULE);
-        /** @type {FTemplateMetadata[]} */
-        const definitions = JSON.parse(wasm.parse_f_templates(source));
-        if (definitions.length !== 1 || definitions[0].name !== component.tagName) {
-            throw new Error(`Component "${component.tagName}" template "${component.template}" must contain exactly one <f-template name="${component.tagName}"> definition.`);
-        }
-        const { name, ...definition } = definitions[0];
-        return { source, definition };
-    } catch (error) {
-        throw new Error(`${component.template}: ${error.message}`, { cause: error });
-    }
+    return prepareComponentTemplate(component);
 }
 
 function protectComponentInputs(outputs, inputs) {
@@ -1063,7 +1065,8 @@ async function convertComponents(components, baseDir, syntax, overwrite, wasm, m
     const outputs = new Map();
     const warnings = [];
     for (const component of resolved.components) {
-        const { source } = readComponentTemplate(component);
+        const prepared = readComponentTemplate(component);
+        const { source } = prepared;
         try {
             const result = wasm.convert_template_with_options(
                 source, syntax, typescript ? component.className : undefined,
@@ -1078,7 +1081,7 @@ async function convertComponents(components, baseDir, syntax, overwrite, wasm, m
                 result.free();
             }
         } catch (error) {
-            throw new Error(`${component.template}: ${error.message}`, { cause: error });
+            throw prepared.mapError(error);
         }
         if (component.stylesheetOutput) {
             try {

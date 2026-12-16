@@ -1,5 +1,8 @@
 const { lstat, readlink, realpath, stat } = require("node:fs/promises");
+const { readFileSync } = require("node:fs");
+const { createRequire, findPackageJSON } = require("node:module");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 
 function contains(directory, filename) {
     const relative = path.relative(directory, filename);
@@ -12,6 +15,16 @@ function contains(directory, filename) {
 
 function pathKey(filename) {
     return process.platform === "win32" ? filename.toLowerCase() : filename;
+}
+
+function packageTemplate(specifier) {
+    return (
+        specifier.length > 0 &&
+        !path.isAbsolute(specifier) &&
+        !specifier.startsWith(".") &&
+        !specifier.startsWith("#") &&
+        !/[\\:]/.test(specifier)
+    );
 }
 
 /**
@@ -34,7 +47,16 @@ function validateComponentSources(components, operation) {
             !/^[a-z][a-z0-9._-]*$/.test(component.tagName) ||
             !component.tagName.includes("-") ||
             typeof component.template !== "string" ||
-            !component.template.endsWith(".html") ||
+            (!component.template.endsWith(".html") &&
+                !packageTemplate(component.template)) ||
+            (component.sourceTagName !== undefined &&
+                (typeof component.sourceTagName !== "string" ||
+                    !/^[a-z][a-z0-9._-]*$/.test(component.sourceTagName) ||
+                    !component.sourceTagName.includes("-"))) ||
+            (component.stylePlaceholder !== undefined &&
+                (typeof component.stylePlaceholder !== "string" ||
+                    !/^[A-Za-z_$][\w$]*$/.test(component.stylePlaceholder) ||
+                    component.stylesheet === undefined)) ||
             (component.stylesheet !== undefined &&
                 (typeof component.stylesheet !== "string" ||
                     !component.stylesheet.endsWith(".css"))) ||
@@ -52,11 +74,12 @@ function validateComponentSources(components, operation) {
             (operation !== "ssr" && component.generated === undefined)
         ) {
             throw new Error(
-                "Each component requires a custom-element tagName and template HTML path; " +
+                "Each component requires a custom-element tagName and template HTML path or package-export specifier; " +
                     "TypeScript generation also requires clientModule, named className, and generated directory. " +
                     "HTML conversion requires a generated directory. " +
                     "clientModule must be a .ts path when provided. " +
-                    "stylesheet must be a CSS path when provided.",
+                    "stylesheet must be a CSS path when provided. " +
+                    "sourceTagName must be a custom-element name; stylePlaceholder requires a binding identifier and stylesheet.",
             );
         }
         if (
@@ -158,8 +181,43 @@ async function resolveComponentSources(components, options) {
             if (component[field] === undefined) {
                 continue;
             }
-            const filename = path.resolve(options.baseDir, component[field]);
+            let filename = path.resolve(options.baseDir, component[field]);
             try {
+                if (
+                    field === "template" &&
+                    !path.isAbsolute(component.template) &&
+                    !component.template.startsWith(".")
+                ) {
+                    let local = true;
+                    try {
+                        await lstat(filename);
+                    } catch (error) {
+                        if (!["ENOENT", "ENOTDIR"].includes(error.code)) throw error;
+                        local = false;
+                    }
+                    if (!local) {
+                        const anchor = path.join(
+                            options.baseDir,
+                            "__fast_component_sources__.cjs",
+                        );
+                        filename = createRequire(anchor).resolve(component.template);
+                        source.templateSpecifier = component.template;
+                        const segments = component.template.split("/");
+                        const packageName = segments
+                            .slice(0, component.template.startsWith("@") ? 2 : 1)
+                            .join("/");
+                        const manifest = findPackageJSON(
+                            packageName,
+                            pathToFileURL(anchor),
+                        );
+                        if (manifest) {
+                            inputFiles.add(manifest);
+                            inputFiles.add(await realpath(manifest));
+                        }
+                    } else if (!component.template.endsWith(".html")) {
+                        throw new Error("Filesystem templates must use a .html path.");
+                    }
+                }
                 const canonical = await realpath(filename);
                 if (!(await stat(canonical)).isFile()) {
                     throw new Error("Expected a regular file.");
@@ -253,6 +311,78 @@ async function resolveComponentSources(components, options) {
 }
 
 /**
+ * Prepare one resolved HTML input without evaluating component modules.
+ * @param {import("./component-sources.js").ResolvedComponentSource} component
+ * @returns {import("./component-sources.js").PreparedComponentTemplate}
+ */
+function prepareComponentTemplate(component) {
+    let original;
+    let prepared;
+    let wasm;
+    const { tagName, sourceTagName, stylePlaceholder } = component;
+    function mapError(error, content = false) {
+        let fields = error instanceof Error ? error : new Error(String(error));
+        if (prepared && fields.line && fields.column) {
+            const { span } = JSON.parse(
+                wasm.map_template_input_location(
+                    original,
+                    tagName,
+                    sourceTagName,
+                    stylePlaceholder,
+                    fields.line,
+                    fields.column,
+                    fields.length ?? 0,
+                    content,
+                ),
+            );
+            fields = Object.assign(new Error(fields.message, { cause: error }), fields, {
+                line: span.start.line,
+                column: span.start.column,
+                length: span.end.offset - span.start.offset,
+            });
+        }
+        const location = fields.line ? `:${fields.line}:${fields.column}` : "";
+        return Object.assign(
+            new Error(`${component.template}${location}: ${fields.message}`, {
+                cause: error,
+            }),
+            fields,
+            { filename: component.template },
+        );
+    }
+    try {
+        if (
+            component.stylePlaceholder !== undefined &&
+            component.stylesheet === undefined
+        ) {
+            throw new Error(
+                "stylePlaceholder requires a separately authored stylesheet.",
+            );
+        }
+        original = readFileSync(component.template, "utf8");
+        wasm = require("./wasm/microsoft_fast_build.js");
+        prepared = JSON.parse(
+            wasm.prepare_template_input(
+                original,
+                tagName,
+                sourceTagName,
+                stylePlaceholder,
+            ),
+        );
+        const definitions = JSON.parse(wasm.parse_f_templates(prepared.html));
+        if (definitions.length !== 1 || definitions[0].name !== component.tagName) {
+            throw new Error(
+                `Expected exactly one <f-template name="${component.tagName}"> definition.`,
+            );
+        }
+        const { name, ...definition } = definitions[0];
+        return { source: prepared.html, definition, mapError };
+    } catch (error) {
+        throw mapError(error);
+    }
+}
+
+/**
  * Resolve an explicit asset manifest without reading contents or discovering files.
  * @param {readonly string[]} assets
  * @param {import("./component-sources.js").AssetSourceOptions} options
@@ -313,4 +443,5 @@ async function resolveAssetSources(assets, options) {
 
 exports.validateComponentSources = validateComponentSources;
 exports.resolveComponentSources = resolveComponentSources;
+exports.prepareComponentTemplate = prepareComponentTemplate;
 exports.resolveAssetSources = resolveAssetSources;
