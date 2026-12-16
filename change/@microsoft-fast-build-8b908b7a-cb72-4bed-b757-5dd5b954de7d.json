@@ -1,7 +1,0 @@
-{
-  "type": "minor",
-  "comment": "Flatten explicitly declared local CSS imports with preserved conditions, resource bases, and actionable safety diagnostics.",
-  "packageName": "@microsoft/fast-build",
-  "email": "7559015+janechu@users.noreply.github.com",
-  "dependentChangeType": "none"
-}

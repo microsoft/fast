@@ -1,8 +1,22 @@
 # Change Log - @microsoft/fast-build
 
-<!-- This log was last generated on Mon, 14 Dec 2026 18:02:21 GMT and should not be manually modified. -->
+<!-- This log was last generated on Wed, 16 Dec 2026 18:00:42 GMT and should not be manually modified. -->
 
 <!-- Start content -->
+
+## 0.26.0
+
+Wed, 16 Dec 2026 18:00:42 GMT
+
+### Minor changes
+
+- Process explicitly declared local CSS image assets with original-source diagnostics and shared client/server output. (7559015+janechu@users.noreply.github.com)
+- Expose filesystem-independent CSS resource analysis with authored source locations. (7559015+janechu@users.noreply.github.com)
+- Process declared font-face assets with correct MIME types while preserving source fallbacks and font descriptors. (7559015+janechu@users.noreply.github.com)
+- Support package-export HTML inputs with explicit publisher mapping, opt-in style placeholders, and shared prepared templates for conversion and SSR. (7559015+janechu@users.noreply.github.com)
+- Add explicit asset manifest resolution with canonical paths and output protection. (7559015+janechu@users.noreply.github.com)
+- Process declared image-set assets while preserving candidate syntax, hints, and browser selection. (7559015+janechu@users.noreply.github.com)
+- Flatten explicitly declared local CSS imports with preserved conditions, resource bases, and actionable safety diagnostics. (7559015+janechu@users.noreply.github.com)
 
 ## 0.25.0
 

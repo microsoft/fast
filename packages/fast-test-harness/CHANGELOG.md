@@ -1,8 +1,18 @@
 # Change Log - @microsoft/fast-test-harness
 
-<!-- This log was last generated on Mon, 14 Dec 2026 18:07:46 GMT and should not be manually modified. -->
+<!-- This log was last generated on Wed, 16 Dec 2026 18:00:42 GMT and should not be manually modified. -->
 
 <!-- Start content -->
+
+## 0.9.0
+
+Wed, 16 Dec 2026 18:00:42 GMT
+
+### Minor changes
+
+- Support package-export HTML inputs with explicit publisher mapping, opt-in style placeholders, and shared prepared templates for conversion and SSR. (7559015+janechu@users.noreply.github.com)
+- Share explicit CSS asset processing across client generation and SSR stylesheets with dependency watching and missing-file recovery. (7559015+janechu@users.noreply.github.com)
+- Bump @microsoft/fast-build to v0.26.0
 
 ## 0.8.3
 

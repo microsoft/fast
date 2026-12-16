@@ -2,6 +2,41 @@
   "name": "@microsoft/fast-test-harness",
   "entries": [
     {
+      "date": "Wed, 16 Dec 2026 18:00:42 GMT",
+      "version": "0.9.0",
+      "tag": "@microsoft/fast-test-harness_v0.9.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "1adf9d433862afdaf894dbdbd93fca1549e7defe",
+            "comment": "Support package-export HTML inputs with explicit publisher mapping, opt-in style placeholders, and shared prepared templates for conversion and SSR."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "de4f42fcb024a29d41ab06bf0ba8ada9a3e5e903",
+            "comment": "Share explicit CSS asset processing across client generation and SSR stylesheets with dependency watching and missing-file recovery."
+          },
+          {
+            "author": "beachball",
+            "package": "@microsoft/fast-test-harness",
+            "comment": "Bump @microsoft/fast-build to v0.26.0",
+            "commit": "not available"
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "fd448c53bd8b29feee42134be3c064670588e56a",
+            "comment": "Prepare FAST Build 0.25.0 and FAST Test Harness 0.8.3 release metadata."
+          }
+        ]
+      }
+    },
+    {
       "date": "Mon, 14 Dec 2026 18:07:46 GMT",
       "version": "0.8.3",
       "tag": "@microsoft/fast-test-harness_v0.8.3",

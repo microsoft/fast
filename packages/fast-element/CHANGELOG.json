@@ -2,6 +2,27 @@
   "name": "@microsoft/fast-element",
   "entries": [
     {
+      "date": "Wed, 16 Dec 2026 18:00:43 GMT",
+      "version": "3.1.4",
+      "tag": "@microsoft/fast-element_v3.1.4",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "7f52e3bb86f863e09087a26ee77c72780ce6a505",
+            "comment": "Update generated bundle size reports."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "fd448c53bd8b29feee42134be3c064670588e56a",
+            "comment": "Prepare FAST Build 0.25.0 and FAST Test Harness 0.8.3 release metadata."
+          }
+        ]
+      }
+    },
+    {
       "date": "Mon, 14 Dec 2026 18:02:21 GMT",
       "version": "3.1.4",
       "tag": "@microsoft/fast-element_v3.1.4",

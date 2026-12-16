@@ -2,6 +2,65 @@
   "name": "@microsoft/fast-build",
   "entries": [
     {
+      "date": "Wed, 16 Dec 2026 18:00:42 GMT",
+      "version": "0.26.0",
+      "tag": "@microsoft/fast-build_v0.26.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "8b9ff4c5a5b8c243dda2d4bc43121cc852c005c0",
+            "comment": "Process explicitly declared local CSS image assets with original-source diagnostics and shared client/server output."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "ee9c6d2ac49f62ebc6f74da2d82b75469f60d2db",
+            "comment": "Expose filesystem-independent CSS resource analysis with authored source locations."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "b27b34e55198ee19ff8dae7db3788765973e9c80",
+            "comment": "Process declared font-face assets with correct MIME types while preserving source fallbacks and font descriptors."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "1adf9d433862afdaf894dbdbd93fca1549e7defe",
+            "comment": "Support package-export HTML inputs with explicit publisher mapping, opt-in style placeholders, and shared prepared templates for conversion and SSR."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "f35d1b46bc2bc000997e80cb4f5b618c03fda0b8",
+            "comment": "Add explicit asset manifest resolution with canonical paths and output protection."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "f04aab11ff1f2cf5c30c70de1a803daf3f04c970",
+            "comment": "Process declared image-set assets while preserving candidate syntax, hints, and browser selection."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "be136be6424c890fb435c9521a0462dfa157d41b",
+            "comment": "Flatten explicitly declared local CSS imports with preserved conditions, resource bases, and actionable safety diagnostics."
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "fd448c53bd8b29feee42134be3c064670588e56a",
+            "comment": "Prepare FAST Build 0.25.0 and FAST Test Harness 0.8.3 release metadata."
+          }
+        ]
+      }
+    },
+    {
       "date": "Mon, 14 Dec 2026 18:02:21 GMT",
       "version": "0.25.0",
       "tag": "@microsoft/fast-build_v0.25.0",
