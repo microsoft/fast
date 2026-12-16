@@ -7,6 +7,19 @@ Authored-source configuration follows the
 The opt-in plugin uses FAST Build's synchronous validator and asynchronous resolver;
 default configurations do not load the optional peer or compiler.
 
+Optional top-level `assets` and nested `css.inlineImports` are consumed before Vite
+config merging; other `css` settings remain available to Vite. The source plugin
+delegates CSS analysis/loading to FAST Build's shared
+processor, caches successful component CSS per generation, and serves the same
+bytes from its pre-load hook for CSS and raw CSS modules. Existing SSR links
+remain links. The generation queue publishes CSS/cache/dependency updates only
+after batch validation and owned output replacement.
+
+Explicit manifest aliases are watched before processing so missing-file failures
+retain recovery paths. Successful generations refresh used dependency aliases
+and stylesheet caches; source events invalidate module graphs and SSR fixture
+caches before reloading. The plugin does not unwatch paths owned by Vite.
+
 ---
 
 ## Table of Contents

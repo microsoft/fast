@@ -1,0 +1,7 @@
+{
+  "type": "minor",
+  "comment": "Share explicit CSS asset processing across client generation and SSR stylesheets with dependency watching and missing-file recovery.",
+  "packageName": "@microsoft/fast-test-harness",
+  "email": "7559015+janechu@users.noreply.github.com",
+  "dependentChangeType": "none"
+}

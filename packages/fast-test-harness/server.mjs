@@ -183,7 +183,7 @@ async function findRouteModule(routes, id) {
         try {
             const stat = await fs.stat(candidate);
             if (stat.isFile()) {
-                return candidate;
+                return candidate + id.slice(pathname.length);
             }
         } catch {
             // Continue to the next source extension.

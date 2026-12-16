@@ -43,7 +43,11 @@ const component = (
 });
 const defaultComponents = [component()];
 
-async function workspace(t: any, components = JSON.stringify(defaultComponents)) {
+async function workspace(
+    t: any,
+    components = JSON.stringify(defaultComponents),
+    assetOptions: { assets?: string[]; css?: { inlineImports?: boolean } } = {},
+) {
     const root = await mkdtemp(join(await realpath(tmpdir()), "fast-harness-sources-"));
     await mkdir(join(root, "src"));
     let server: Awaited<ReturnType<typeof startServer>> | undefined;
@@ -85,6 +89,7 @@ async function workspace(t: any, components = JSON.stringify(defaultComponents))
             `import { createHarnessConfig } from ${JSON.stringify(configModule)};
             export default createHarnessConfig({
                 components: ${components},
+                ...${JSON.stringify(assetOptions)},
                 resolve: { alias: ${JSON.stringify(
                     Object.fromEntries(
                         ["html.js", "css.js", "fast-element.js"].map(name => [
@@ -148,9 +153,63 @@ test("components configuration requires an array and rejects the old wrapper", (
             /components must be an array/,
         );
     }
+    for (const assets of ["icon.svg", [false], null]) {
+        assert.throws(
+            () => createHarnessConfig({ components: defaultComponents, assets }),
+            /assets must be an array/,
+        );
+    }
+    assert.throws(
+        () => createHarnessConfig({ assets: ["icon.svg"] }),
+        /requires configured components/,
+    );
+    assert.throws(
+        () =>
+            createHarnessConfig({
+                components: defaultComponents,
+                css: { inlineImports: true },
+            }),
+        /requires an explicit assets array/,
+    );
+    const config = createHarnessConfig({
+        components: defaultComponents,
+        assets: [],
+        css: { inlineImports: false },
+    });
+    assert.equal(config.assets, undefined);
+    assert.equal(config.css.inlineImports, undefined);
     assert.throws(
         () => createHarnessConfig({ sources: [] }),
         /components directly instead of sources/,
+    );
+});
+
+test("scoped CSS options preserve Vite settings and reject malformed options", () => {
+    const viteCss = {
+        devSourcemap: true,
+        modules: { localsConvention: "camelCaseOnly" },
+    };
+    assert.deepEqual(createHarnessConfig({ css: viteCss }).css, viteCss);
+    const config = createHarnessConfig({
+        components: defaultComponents,
+        assets: [],
+        css: { ...viteCss, inlineImports: true },
+    });
+    assert.deepEqual(config.css, viteCss);
+    for (const [options, message] of [
+        [{ css: null }, /css must be an object/],
+        [{ css: [] }, /css must be an object/],
+        [{ css: true }, /css must be an object/],
+        [{ css: { inlineImports: "true" } }, /css\.inlineImports must be a boolean/],
+    ]) {
+        assert.throws(
+            () => createHarnessConfig({ components: defaultComponents, ...options }),
+            message,
+        );
+    }
+    assert.throws(
+        () => createHarnessConfig({ css: { inlineImports: false } }),
+        /requires configured components/,
     );
 });
 
@@ -291,13 +350,73 @@ test("source recovery catches repairs completed before the error page connects",
     await expect(page.locator("source-widget p")).toHaveText("Recovered TS A");
 });
 
+test("raw SSR CSS and direct stylesheet requests share processed client bytes", async t => {
+    const app = await workspace(t, JSON.stringify(defaultComponents), {
+        assets: ["./src/icon.svg"],
+    });
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    const uri = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+    await writeFile(join(app.root, "src/icon.svg"), svg);
+    await writeFile(
+        join(app.root, "src/widget.css"),
+        ':host { mask-image: url("./icon.svg") }',
+    );
+    const origin = await app.start();
+    for (const suffix of ["?raw", "?direct"]) {
+        const response = await fetch(`${origin}/src/widget.css${suffix}`);
+        assert.equal(response.status, 200);
+        assert.ok((await response.text()).includes(uri));
+    }
+    const urlResponse = await fetch(`${origin}/src/widget.css?url`);
+    const urlModule = await urlResponse.text();
+    assert.ok(urlModule.includes("/src/widget.css"));
+    assert.ok(!urlModule.includes(uri), urlModule);
+    const response = await fetch(`${origin}/generate-fixture`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ testId: "raw-css-assets" }),
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    const { url } = await response.json();
+    assert.ok((await (await fetch(origin + url)).text()).includes(uri));
+    assert.ok(
+        (
+            await readFile(join(app.root, "generated/source-widget.styles.ts"), "utf8")
+        ).includes(uri),
+    );
+});
+
 test("authored package exports render and hydrate through native SSR without dist", {
     timeout: 60_000,
 }, async t => {
     const app = await workspace(
         t,
         JSON.stringify([{ ...component(), clientModule: "./src/element.ts" }]),
+        {
+            assets: [
+                "./src/palette.css",
+                "./src/alternate.css",
+                "./src/icons/icon.svg",
+                "./src/icons/next.svg",
+            ],
+            css: { inlineImports: true },
+        },
     );
+    const icon = (color: string) =>
+        `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><path fill="${color}" d="M0 0h1v1H0z"/></svg>`;
+    const dataUrl = (color: string) =>
+        `url("data:image/svg+xml;base64,${Buffer.from(icon(color)).toString("base64")}")`;
+    await mkdir(join(app.root, "src/icons"));
+    await Promise.all([
+        writeFile(join(app.root, "src/icons/icon.svg"), icon("red")),
+        writeFile(join(app.root, "src/icons/next.svg"), icon("green")),
+        writeFile(join(app.root, "src/palette.css"), ":host { --test-color: red }"),
+        writeFile(join(app.root, "src/alternate.css"), ":host { --test-color: red }"),
+        writeFile(
+            join(app.root, "src/widget.css"),
+            '@import "./palette.css"; :host { mask-image: url("./icons/icon.svg") }',
+        ),
+    ]);
     const packageName = `fast-harness-source-${randomUUID()}`;
     const packageLink = join(nodeModules, packageName);
     await symlink(app.root, packageLink, "junction");
@@ -381,9 +500,15 @@ test("authored package exports render and hydrate through native SSR without dis
         await route.continue();
     });
     const text = page.locator("source-widget p");
+    const mask = (target: typeof page) => () =>
+        target
+            .locator("source-widget")
+            .evaluate(element => getComputedStyle(element).maskImage)
+            .catch(() => "");
     try {
         await page.goto(origin + url, { waitUntil: "commit" });
         await expect(text).toHaveText("HTML A Server");
+        await expect.poll(mask(page)).toBe(dataUrl("red"));
         await page.evaluate(() => {
             (window as any).serverNode = document
                 .querySelector("source-widget")!
@@ -392,8 +517,12 @@ test("authored package exports render and hydrate through native SSR without dis
     } finally {
         resumeClient();
     }
-    const hydrated = () => page.evaluate(() => (window as any).sourceHydrated === true);
+    const hydrated = () =>
+        page.evaluate(() => (window as any).sourceHydrated === true).catch(() => false);
     await expect.poll(hydrated).toBe(true);
+    const csrPage = await browser.newPage();
+    await csrPage.goto(origin);
+    await expect.poll(mask(csrPage)).toBe(dataUrl("red"));
     assert.equal(
         await page.evaluate(
             () =>
@@ -419,6 +548,38 @@ test("authored package exports render and hydrate through native SSR without dis
             .evaluate(el => getComputedStyle(el).getPropertyValue("--test-color").trim())
             .catch(() => "");
     await expect.poll(color).toBe("red");
+    await writeFile(join(app.root, "src/icons/icon.svg"), icon("blue"));
+    await expect.poll(mask(page)).toBe(dataUrl("blue"));
+    await expect.poll(mask(csrPage)).toBe(dataUrl("blue"));
+    const stylesFile = join(app.root, "generated/source-widget.styles.ts");
+    const heldStyles = await readFile(stylesFile, "utf8");
+    await rm(join(app.root, "src/icons/icon.svg"));
+    await expect.poll(async () => (await fetch(origin)).status).toBe(500);
+    assert.equal(await readFile(stylesFile, "utf8"), heldStyles);
+    await writeFile(join(app.root, "src/icons/icon.svg"), icon("purple"));
+    await expect.poll(mask(page)).toBe(dataUrl("purple"));
+    await expect.poll(mask(csrPage)).toBe(dataUrl("purple"));
+    await writeFile(
+        join(app.root, "src/widget.css"),
+        '@import "./alternate.css"; :host { mask-image: url("./icons/next.svg") }',
+    );
+    await expect.poll(mask(page)).toBe(dataUrl("green"));
+    await expect.poll(mask(csrPage)).toBe(dataUrl("green"));
+    await writeFile(join(app.root, "src/icons/next.svg"), icon("orange"));
+    await expect.poll(mask(page)).toBe(dataUrl("orange"));
+    await expect.poll(mask(csrPage)).toBe(dataUrl("orange"));
+    await writeFile(join(app.root, "src/alternate.css"), ":host { --test-color: green }");
+    await expect.poll(color).toBe("green");
+    await expect
+        .poll(() =>
+            csrPage
+                .locator("source-widget")
+                .evaluate(element =>
+                    getComputedStyle(element).getPropertyValue("--test-color").trim(),
+                )
+                .catch(() => ""),
+        )
+        .toBe("green");
     await writeFile(join(app.root, "src/widget.css"), ":host { --test-color: blue; }");
     await expect.poll(color).toBe("blue");
     await expect.poll(hydrated).toBe(true);
@@ -504,6 +665,18 @@ test("source generation never overwrites handwritten TypeScript", async t => {
     assert.equal(await readFile(output, "utf8"), "export const handwritten = true;\n");
 });
 
+test("asset declarations are validated before replacing generated outputs", async t => {
+    const app = await workspace(t, JSON.stringify(defaultComponents), {
+        assets: ["./generated/input.svg"],
+    });
+    await mkdir(join(app.root, "generated"));
+    const asset = join(app.root, "generated/input.svg");
+    await writeFile(asset, "<svg/>");
+    await assert.rejects(app.start(), /generated directory/);
+    assert.equal(await readFile(asset, "utf8"), "<svg/>");
+    await assert.rejects(stat(join(app.root, "generated/source-widget.styles.ts")));
+});
+
 test("source generation rejects directory overlap and symlink output traversal", async t => {
     const app = await workspace(t);
     const config = join(app.root, "vite.config.mjs");
@@ -580,6 +753,11 @@ test("per-template source types preserve binding checks in generated TypeScript"
         const components: SourceComponent[] = ${JSON.stringify(components)};
         const component = components[0];
         createHarnessConfig({ components });
+        createHarnessConfig({ components, assets: ["./icon.svg"], css: { inlineImports: true, devSourcemap: true } });
+        // @ts-expect-error Asset declarations must be file arrays.
+        createHarnessConfig({ components, assets: "./icon.svg" });
+        // @ts-expect-error Import processing must be explicitly boolean.
+        createHarnessConfig({ components, css: { inlineImports: "true" } });
         createHarnessConfig({ components: [] });
         // @ts-expect-error Components must always be an array.
         createHarnessConfig({ components: component });
