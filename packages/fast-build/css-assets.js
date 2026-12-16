@@ -32,11 +32,6 @@ async function processStylesheet(stylesheet, options) {
     if (typeof options?.baseDir !== "string" || !path.isAbsolute(options.baseDir)) {
         throw new TypeError("CSS processing requires an explicit absolute baseDir.");
     }
-    if (Object.hasOwn(options, "inlineImports")) {
-        throw new TypeError(
-            "Top-level inlineImports is not supported; use css.inlineImports.",
-        );
-    }
     const css = options.css;
     if (css !== undefined && (!css || typeof css !== "object" || Array.isArray(css))) {
         throw new TypeError("css must be an object.");

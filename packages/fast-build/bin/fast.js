@@ -187,9 +187,6 @@ function loadConfig(
     }
 
     for (const key of Object.keys(raw)) {
-        if (key === "inlineImports") {
-            throw new Error("Top-level inlineImports is not supported; use css.inlineImports.");
-        }
         if (!allowedKeys.has(key)) {
             process.stderr.write(
                 `Error: Unknown key "${key}" in config file "${resolvedPath}". Allowed keys: ${[...allowedKeys].join(", ")}.\n`
@@ -640,9 +637,6 @@ function readCemTypeContracts(cemPath) {
 
 async function runConvert(args) {
     for (const name of Object.keys(args)) {
-        if (name === "inlineImports") {
-            throw new Error("Configure css.inlineImports in a JSON config file instead of --inlineImports.");
-        }
         if (name !== "config" && !CONVERT_ALLOWED_CONFIG_KEYS.has(name)) {
             throw new Error(`Unknown convert option --${name}.`);
         }

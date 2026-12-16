@@ -78,10 +78,9 @@ test("listing a stylesheet does not flatten imports without the explicit option"
     }
 });
 
-test("CSS processing rejects legacy and malformed import options", async t => {
+test("CSS processing rejects malformed import options", async t => {
     const { directory } = await fixture(t, { "root.css": ".root {}" });
     for (const [options, message] of [
-        [{ inlineImports: true }, /use css\.inlineImports/],
         [{ css: null }, /css must be an object/],
         [{ css: [] }, /css must be an object/],
         [{ css: true }, /css must be an object/],
@@ -240,11 +239,10 @@ test("component conversion forwards explicit import configuration", async t => {
     }
 });
 
-test("converter rejects legacy, malformed, and CLI-only CSS options", async t => {
+test("converter rejects malformed CSS options and requires configuration-file settings", async t => {
     const { directory } = await fixture(t, { "root.css": ".root {}" });
     const filename = path.join(directory, "fast-convert.config.json");
     for (const [config, args, message] of [
-        [{ inlineImports: false }, [], /use css\.inlineImports/],
         [{ css: null }, [], /css must be an object/],
         [{ css: [] }, [], /css must be an object/],
         [{ css: true }, [], /css must be an object/],
@@ -255,7 +253,6 @@ test("converter rejects legacy, malformed, and CLI-only CSS options", async t =>
             [],
             /css\.inlineImports requires an explicit assets array/,
         ],
-        [{}, ["--inlineImports"], /css\.inlineImports/],
         [{}, ["--css=true"], /Configure css options in a JSON config file/],
     ]) {
         await fs.writeFile(filename, JSON.stringify({ syntax: "fast-v3-ts", ...config }));
