@@ -27,6 +27,8 @@ request-local payload caching, data-URI construction, and source replacements.
 The adapter tracks used lexical/canonical files without choosing SSR delivery.
 Component conversion preflights the complete output batch and protects asset
 inputs before any generated file replacement.
+Image-set candidates reuse the same replacement path while preserving string
+versus URL syntax and all surrounding selection metadata.
 
 Browser conversion accepts CEM-backed component metadata through `--cem`, without
 changing the component-source identity contract. The reusable `deriveMetadata`

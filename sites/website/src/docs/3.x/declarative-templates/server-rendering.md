@@ -489,6 +489,7 @@ For explicit preprocessing, `processStylesheet` from
 and an `assets` array of exact file paths. It returns processed CSS, used input
 aliases, and original-source diagnostics. Listed local declaration images become
 byte-preserving data URIs; unlisted references retain authored behavior.
+Image-set candidates retain their order, syntax, and resolution/type hints.
 Use the same returned CSS for client conversion or explicit SSR style composition;
 preprocessing does not change delivery or nonce policy. Component TypeScript
 conversion also accepts the array in its JSON config. See the

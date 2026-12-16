@@ -66,7 +66,10 @@ unchanged with `asset-url-suffix` warnings rather than assuming data-URI
 equivalence. Custom-property URLs remain unchanged with `custom-property-url`
 warnings because their effective base can depend on the consuming stylesheet.
 Unsupported extensions remain unchanged with `unsupported-asset-type` warnings.
-Imports, image-set candidates, and font sources are not processed by this layer.
+`image-set()` and `-webkit-image-set()` candidates use the same explicit manifest.
+Both string and `url()` candidates are replaced in place, preserving their syntax,
+order, resolution/type hints, gradients, and browser selection. Ordinary strings
+inside `type()` are not files. Imports and font sources are not processed.
 
 Warnings contain `code`, `message`, `filename`, one-based UTF-16 `line`/`column`,
 and the authored decoded `url`. Errors expose the same location fields and

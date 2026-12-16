@@ -856,7 +856,8 @@ read contents, interpret CSS, inline files, or change stylesheet delivery.
 For opt-in preprocessing, add an exact config-relative `assets` file array to
 component TypeScript conversion, or use `processStylesheet` from
 `@microsoft/fast-build/css-assets.js`. Listed local declaration images become
-byte-preserving data URIs; unlisted URLs and default conversion are unchanged.
+byte-preserving data URIs, including image-set candidates with preserved hints;
+unlisted URLs and default conversion are unchanged.
 The [CSS asset guide](./docs/css-assets.md) covers supported formats, conservative
 URL policies, diagnostics, dependencies, and reuse for SSR composition.
 

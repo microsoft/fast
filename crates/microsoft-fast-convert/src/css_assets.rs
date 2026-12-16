@@ -351,7 +351,9 @@ impl CssAssetProcessor {
             frame.next_reference += 1;
             if !matches!(
                 reference.kind,
-                CssReferenceKind::Url | CssReferenceKind::CustomProperty
+                CssReferenceKind::Url
+                    | CssReferenceKind::ImageSet
+                    | CssReferenceKind::CustomProperty
             ) || !relative_url(&reference.url)
             {
                 continue;
