@@ -78,8 +78,19 @@ or select font sources. Unlisted sources retain their original fallback behavior
 
 ## Imports
 
-Set `inlineImports: true` alongside `assets` in converter JSON or Node processing
-options to flatten only explicitly listed local imported stylesheets. Listing
+Set `css.inlineImports` to `true` alongside `assets` in converter JSON or Node processing
+options to flatten only explicitly listed local imported stylesheets:
+
+```json
+{
+    "assets": ["./src/theme.css", "./src/icons/close.svg"],
+    "css": {
+        "inlineImports": true
+    }
+}
+```
+
+These are configuration-file options, not CLI flags. Listing
 CSS alone does not enable import flattening. Imports are recursively processed
 from their own file bases; repeated imports are not deduplicated.
 
@@ -94,7 +105,7 @@ positions, and namespace scope changes fail explicitly. A retained import may
 precede flattened rules, but cannot follow them or remain inside flattened
 content. Imported relative resources must be processable declared assets:
 otherwise flattening fails rather than silently changing their URL base.
-Declare the missing files or leave `inlineImports` disabled. Remote, unlisted,
+Declare the missing files or leave `css.inlineImports` disabled. Remote, unlisted,
 and query/fragment-bearing imports are never fetched or silently rewritten.
 
 Warnings contain `code`, `message`, `filename`, one-based UTF-16 `line`/`column`,

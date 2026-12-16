@@ -22,7 +22,7 @@ async function fixture(t, files) {
         options: {
             baseDir: directory,
             assets: Object.keys(files).filter(name => name !== "root.css"),
-            inlineImports: true,
+            css: { inlineImports: true },
         },
     };
 }
@@ -71,12 +71,27 @@ test("listing a stylesheet does not flatten imports without the explicit option"
         "root.css": '@import "./child.css"; .root {}',
         "child.css": "not valid CSS }",
     });
-    const result = await processStylesheet("root.css", {
-        ...options,
-        inlineImports: false,
-    });
-    assert.equal(result.css, '@import "./child.css"; .root {}');
-    assert.equal(result.inputFiles.length, 1);
+    for (const css of [undefined, {}, { inlineImports: false }]) {
+        const result = await processStylesheet("root.css", { ...options, css });
+        assert.equal(result.css, '@import "./child.css"; .root {}');
+        assert.equal(result.inputFiles.length, 1);
+    }
+});
+
+test("CSS processing rejects legacy and malformed import options", async t => {
+    const { directory } = await fixture(t, { "root.css": ".root {}" });
+    for (const [options, message] of [
+        [{ inlineImports: true }, /use css\.inlineImports/],
+        [{ css: null }, /css must be an object/],
+        [{ css: [] }, /css must be an object/],
+        [{ css: true }, /css must be an object/],
+        [{ css: { inlineImports: "true" } }, /css\.inlineImports must be a boolean/],
+    ]) {
+        await assert.rejects(
+            processStylesheet("root.css", { baseDir: directory, ...options }),
+            message,
+        );
+    }
 });
 
 test("cycles report canonical chains and imported parsing errors retain original locations", async t => {
@@ -189,7 +204,7 @@ test("component conversion forwards explicit import configuration", async t => {
     const config = {
         syntax: "fast-v3-ts",
         assets: ["child.css"],
-        inlineImports: true,
+        css: { inlineImports: true },
         components: [
             {
                 tagName: "my-card",
@@ -202,23 +217,61 @@ test("component conversion forwards explicit import configuration", async t => {
         ],
     };
     const filename = path.join(directory, "fast-convert.config.json");
-    await fs.writeFile(filename, JSON.stringify(config));
-    const result = spawnSync(
-        process.execPath,
+    for (const inlineImports of [true, false, undefined]) {
+        config.css = inlineImports === undefined ? undefined : { inlineImports };
+        config.overwrite = true;
+        await fs.writeFile(filename, JSON.stringify(config));
+        const result = spawnSync(
+            process.execPath,
+            [
+                fileURLToPath(new URL("../bin/fast.js", import.meta.url)),
+                "convert",
+                `--config=${filename}`,
+            ],
+            { encoding: "utf8" },
+        );
+        assert.equal(result.status, 0, result.stderr);
+        const output = await fs.readFile(
+            path.join(options.baseDir, "generated/my-card.styles.ts"),
+            "utf8",
+        );
+        assert.equal(output.includes(".child { color: red }"), inlineImports === true);
+        assert.equal(output.includes("@import"), inlineImports !== true);
+    }
+});
+
+test("converter rejects legacy, malformed, and CLI-only CSS options", async t => {
+    const { directory } = await fixture(t, { "root.css": ".root {}" });
+    const filename = path.join(directory, "fast-convert.config.json");
+    for (const [config, args, message] of [
+        [{ inlineImports: false }, [], /use css\.inlineImports/],
+        [{ css: null }, [], /css must be an object/],
+        [{ css: [] }, [], /css must be an object/],
+        [{ css: true }, [], /css must be an object/],
+        [{ css: { inlineImports: "true" } }, [], /css\.inlineImports must be a boolean/],
+        [{ css: { typo: true } }, [], /Unknown css option "typo"/],
         [
-            fileURLToPath(new URL("../bin/fast.js", import.meta.url)),
-            "convert",
-            `--config=${filename}`,
+            { css: { inlineImports: true } },
+            [],
+            /css\.inlineImports requires an explicit assets array/,
         ],
-        { encoding: "utf8" },
-    );
-    assert.equal(result.status, 0, result.stderr);
-    const output = await fs.readFile(
-        path.join(options.baseDir, "generated/my-card.styles.ts"),
-        "utf8",
-    );
-    assert.ok(output.includes(".child { color: red }"));
-    assert.ok(!output.includes("@import"));
+        [{}, ["--inlineImports"], /css\.inlineImports/],
+        [{}, ["--css=true"], /Configure css options in a JSON config file/],
+    ]) {
+        await fs.writeFile(filename, JSON.stringify({ syntax: "fast-v3-ts", ...config }));
+        const result = spawnSync(
+            process.execPath,
+            [
+                fileURLToPath(new URL("../bin/fast.js", import.meta.url)),
+                "convert",
+                `--config=${filename}`,
+                ...args,
+            ],
+            { encoding: "utf8" },
+        );
+        assert.notEqual(result.status, 0);
+        assert.match(result.stderr, message);
+    }
 });
 
 test("manifest failures precede import policy failures but not CSS parsing errors", async t => {

@@ -776,9 +776,10 @@ rules as `fast-build.config.json`:
 }
 ```
 
-Configuration keys are `syntax`, `components`, `output`, `overwrite`, and `cem`.
-`components` and optional `assets` are arrays, `overwrite` is a boolean, and
-other values are strings.
+Configuration keys include `syntax`, `components`, `assets`, `css`, `output`,
+`overwrite`, and `cem`. `components` and optional `assets` are arrays,
+`overwrite` is a boolean, and `css` is an optional object accepting the boolean
+`inlineImports` option, which defaults to `false`.
 TypeScript generation requires the class/module/output fields; HTML targets
 require only `tagName`, `template`, and `generated`; native artifacts require
 only `tagName` and `template`. `stylesheet` is optional and converted separately
@@ -859,7 +860,7 @@ component TypeScript conversion, or use `processStylesheet` from
 byte-preserving data URIs, including image-set candidates with preserved hints;
 unlisted URLs and default conversion are unchanged.
 Listed font-face resources likewise preserve bytes, fallbacks, hints, and descriptors.
-Set `inlineImports: true` to flatten explicitly listed local CSS imports with
+Set `css: { inlineImports: true }` to flatten explicitly listed local CSS imports with
 preserved conditions and per-file resource bases; unsafe flattening fails explicitly.
 The [CSS asset guide](./docs/css-assets.md) covers supported formats, conservative
 URL policies, diagnostics, dependencies, and reuse for SSR composition.

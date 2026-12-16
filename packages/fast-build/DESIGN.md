@@ -31,7 +31,7 @@ Image-set candidates reuse the same replacement path while preserving string
 versus URL syntax and all surrounding selection metadata.
 Font-face references select font-specific MIME types through that same path;
 source order, local fallbacks, hints, and descriptors are untouched.
-Explicit `inlineImports` processing is driven by Rust-owned canonical frames;
+Explicit `css.inlineImports` processing is driven by Rust-owned canonical frames;
 Node fulfills their asynchronous stylesheet reads and retains one resolved manifest.
 Rust uses active chains rather than global import deduplication and shares encoded
 asset payloads within one processor. Imported UTF-8 charset declarations are removed;

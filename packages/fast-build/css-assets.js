@@ -32,12 +32,19 @@ async function processStylesheet(stylesheet, options) {
     if (typeof options?.baseDir !== "string" || !path.isAbsolute(options.baseDir)) {
         throw new TypeError("CSS processing requires an explicit absolute baseDir.");
     }
-    if (
-        options.inlineImports !== undefined &&
-        typeof options.inlineImports !== "boolean"
-    ) {
-        throw new TypeError("inlineImports must be a boolean.");
+    if (Object.hasOwn(options, "inlineImports")) {
+        throw new TypeError(
+            "Top-level inlineImports is not supported; use css.inlineImports.",
+        );
     }
+    const css = options.css;
+    if (css !== undefined && (!css || typeof css !== "object" || Array.isArray(css))) {
+        throw new TypeError("css must be an object.");
+    }
+    if (css?.inlineImports !== undefined && typeof css.inlineImports !== "boolean") {
+        throw new TypeError("css.inlineImports must be a boolean.");
+    }
+    const inlineImports = css?.inlineImports === true;
     const assets = options.assets === undefined ? [] : options.assets;
     if (
         !Array.isArray(assets) ||
@@ -48,7 +55,7 @@ async function processStylesheet(stylesheet, options) {
     const filename = path.resolve(options.baseDir, stylesheet);
     const readStylesheet = async file => {
         const bytes = await fs.readFile(file);
-        return options.inlineImports && assets.length
+        return inlineImports && assets.length
             ? new TextDecoder("utf-8", { fatal: true }).decode(bytes)
             : bytes.toString("utf8");
     };
@@ -73,11 +80,7 @@ async function processStylesheet(stylesheet, options) {
     const { CssAssetProcessor } = require("./wasm/convert/microsoft_fast_convert.js");
     let processor;
     try {
-        processor = new CssAssetProcessor(
-            canonical,
-            source,
-            options.inlineImports === true,
-        );
+        processor = new CssAssetProcessor(canonical, source, inlineImports);
     } catch (error) {
         throw failure(error.code, error.message, canonical, error, error);
     }
