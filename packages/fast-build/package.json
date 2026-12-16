@@ -17,6 +17,10 @@
     "url": "https://github.com/microsoft/fast/issues/new/choose"
   },
   "exports": {
+    "./css-assets.js": {
+      "types": "./css-assets.d.ts",
+      "default": "./css-assets.js"
+    },
     "./cem.js": {
       "types": "./cem.d.ts",
       "default": "./cem.js"
@@ -42,6 +46,9 @@
     "fast": "bin/fast.js"
   },
   "files": [
+    "css-assets.js",
+    "css-assets.d.ts",
+    "docs/css-assets.md",
     "cem.js",
     "cem.d.ts",
     "docs/component-metadata.md",

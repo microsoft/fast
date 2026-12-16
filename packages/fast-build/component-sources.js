@@ -297,11 +297,14 @@ async function resolveAssetSources(assets, options) {
             inputFiles.add(filename);
             inputFiles.add(canonical);
         } catch (error) {
-            throw new Error(
-                `Asset "${asset}" resolved to "${filename}": ${error.message}`,
-                {
-                    cause: error,
-                },
+            throw Object.assign(
+                new Error(
+                    `Asset "${asset}" resolved to "${filename}": ${error.message}`,
+                    {
+                        cause: error,
+                    },
+                ),
+                { code: "invalid-asset-source", filename },
             );
         }
     }

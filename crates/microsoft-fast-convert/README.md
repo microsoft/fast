@@ -102,6 +102,16 @@ the converter module shown below. This API does not resolve files, inline assets
 flatten imports, or alter the existing `convert_stylesheet` behavior. Malformed
 tokens/blocks and nesting beyond 128 levels produce authored CSS diagnostics.
 
+`CssAssetProcessor::new(filename, css)` starts in-memory asset processing.
+Call `advance(None)` initially, then fulfill each `CssProcessingStep::Resolve`
+with a `CssResourceResponse` identifying a declared file or reporting it missing
+or unresolvable. Fulfill `ReadAsset` with a `Content` response containing base64
+bytes. `Complete` returns processed CSS and authored diagnostics. The processor
+owns MIME selection, preservation rules, caching, and replacements; the caller
+owns file loading and the explicit manifest. No filesystem access occurs in Rust.
+The WASM `CssAssetProcessor` class accepts the same strings in its constructor;
+`advance(response?)` exchanges JSON and `free()` releases the processor.
+
 ## Rust usage
 
 ```rust

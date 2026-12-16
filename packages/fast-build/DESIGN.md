@@ -20,6 +20,14 @@ decoding, construct classification, import conditions, and UTF-16 provenance.
 Node integrations own manifest selection and file loading; analysis does not
 change the literal CSS-to-TypeScript conversion path.
 
+`css-assets.js` fulfills the Rust `CssAssetProcessor` resolve/read requests using
+Node-owned manifest validation, canonical URL matching, and byte-preserving
+base64 transport. Rust owns MIME selection, preservation policy, diagnostics,
+request-local payload caching, data-URI construction, and source replacements.
+The adapter tracks used lexical/canonical files without choosing SSR delivery.
+Component conversion preflights the complete output batch and protects asset
+inputs before any generated file replacement.
+
 Browser conversion accepts CEM-backed component metadata through `--cem`, without
 changing the component-source identity contract. The reusable `deriveMetadata`
 adapter from `cem.js` normalizes a manifest once into `ComponentMetadata` entries

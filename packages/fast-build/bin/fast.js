@@ -5,8 +5,9 @@
 const fs = require("fs");
 const path = require("path");
 const { randomUUID } = require("node:crypto");
-const { resolveComponentSources } = require("../component-sources.js");
+const { resolveAssetSources, resolveComponentSources } = require("../component-sources.js");
 const { deriveMetadata } = require("../cem.js");
+const { processStylesheet } = require("../css-assets.js");
 
 const BUILD_WASM_MODULE = path.join(__dirname, "../wasm/microsoft_fast_build.js");
 const CONVERT_WASM_MODULE = path.join(
@@ -29,6 +30,7 @@ const BUILD_ALLOWED_CONFIG_KEYS = new Set([
 ]);
 const BUILD_BOOLEAN_CONFIG_KEYS = new Set(["markers_v2"]);
 const CONVERT_ALLOWED_CONFIG_KEYS = new Set([
+    "assets",
     "components",
     "typed",
     "syntax",
@@ -44,7 +46,7 @@ const CONFIG_PATH_KEYS = new Set(["entry", "state", "output", "templates", "serv
 
 /** @typedef {import("../component-sources.js").ComponentSource} ComponentSource */
 /** @typedef {import("../component-sources.js").ResolvedComponentSource} ResolvedComponentSource */
-/** @typedef {Record<string, string | boolean | ComponentSource[]>} FastConfig */
+/** @typedef {Record<string, string | boolean | string[] | ComponentSource[]>} FastConfig */
 /** @typedef {import("../wasm/microsoft_fast_build.js").FTemplateMetadata} FTemplateMetadata */
 /** @typedef {{ syntax: string, extension: string, suffix: string }} ConvertSyntaxMetadata */
 
@@ -190,9 +192,12 @@ function loadConfig(
             );
             process.exit(1);
         }
-        if (key === "components") {
+        if (key === "components" || key === "assets") {
             if (!Array.isArray(raw[key])) {
-                throw new Error(`Value for "components" in config file "${resolvedPath}" must be an array.`);
+                throw new Error(`Value for "${key}" in config file "${resolvedPath}" must be an array.`);
+            }
+            if (key === "assets" && raw[key].some(value => typeof value !== "string" || !value)) {
+                throw new Error(`Value for "assets" in config file "${resolvedPath}" must contain nonempty file paths.`);
             }
             continue;
         }
@@ -644,6 +649,13 @@ async function runConvert(args) {
         inputs: cemPath === undefined ? [] : [path.resolve(cemPath), fs.realpathSync(cemPath)],
     };
     const components = componentConfig(args, config);
+    if (Object.hasOwn(args, "assets")) {
+        throw new Error("Configure the assets array in a JSON config file.");
+    }
+    const assets = /** @type {string[] | undefined} */ (config.assets);
+    if (assets !== undefined && (components === undefined || syntax !== "fast-v3-ts")) {
+        throw new Error("assets requires components and syntax 'fast-v3-ts'. Use css-assets.js for programmatic SSR composition.");
+    }
     if (components !== undefined && syntax === "server-native") {
         if (typed) {
             throw new Error("server-native emits artifact data; TypeScript conversion options do not apply.");
@@ -737,7 +749,7 @@ async function runConvert(args) {
             throw new Error("Component conversion uses each component's generated directory, not output.");
         }
         await convertComponents(components, configDir || process.cwd(), syntax,
-            overwrite, wasm, syntaxMetadata[syntax], metadataOptions);
+            overwrite, wasm, syntaxMetadata[syntax], metadataOptions, assets);
         return;
     }
 
@@ -1009,7 +1021,7 @@ function writeComponentOutput(output, content) {
     }
 }
 
-async function convertComponents(components, baseDir, syntax, overwrite, wasm, metadata, metadataOptions) {
+async function convertComponents(components, baseDir, syntax, overwrite, wasm, metadata, metadataOptions, assets) {
     if (components.length === 0) {
         throw new Error("Conversion requires at least one configured component.");
     }
@@ -1024,6 +1036,7 @@ async function convertComponents(components, baseDir, syntax, overwrite, wasm, m
         fs.mkdirSync(component.generated, { recursive: true });
     }
     resolved = await resolveComponentSources(components, options);
+    const assetOptions = { assets, baseDir, generatedDirectories: resolved.generatedDirectories };
     const outputs = new Map();
     const warnings = [];
     for (const component of resolved.components) {
@@ -1046,15 +1059,19 @@ async function convertComponents(components, baseDir, syntax, overwrite, wasm, m
         }
         if (component.stylesheetOutput) {
             try {
+                const processed = assets === undefined ? undefined : await processStylesheet(component.stylesheet, assetOptions);
+                warnings.push(...(processed?.warnings ?? []).map(warning =>
+                    `${warning.filename}:${warning.line}:${warning.column}: ${warning.message}`));
                 outputs.set(component.stylesheetOutput, wasm.convert_stylesheet(
-                    fs.readFileSync(component.stylesheet, "utf8"), syntax, "styles", true,
+                    processed?.css ?? fs.readFileSync(component.stylesheet, "utf8"), syntax, "styles", true,
                 ));
             } catch (error) {
                 throw new Error(`${component.stylesheet}: ${error.message}`, { cause: error });
             }
         }
     }
-    protectComponentInputs([...outputs.keys()], metadataOptions.inputs);
+    const assetInputs = assets === undefined ? [] : (await resolveAssetSources(assets, assetOptions)).inputFiles;
+    protectComponentInputs([...outputs.keys()], [...metadataOptions.inputs, ...assetInputs]);
     for (const output of outputs.keys()) {
         checkComponentOutput(output, overwrite);
     }
