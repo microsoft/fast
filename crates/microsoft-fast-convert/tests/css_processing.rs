@@ -103,6 +103,24 @@ fn rust_replaces_image_set_candidates_without_touching_selection_metadata() {
 }
 
 #[test]
+fn rust_selects_font_mimes_only_in_font_source_contexts() {
+    let source = r#"@font-face { src: local("Example"), url(font.WOFF2) format("woff2") tech(variations), url(fallback.otf); font-weight: 100 900; } a { mask: url(font.WOFF2) }"#;
+    let (css, warnings, reads) = process(
+        source,
+        &[
+            ("font.WOFF2", "/font.woff2", ".WOFF2", "AA=="),
+            ("fallback.otf", "/fallback.otf", ".otf", "AQ=="),
+        ],
+    );
+    assert_eq!(
+        css,
+        r#"@font-face { src: local("Example"), url("data:font/woff2;base64,AA==") format("woff2") tech(variations), url("data:font/otf;base64,AQ=="); font-weight: 100 900; } a { mask: url(font.WOFF2) }"#
+    );
+    assert_eq!(warnings[0].code, "unsupported-asset-type");
+    assert_eq!(reads, ["/font.woff2", "/fallback.otf"]);
+}
+
+#[test]
 fn invalid_url_resolution_is_a_rust_diagnostic_and_does_not_change_source() {
     let source = "a { mask: url(./bad%FF.svg) }";
     let mut processor = CssAssetProcessor::new("card.css".into(), source.into()).unwrap();

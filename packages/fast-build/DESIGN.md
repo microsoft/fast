@@ -29,6 +29,8 @@ Component conversion preflights the complete output batch and protects asset
 inputs before any generated file replacement.
 Image-set candidates reuse the same replacement path while preserving string
 versus URL syntax and all surrounding selection metadata.
+Font-face references select font-specific MIME types through that same path;
+source order, local fallbacks, hints, and descriptors are untouched.
 
 Browser conversion accepts CEM-backed component metadata through `--cem`, without
 changing the component-source identity contract. The reusable `deriveMetadata`

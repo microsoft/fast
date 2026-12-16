@@ -25,7 +25,7 @@ export interface ProcessedStylesheet {
     warnings: CssAssetDiagnostic[];
 }
 
-/** Load UTF-8 CSS and inline eligible, explicitly declared local image assets. */
+/** Load UTF-8 CSS and inline eligible, explicitly declared local image/font assets. */
 export function processStylesheet(
     stylesheet: string,
     options: CssProcessingOptions,

@@ -858,6 +858,7 @@ component TypeScript conversion, or use `processStylesheet` from
 `@microsoft/fast-build/css-assets.js`. Listed local declaration images become
 byte-preserving data URIs, including image-set candidates with preserved hints;
 unlisted URLs and default conversion are unchanged.
+Listed font-face resources likewise preserve bytes, fallbacks, hints, and descriptors.
 The [CSS asset guide](./docs/css-assets.md) covers supported formats, conservative
 URL policies, diagnostics, dependencies, and reuse for SSR composition.
 
