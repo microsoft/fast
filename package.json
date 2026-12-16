@@ -68,7 +68,7 @@
     "lefthook": "2.1.4",
     "rollup": "4.59.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vite": "7.3.7"
+    "vite": "7.3.8"
   },
   "optionalDependencies": {
     "@microsoft/fast-build-darwin-arm64": "file:packages/fast-build/native/darwin-arm64",
