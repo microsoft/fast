@@ -88,13 +88,14 @@ export default createHarnessConfig({
         generated: "../src/button/generated/",
     }],
     assets: ["../src/button/close.svg", "../src/button/shared.css"],
-    inlineImports: true,
+    css: { inlineImports: true },
 });
 ```
 
 Only referenced declared images, image-set candidates, fonts, and explicitly
 enabled imports are processed; no filesystem asset discovery occurs. Omit
-`inlineImports` to retain imports, even when their files are listed. The
+`css.inlineImports` to retain imports, even when their files are listed. Other
+`css` settings retain their normal Vite behavior. The
 [CSS asset guide](../fast-build/docs/css-assets.md) documents formats,
 conservative URL policies, and unsafe-flattening diagnostics.
 

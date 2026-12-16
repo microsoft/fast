@@ -46,7 +46,7 @@ const defaultComponents = [component()];
 async function workspace(
     t: any,
     components = JSON.stringify(defaultComponents),
-    assetOptions: { assets?: string[]; inlineImports?: boolean } = {},
+    assetOptions: { assets?: string[]; css?: { inlineImports?: boolean } } = {},
 ) {
     const root = await mkdtemp(join(await realpath(tmpdir()), "fast-harness-sources-"));
     await mkdir(join(root, "src"));
@@ -164,19 +164,53 @@ test("components configuration requires an array and rejects the old wrapper", (
         /requires configured components/,
     );
     assert.throws(
-        () => createHarnessConfig({ components: defaultComponents, inlineImports: true }),
+        () =>
+            createHarnessConfig({
+                components: defaultComponents,
+                css: { inlineImports: true },
+            }),
         /requires an explicit assets array/,
     );
     const config = createHarnessConfig({
         components: defaultComponents,
         assets: [],
-        inlineImports: false,
+        css: { inlineImports: false },
     });
     assert.equal(config.assets, undefined);
-    assert.equal(config.inlineImports, undefined);
+    assert.equal(config.css.inlineImports, undefined);
     assert.throws(
         () => createHarnessConfig({ sources: [] }),
         /components directly instead of sources/,
+    );
+});
+
+test("scoped CSS options preserve Vite settings and reject legacy or malformed options", () => {
+    const viteCss = {
+        devSourcemap: true,
+        modules: { localsConvention: "camelCaseOnly" },
+    };
+    assert.deepEqual(createHarnessConfig({ css: viteCss }).css, viteCss);
+    const config = createHarnessConfig({
+        components: defaultComponents,
+        assets: [],
+        css: { ...viteCss, inlineImports: true },
+    });
+    assert.deepEqual(config.css, viteCss);
+    for (const [options, message] of [
+        [{ inlineImports: false }, /use css\.inlineImports/],
+        [{ css: null }, /css must be an object/],
+        [{ css: [] }, /css must be an object/],
+        [{ css: true }, /css must be an object/],
+        [{ css: { inlineImports: "true" } }, /css\.inlineImports must be a boolean/],
+    ]) {
+        assert.throws(
+            () => createHarnessConfig({ components: defaultComponents, ...options }),
+            message,
+        );
+    }
+    assert.throws(
+        () => createHarnessConfig({ css: { inlineImports: false } }),
+        /requires configured components/,
     );
 });
 
@@ -366,7 +400,7 @@ test("authored package exports render and hydrate through native SSR without dis
                 "./src/icons/icon.svg",
                 "./src/icons/next.svg",
             ],
-            inlineImports: true,
+            css: { inlineImports: true },
         },
     );
     const icon = (color: string) =>
@@ -484,7 +518,8 @@ test("authored package exports render and hydrate through native SSR without dis
     } finally {
         resumeClient();
     }
-    const hydrated = () => page.evaluate(() => (window as any).sourceHydrated === true);
+    const hydrated = () =>
+        page.evaluate(() => (window as any).sourceHydrated === true).catch(() => false);
     await expect.poll(hydrated).toBe(true);
     const csrPage = await browser.newPage();
     await csrPage.goto(origin);
@@ -719,11 +754,13 @@ test("per-template source types preserve binding checks in generated TypeScript"
         const components: SourceComponent[] = ${JSON.stringify(components)};
         const component = components[0];
         createHarnessConfig({ components });
-        createHarnessConfig({ components, assets: ["./icon.svg"], inlineImports: true });
+        createHarnessConfig({ components, assets: ["./icon.svg"], css: { inlineImports: true, devSourcemap: true } });
         // @ts-expect-error Asset declarations must be file arrays.
         createHarnessConfig({ components, assets: "./icon.svg" });
         // @ts-expect-error Import processing must be explicitly boolean.
-        createHarnessConfig({ components, inlineImports: "true" });
+        createHarnessConfig({ components, css: { inlineImports: "true" } });
+        // @ts-expect-error Import processing is scoped to CSS.
+        createHarnessConfig({ components, inlineImports: true });
         createHarnessConfig({ components: [] });
         // @ts-expect-error Components must always be an array.
         createHarnessConfig({ components: component });

@@ -19,8 +19,10 @@ declare module "@microsoft/fast-test-harness/vite.config.mjs" {
         components?: SourceComponent[];
         /** Exact config-relative files eligible for shared CSS asset processing. */
         assets?: string[];
-        /** Flatten only declared local CSS imports. Defaults to false. */
-        inlineImports?: boolean;
+        css?: import("vite").UserConfig["css"] & {
+            /** Flatten only declared local CSS imports. Defaults to false. */
+            inlineImports?: boolean;
+        };
     };
 
     /** Preserve the harness defaults and optionally enable automatic source generation. */
