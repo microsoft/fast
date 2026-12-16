@@ -30,6 +30,7 @@ const BUILD_ALLOWED_CONFIG_KEYS = new Set([
 ]);
 const BUILD_BOOLEAN_CONFIG_KEYS = new Set(["markers_v2"]);
 const CONVERT_ALLOWED_CONFIG_KEYS = new Set([
+    "css",
     "assets",
     "components",
     "typed",
@@ -46,7 +47,7 @@ const CONFIG_PATH_KEYS = new Set(["entry", "state", "output", "templates", "serv
 
 /** @typedef {import("../component-sources.js").ComponentSource} ComponentSource */
 /** @typedef {import("../component-sources.js").ResolvedComponentSource} ResolvedComponentSource */
-/** @typedef {Record<string, string | boolean | string[] | ComponentSource[]>} FastConfig */
+/** @typedef {Record<string, string | boolean | string[] | ComponentSource[] | { inlineImports?: boolean }>} FastConfig */
 /** @typedef {import("../wasm/microsoft_fast_build.js").FTemplateMetadata} FTemplateMetadata */
 /** @typedef {{ syntax: string, extension: string, suffix: string }} ConvertSyntaxMetadata */
 
@@ -191,6 +192,21 @@ function loadConfig(
                 `Error: Unknown key "${key}" in config file "${resolvedPath}". Allowed keys: ${[...allowedKeys].join(", ")}.\n`
             );
             process.exit(1);
+        }
+        if (key === "css") {
+            const css = raw.css;
+            if (!css || typeof css !== "object" || Array.isArray(css)) {
+                throw new Error("css must be an object.");
+            }
+            for (const name of Object.keys(css)) {
+                if (name !== "inlineImports") {
+                    throw new Error(`Unknown css option "${name}". Allowed keys: inlineImports.`);
+                }
+            }
+            if (css.inlineImports !== undefined && typeof css.inlineImports !== "boolean") {
+                throw new Error("css.inlineImports must be a boolean.");
+            }
+            continue;
         }
         if (key === "components" || key === "assets") {
             if (!Array.isArray(raw[key])) {
@@ -652,7 +668,14 @@ async function runConvert(args) {
     if (Object.hasOwn(args, "assets")) {
         throw new Error("Configure the assets array in a JSON config file.");
     }
+    if (Object.hasOwn(args, "css")) {
+        throw new Error("Configure css options in a JSON config file.");
+    }
     const assets = /** @type {string[] | undefined} */ (config.assets);
+    const css = /** @type {{ inlineImports?: boolean } | undefined} */ (config.css);
+    if (css?.inlineImports && assets === undefined) {
+        throw new Error("css.inlineImports requires an explicit assets array.");
+    }
     if (assets !== undefined && (components === undefined || syntax !== "fast-v3-ts")) {
         throw new Error("assets requires components and syntax 'fast-v3-ts'. Use css-assets.js for programmatic SSR composition.");
     }
@@ -749,7 +772,7 @@ async function runConvert(args) {
             throw new Error("Component conversion uses each component's generated directory, not output.");
         }
         await convertComponents(components, configDir || process.cwd(), syntax,
-            overwrite, wasm, syntaxMetadata[syntax], metadataOptions, assets);
+            overwrite, wasm, syntaxMetadata[syntax], metadataOptions, assets, css);
         return;
     }
 
@@ -1021,7 +1044,7 @@ function writeComponentOutput(output, content) {
     }
 }
 
-async function convertComponents(components, baseDir, syntax, overwrite, wasm, metadata, metadataOptions, assets) {
+async function convertComponents(components, baseDir, syntax, overwrite, wasm, metadata, metadataOptions, assets, css) {
     if (components.length === 0) {
         throw new Error("Conversion requires at least one configured component.");
     }
@@ -1036,7 +1059,7 @@ async function convertComponents(components, baseDir, syntax, overwrite, wasm, m
         fs.mkdirSync(component.generated, { recursive: true });
     }
     resolved = await resolveComponentSources(components, options);
-    const assetOptions = { assets, baseDir, generatedDirectories: resolved.generatedDirectories };
+    const assetOptions = { assets, css, baseDir, generatedDirectories: resolved.generatedDirectories };
     const outputs = new Map();
     const warnings = [];
     for (const component of resolved.components) {

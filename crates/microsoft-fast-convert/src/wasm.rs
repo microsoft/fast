@@ -52,50 +52,35 @@ pub fn analyze_stylesheet(source: &str) -> Result<String, JsValue> {
 /// all transformation decisions and output generation remain in Rust.
 #[wasm_bindgen]
 pub struct CssAssetProcessor {
-    inner: Option<crate::CssAssetProcessor>,
-    error: Option<crate::CssDiagnostic>,
+    inner: crate::CssAssetProcessor,
 }
 
 #[wasm_bindgen]
 impl CssAssetProcessor {
     #[wasm_bindgen(constructor)]
-    pub fn new(filename: String, source: String) -> Self {
-        match crate::CssAssetProcessor::new(filename, source) {
-            Ok(inner) => Self {
-                inner: Some(inner),
-                error: None,
-            },
-            Err(error) => Self {
-                inner: None,
-                error: Some(error),
-            },
-        }
+    pub fn new(filename: String, source: String, inline_imports: bool) -> Result<Self, JsValue> {
+        let inner = crate::CssAssetProcessor::with_imports(filename, source, inline_imports)
+            .map_err(|error| {
+                let result = JavaScriptError::new(&error.message);
+                result.set_code(error.code);
+                result.set_line(error.line);
+                result.set_column(error.column);
+                result.set_length(1);
+                JsValue::from(result)
+            })?;
+        Ok(Self { inner })
     }
 
     pub fn references(&self) -> String {
-        serde_json::to_string(
-            &self
-                .inner
-                .as_ref()
-                .map(|inner| inner.references())
-                .unwrap_or_default(),
-        )
-        .expect("CSS references serialize")
+        serde_json::to_string(&self.inner.references()).expect("CSS references serialize")
     }
 
     pub fn advance(&mut self, response: Option<String>) -> Result<String, JsValue> {
-        let result = if let Some(error) = self.error.take() {
-            Err(error)
-        } else {
-            let response = response
-                .map(|response| serde_json::from_str(&response))
-                .transpose()
-                .map_err(|error| JsValue::from_str(&error.to_string()))?;
-            self.inner
-                .as_mut()
-                .ok_or_else(|| JsValue::from_str("CSS processing failed"))?
-                .advance(response)
-        };
+        let response = response
+            .map(|response| serde_json::from_str(&response))
+            .transpose()
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
+        let result = self.inner.advance(response);
         match result {
             Ok(step) => serde_json::to_string(&step),
             Err(error) => {

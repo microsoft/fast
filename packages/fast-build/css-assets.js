@@ -3,7 +3,7 @@ const path = require("node:path");
 const { fileURLToPath, pathToFileURL } = require("node:url");
 const { resolveAssetSources } = require("./component-sources.js");
 
-function failure(code, message, filename, reference, cause) {
+function failure(code, message, filename, reference, cause, importChain) {
     const detail = {
         code,
         filename,
@@ -11,10 +11,15 @@ function failure(code, message, filename, reference, cause) {
         column: reference?.column ?? 1,
         url: reference?.url,
     };
-    return Object.assign(
+    const error = Object.assign(
         new Error(`${filename}:${detail.line}:${detail.column}: ${message}`, { cause }),
         detail,
     );
+    if (importChain?.length > 1) {
+        error.importChain = importChain;
+        error.message += `\nImport chain: ${importChain.join(" -> ")}`;
+    }
+    return error;
 }
 
 /**
@@ -27,6 +32,14 @@ async function processStylesheet(stylesheet, options) {
     if (typeof options?.baseDir !== "string" || !path.isAbsolute(options.baseDir)) {
         throw new TypeError("CSS processing requires an explicit absolute baseDir.");
     }
+    const css = options.css;
+    if (css !== undefined && (!css || typeof css !== "object" || Array.isArray(css))) {
+        throw new TypeError("css must be an object.");
+    }
+    if (css?.inlineImports !== undefined && typeof css.inlineImports !== "boolean") {
+        throw new TypeError("css.inlineImports must be a boolean.");
+    }
+    const inlineImports = css?.inlineImports === true;
     const assets = options.assets === undefined ? [] : options.assets;
     if (
         !Array.isArray(assets) ||
@@ -35,11 +48,17 @@ async function processStylesheet(stylesheet, options) {
         throw new TypeError("assets must be an array of nonempty file paths.");
     }
     const filename = path.resolve(options.baseDir, stylesheet);
+    const readStylesheet = async file => {
+        const bytes = await fs.readFile(file);
+        return inlineImports && assets.length
+            ? new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+            : bytes.toString("utf8");
+    };
     let canonical;
     let source;
     try {
         canonical = await fs.realpath(filename);
-        source = await fs.readFile(canonical, "utf8");
+        source = await readStylesheet(canonical);
     } catch (error) {
         throw failure(
             "css-source-error",
@@ -54,7 +73,12 @@ async function processStylesheet(stylesheet, options) {
         return { css: source, inputFiles: [...inputFiles], warnings: [] };
     }
     const { CssAssetProcessor } = require("./wasm/convert/microsoft_fast_convert.js");
-    const processor = new CssAssetProcessor(canonical, source);
+    let processor;
+    try {
+        processor = new CssAssetProcessor(canonical, source, inlineImports);
+    } catch (error) {
+        throw failure(error.code, error.message, canonical, error, error);
+    }
     const advance = response => {
         const step = JSON.parse(
             processor.advance(
@@ -63,12 +87,18 @@ async function processStylesheet(stylesheet, options) {
         );
         if (step.kind === "error") {
             const detail = step.error;
-            throw failure(detail.code, detail.message, detail.filename, detail);
+            throw failure(
+                detail.code,
+                detail.message,
+                detail.filename,
+                detail,
+                undefined,
+                detail.importChain,
+            );
         }
         return step;
     };
     try {
-        let step = advance();
         let manifest;
         try {
             manifest = await resolveAssetSources(assets, options);
@@ -100,6 +130,7 @@ async function processStylesheet(stylesheet, options) {
             aliases.get(target)?.add(alias);
             knownPaths.set(alias, target);
         }
+        let step = advance();
         while (step.kind !== "complete") {
             if (step.kind === "resolve") {
                 let lexical;
@@ -136,9 +167,26 @@ async function processStylesheet(stylesheet, options) {
                         step.filename,
                         step.reference,
                         error,
+                        step.importChain,
                     );
                 }
                 step = advance({ kind: "content", content: bytes.toString("base64") });
+            } else if (step.kind === "read-stylesheet") {
+                let css;
+                try {
+                    css = await readStylesheet(step.id);
+                } catch (error) {
+                    throw failure(
+                        "css-source-error",
+                        `Cannot read stylesheet: ${error.message}`,
+                        step.id,
+                        undefined,
+                        error,
+                        step.importChain,
+                    );
+                }
+                inputFiles.add(step.id);
+                step = advance({ kind: "content", content: css });
             } else {
                 throw new Error(`Unknown CSS processing request: ${step.kind}`);
             }

@@ -492,6 +492,9 @@ byte-preserving data URIs; unlisted references retain authored behavior.
 Image-set candidates retain their order, syntax, and resolution/type hints.
 Font-face assets preserve local fallbacks, format/technology hints, and descriptors
 without subsetting or transcoding.
+Explicit `css: { inlineImports: true }` flattens only declared local stylesheets, preserving
+order, layers, conditions, and each file's resource base. Unsafe namespace,
+retained-import ordering, or unresolved relative-resource cases fail explicitly.
 Use the same returned CSS for client conversion or explicit SSR style composition;
 preprocessing does not change delivery or nonce policy. Component TypeScript
 conversion also accepts the array in its JSON config. See the

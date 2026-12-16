@@ -55,6 +55,12 @@ It advances through typed resolve/read requests fulfilled by a host, keeping
 filesystem and module resolution outside Rust without moving transformation policy
 into the adapter. Host-provided base64 payloads are validated before CSS emission.
 WASM exposes the same request-local processor with JSON requests/responses.
+With explicit import flattening enabled, Rust drives depth-first stylesheet loads
+through the same protocol. Canonical active frames enforce cycle/depth limits;
+each import occurrence retains its own output while encoded asset payloads are
+shared only within that processor. Rust owns charset and namespace checks, import
+ordering, unresolved-base rejection, condition/layer wrappers, and import-chain
+diagnostics. Node supplies loaded UTF-8 CSS but cannot choose composition rules.
 
 The Node conversion CLI additionally exposes `server-native`, a registry-level target
 owned by `microsoft-fast-build`. Its structural plans and server expression rules
