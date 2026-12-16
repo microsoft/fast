@@ -479,6 +479,11 @@ The explicit absolute configuration base determines relative file paths;
 resolution returns canonical files and watch aliases without scanning directories,
 inlining assets, or changing SSR stylesheet delivery.
 
+For pure CSS inspection, the converter WASM's `analyze_stylesheet(css)` returns
+JSON resource metadata with decoded URLs and original UTF-16 coordinates.
+It distinguishes import, font, and image-set syntax without loading resources
+or changing stylesheet conversion.
+
 ```shell
 fast build --config=fast-build.config.json
 ```

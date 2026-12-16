@@ -14,6 +14,12 @@ The same module exposes `resolveAssetSources` for exact, config-relative asset
 manifests. It retains canonical/lexical aliases, validates regular files and
 optional output-tree exclusions, and performs no content processing or discovery.
 
+Pure CSS resource analysis is exported by the converter WASM as
+`analyze_stylesheet`. The Rust implementation uses an internal tokenizer and owns token
+decoding, construct classification, import conditions, and UTF-16 provenance.
+Node integrations own manifest selection and file loading; analysis does not
+change the literal CSS-to-TypeScript conversion path.
+
 Browser conversion accepts CEM-backed component metadata through `--cem`, without
 changing the component-source identity contract. The reusable `deriveMetadata`
 adapter from `cem.js` normalizes a manifest once into `ComponentMetadata` entries

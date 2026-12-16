@@ -18,6 +18,7 @@
 //! `warnings` list.
 
 mod converter;
+mod css;
 mod error;
 mod expression;
 mod html;
@@ -27,6 +28,10 @@ mod warning;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
+pub use css::{
+    analyze_stylesheet, CssAnalysis, CssError, CssImport, CssReference, CssReferenceKind,
+    CssReferenceSyntax, CssSpan,
+};
 pub use error::{ConvertError, ErrorContext, ErrorLocation};
 pub use syntax::SyntaxMetadata;
 pub use type_contracts::{TypeContract, TypeContracts, TypeKind};

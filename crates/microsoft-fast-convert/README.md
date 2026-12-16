@@ -81,6 +81,27 @@ selector text in node filters. See the
 [expression subset guide](../../packages/fast-build/docs/template-expressions.md)
 for operators, event calls, repeat contexts, and current semantic limitations.
 
+## CSS resource analysis
+
+`analyze_stylesheet(css)` analyzes resource syntax without opening files or
+rewriting CSS. Rust callers receive `CssAnalysis`; the WASM function returns its
+JSON representation. The analysis distinguishes ordinary URLs, imports, font
+sources, image-set candidates, and custom-property values. URL escapes are
+decoded, while token spans refer to the unchanged source using UTF-16 offsets.
+Locations are one-based; CRLF counts as one line break.
+
+```rust
+use microsoft_fast_convert::analyze_stylesheet;
+
+let analysis = analyze_stylesheet(r#"a { mask: url("./check.svg") }"#).unwrap();
+assert_eq!(analysis.references[0].url, "./check.svg");
+```
+
+The Node/WASM equivalent is `JSON.parse(convert.analyze_stylesheet(css))`, using
+the converter module shown below. This API does not resolve files, inline assets,
+flatten imports, or alter the existing `convert_stylesheet` behavior. Malformed
+tokens/blocks and nesting beyond 128 levels produce authored CSS diagnostics.
+
 ## Rust usage
 
 ```rust

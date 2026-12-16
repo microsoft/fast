@@ -34,9 +34,23 @@ fn convert_error(error: crate::ConvertError) -> JsValue {
     result.into()
 }
 
+/// Return JSON resource-reference metadata without loading files or rewriting CSS.
+#[wasm_bindgen]
+pub fn analyze_stylesheet(source: &str) -> Result<String, JsValue> {
+    let analysis = crate::analyze_stylesheet(source).map_err(|error| {
+        let result = JavaScriptError::new(&error.to_string());
+        result.set_code("invalid-css");
+        result.set_line(error.line);
+        result.set_column(error.column);
+        result.set_length(1);
+        JsValue::from(result)
+    })?;
+    serde_json::to_string(&analysis).map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
 #[wasm_bindgen(typescript_custom_section)]
 const ERROR_TYPES: &str = r#"
-/** A thrown Error with a stable code and optional authored HTML coordinates. */
+/** A thrown Error with a stable code and optional authored source coordinates. */
 export interface FastBuildError extends Error {
     code: string;
     /** One-based line; CRLF is one break, as are lone CR and LF. */
@@ -62,6 +76,34 @@ export interface TypeContract {
 export interface TypeContracts {
     version: 1;
     components: Record<string, TypeContract>;
+}
+
+/** CSS source coordinates use half-open UTF-16 offsets and one-based locations. */
+export interface CssReference {
+    url: string;
+    kind: "url" | "import" | "font" | "image-set" | "custom-property";
+    syntax: "url" | "string";
+    span: { start: number; end: number };
+    line: number;
+    column: number;
+}
+
+/** Parsed import conditions, not a request to load or flatten a stylesheet. */
+export interface CssImport {
+    span: { start: number; end: number };
+    reference: CssReference;
+    layer: string | null;
+    supports: string | null;
+    media: string;
+    validPosition: boolean;
+}
+
+/** The JSON payload returned by analyze_stylesheet(). */
+export interface CssAnalysis {
+    references: CssReference[];
+    imports: CssImport[];
+    namespaces: { start: number; end: number }[];
+    charsets: { start: number; end: number }[];
 }
 "#;
 
