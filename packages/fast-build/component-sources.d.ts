@@ -36,6 +36,20 @@ export interface ComponentSourceResolution {
     generatedDirectories: string[];
 }
 
+export interface AssetSourceOptions {
+    /** Absolute directory owning the configuration. */
+    baseDir: string;
+    /** Planned output directories that must not contain asset inputs. */
+    generatedDirectories?: readonly string[];
+}
+
+export interface AssetSourceResolution {
+    /** Unique canonical absolute paths of explicitly declared regular files. */
+    assets: string[];
+    /** Lexical and canonical aliases for watching and input protection. */
+    inputFiles: string[];
+}
+
 /** Validate record shape without filesystem access or compiler loading. */
 export function validateComponentSources(
     components: readonly ComponentSource[],
@@ -47,3 +61,9 @@ export function resolveComponentSources(
     components: readonly ComponentSource[],
     options: ComponentSourceOptions,
 ): Promise<ComponentSourceResolution>;
+
+/** Resolve exact asset paths without scanning directories or reading file contents. */
+export function resolveAssetSources(
+    assets: readonly string[],
+    options: AssetSourceOptions,
+): Promise<AssetSourceResolution>;
