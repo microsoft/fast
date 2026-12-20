@@ -194,6 +194,27 @@ It checks absence with JavaScript disabled, preservation of explicit empty
 strings, and observable updates after hydrating slots for omitted attributes.
 Server omission must not reduce hydration binding counts.
 
+Declarative fixture projects also execute every fixture with generated
+`fast-convert` TypeScript templates against the same native SSR output. The
+test-only resolver retains publisher-generated schemas for extensions but returns
+the converted template for hydration and client rendering; conversion failures
+never fall back to declarative rendering. Vite selects the authored runtime or
+the static converted-template entry point without generating scripts. Existing
+tests with unsupported syntax use Playwright skips in the converted projects;
+the PR implementing that syntax removes the corresponding skips.
+Fixtures can explicitly select trusted contract conversion with a local
+`type-contracts.json`. The dot-syntax fixture checks non-null object/repeat
+receivers alongside nullable nested updates after hydration and client creation.
+The execution-context fixture covers parent-source data, composite context
+attributes, nested context events, and client-created instances in both modes.
+It also verifies implicit host bindings at multiple repeat depths.
+The property fixture distinguishes client-only single braces from SSR-capable
+double braces, then verifies hydration and reactive property updates in both modes.
+Its composite attribute case also checks child SSR state and escaping through
+reflected attributes.
+Nullable paths additionally cover missing parents, null items, source replacement,
+property/attribute bindings, conditions, collections, and event arguments.
+
 When SSR markup cannot be reconciled with the client template (a recovery path
 above does not apply), hydration throws either `HydrationBindingError`
 (after the DOM walk, when a binding factory has no resolved target) or
@@ -644,6 +665,17 @@ and hydratable `ViewTemplate` support are installed exclusively by
 `enableHydration()` from `@microsoft/fast-element/hydration.js`. See
 [`docs/declarative/design.md`](./docs/declarative/design.md) for the detailed
 architecture.
+
+Declarative fixture builds use `fast build` to produce the same SSR markup
+through generated server JavaScript. The existing browser fixture suite therefore
+qualifies hydration/node reuse and subsequent reactive updates against AOT output.
+Server compilation/execution remains owned by `fast-build`; no browser runtime
+or hydration implementation changes are required.
+The content fixture also gates component registration until it captures parsed
+server shadow roots and bound/raw-content nodes, verifies their identity after
+hydration, and checks escape-heavy Unicode/whitespace text updates. This is a
+semantic qualification gate separate from server byte hashes and benchmark
+throughput; it does not compare different renderers.
 
 ---
 

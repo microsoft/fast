@@ -129,35 +129,42 @@ impl ComposedTemplate {
             self.html.len()
         };
         let source = &self.html[base..end];
-        let mut cursor = crate::binding_metadata::SourceLocations::new(source);
-        for byte in source
-            .char_indices()
-            .map(|(byte, _)| byte)
-            .chain([source.len()])
-        {
-            let position = cursor.position(byte);
-            if source.as_bytes().get(byte) == Some(&b'\n')
-                && byte > 0
-                && source.as_bytes()[byte - 1] == b'\r'
-            {
-                continue;
-            }
-            if position.line == location.line && position.column == location.column {
-                if location.length > source[byte..].encode_utf16().count() {
-                    return Err(mapping_error("location extends beyond its source"));
-                }
-                let offset = self.html[..base].encode_utf16().count() + position.offset;
-                let end = offset
-                    .checked_add(location.length)
-                    .ok_or_else(|| mapping_error("location length overflow"))?;
-                return self.map_span(offset, end);
-            }
-        }
-        Err(mapping_error("location is outside the composed source"))
+        let offset = self.html[..base].encode_utf16().count() + location_offset(source, location)?;
+        let end = offset
+            .checked_add(location.length)
+            .ok_or_else(|| mapping_error("location length overflow"))?;
+        self.map_span(offset, end)
     }
 }
 
-fn utf16_byte(text: &str, offset: usize) -> Result<usize, RenderError> {
+pub(crate) fn location_offset(
+    source: &str,
+    location: crate::ErrorLocation,
+) -> Result<usize, RenderError> {
+    let mut cursor = crate::binding_metadata::SourceLocations::new(source);
+    for byte in source
+        .char_indices()
+        .map(|(byte, _)| byte)
+        .chain([source.len()])
+    {
+        let position = cursor.position(byte);
+        if source.as_bytes().get(byte) == Some(&b'\n')
+            && byte > 0
+            && source.as_bytes()[byte - 1] == b'\r'
+        {
+            continue;
+        }
+        if position.line == location.line && position.column == location.column {
+            if location.length > source[byte..].encode_utf16().count() {
+                return Err(mapping_error("location extends beyond its source"));
+            }
+            return Ok(position.offset);
+        }
+    }
+    Err(mapping_error("location is outside the composed source"))
+}
+
+pub(crate) fn utf16_byte(text: &str, offset: usize) -> Result<usize, RenderError> {
     let mut units = 0;
     for (byte, ch) in text.char_indices() {
         if units == offset {

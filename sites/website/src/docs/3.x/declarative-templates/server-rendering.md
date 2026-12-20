@@ -29,92 +29,160 @@ hydration markers; the browser `Window` parses Declarative Shadow DOM, defines
 custom elements, runs `enableHydration()`, and processes reactive updates with
 browser scheduling APIs such as `requestAnimationFrame`.
 
-## Reusing Prepared Templates
+## Native artifact compilation
 
-For a long-running Node server, `@microsoft/fast-build/prepared.js` separates
-template preparation from request state:
+If you also convert the templates with `fast-v3-ts`, author expressions within
+the [TypeScript conversion subset](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/template-expressions.md).
+Use identifier-based dot paths such as `user.name`; numeric/dashed path segments,
+bracket access, and authored optional chaining are not supported by conversion.
+Its early validation also rejects `?.`, `[`, `]`, and `=>` inside quoted strings.
+These are conversion constraints, not a claim that browser declarative parsing
+or native SSR uses the same grammar or comparison semantics.
+
+Converted data bindings are null-safe when no CEM is supplied or configured.
+For `fast-v3-ts`, supplying `--cem` opts into refinement using its supported
+type guarantees. Receivers need a known type and explicit
+non-null/non-optional guarantees; defaults never establish those guarantees.
+The reusable `deriveMetadata` adapter in `@microsoft/fast-build/cem.js`
+leaves field presence unknown
+where standard CEM cannot prove it. See the
+[component metadata guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/component-metadata.md)
+for CEM, CLI, Rust, and WASM usage. These options do not change SSR output.
+
+Compile trusted templates during the application build:
 
 ```js
-import { prepareRenderer } from "@microsoft/fast-build/prepared.js";
+import { writeServerArtifact } from "@microsoft/fast-build/server.js";
 
-const renderer = await prepareRenderer({
-    entryFile: "./entry.html",
-    templateFiles: ["./components.html"],
-    cacheDirectory: "./.fast-prepared",
+writeServerArtifact(
+    "./generated/server.artifact.json",
+    {
+        entry: "<my-card></my-card>",
+        templates: { "my-card": "<h2>{{title}}</h2>" },
+    },
+    { overwrite: true },
+);
+```
+
+`compileServerArtifact(entry, templates)` returns a fresh `Uint8Array` for
+in-memory compilation. `writeServerArtifact` creates parent directories and
+persists authored `inputs` and the compiled `program` together in one artifact.
+Both are build-time JavaScript APIs backed by the Rust/WASM compiler.
+Do not import the compiler into the request dependency graph.
+
+## Native Node execution
+
+Install `@microsoft/fast-build` on the deployment target with optional dependencies
+enabled. On supported targets, npm supplies the exact-version prebuilt renderer;
+ordinary consumers need no Rust installation, source checkout or addon path.
+Requires Node >=22.18.0 and a native-addon-capable Node runtime.
+
+```js
+import { readFileSync } from "node:fs";
+import { loadNativeHost } from "@microsoft/fast-build/native-host.mjs";
+
+const Program = loadNativeHost();
+const program = new Program(readFileSync("./generated/server.artifact.json"), {
+    maxOutputBytes: 8 * 1024 * 1024,
+    maxSteps: 1_000_000,
 });
-
-const html = await renderer.render({ title: "Request-specific state" });
+const bytes = program.renderEntryJson(
+    Buffer.from('{"title":"Request-specific state"}', "utf8"),
+);
+const html = bytes.toString("utf8");
 ```
 
-Preparation writes versioned instructions and a manifest, not rendered state.
-A separate server process can call `loadRenderer({ manifestPath })` with the
-generated directory and no authored template files. Disk I/O is asynchronous;
-loaded pieces are retained in a bounded cache and can be reloaded after eviction.
-The host preloads the entry's DSD-policy-required referenced-template graph,
-including selected references in skipped branches, before synchronous WASM
-execution. It does not evaluate conditions early.
+The shared Rust executor is required for server rendering. `.node` is Node.js's
+standard native-addon extension; `.json` artifacts contain semantic template
+data, not machine code. Loading validates the supported artifact schema once.
 
-Call `await renderer.refresh()` to activate source changes or a replacement
-generated manifest. Content/compiler identities regenerate affected pieces;
-requests already running retain their original snapshot. Development can opt
-into file watching with `watch: true`; production refresh is explicit.
-Call `await renderer.dispose()` at shutdown to stop watchers, wait for active
-work, and release cached allocations. This does not necessarily shrink WASM memory.
-Existing synchronous APIs, CLI behavior, hydration markers and precomputed chunk
-boundaries remain unchanged. See
-[prepared template pieces](https://github.com/microsoft/fast/blob/main/packages/fast-build/README.md#prepared-template-pieces)
-for deployment compatibility, update failures, memory-budget exclusions and
-artifact retention.
+Prebuilt packages cover macOS arm64/x64, Linux arm64/x64 glibc
+(Ubuntu 22.04/glibc 2.35 build baseline), and Windows arm64/x64 MSVC.
+Linux musl is not included in the prebuilt matrix.
+Other targets are not qualified by this matrix. The addon uses Node-API 8;
+release qualification exercises Node 22.18.0, Node 24 and Node 26.
+See the [hosting guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/native-node-host.md)
+for exact package names, errors and explicit source provisioning from a matching
+reviewed revision. Existing `loadNativeHost("/absolute/path/fast-build.node")`
+overrides remain available. No runtime download, Cargo invocation or JavaScript/WASM
+execution fallback occurs.
 
-### Build tools and selective rendering
+Retain the selected optional package, its metadata and `.node` file in server
+bundles/deployment traces and preserve package resolution from the facade.
+Install target dependencies rather than copying another platform's `node_modules`.
+If the optional package is missing, reinstall for the target with optional
+dependencies enabled (`npm ci --include=optional`) and inspect lockfile/platform
+settings. Native execution is not available in browsers or native-addon-free edge
+runtimes.
 
-When a build tool already owns transformed templates, watching and asset emission,
-use `compileArtifacts({ entries, templates })` and
-`createPreparedRuntime({ manifest, loadArtifact, maxMemoryBytes })` instead of
-starting a filesystem watcher. The compiler accepts named entry strings and returns
-a multi-entry manifest plus piece-ID-to-byte artifacts. One runtime shares its
-cache and budget across all entries:
+The four synchronous methods are `renderEntryJson(state)`,
+`renderTemplateJson(state)`, `renderHostJson(name, state)` and
+`renderShadowJson(name, state)`. State must be an unshared Buffer containing
+strict UTF-8 JSON. Each result is an independently owned UTF-8 Buffer.
+Use entry-host rules for complete pages, template-context rules for root-host
+attributes, named host rendering for a complete component, and shadow rendering
+for a DSD fragment with resolved component state.
+
+Options are validated and copied at construction:
+`markersV2`, `dsd`, `attributeNameStrategy`, `maxOutputBytes` and `maxSteps`.
+Use separate program instances for different policies. Budgets reset on each
+request, including after a failure. Strings and arbitrary JavaScript objects
+are not request inputs; object validation/serialization belongs to the application.
+Every JSON field is validated, including unused values. Numbers must be finite,
+Unicode must be well formed, and negative zero is normalized.
+
+See the [artifact and request contract](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/server-modules.md) for wire data,
+state/resource limits, errors, persistence and measurement boundaries.
+Rust hosts load the same bytes with `CompiledArtifact::load`; see the
+[Rust usage guide](https://github.com/microsoft/fast/blob/main/crates/microsoft-fast-build/README.md).
+
+### Declarative Shadow DOM output
+
+Compiled components use standard `<template shadowrootmode="open">` by default.
+Set a nonempty `shadowrootmode` to choose another mode. Other shadow attributes
+are preserved. Native browser parsing requires Chrome/Edge 111+, Firefox 123+ or
+Safari/iOS 16.4+. Navigation parsing creates shadow roots; `innerHTML` does not.
+See the [migration index](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/migration.md).
+
+### Request-scoped style attributes
+
+Use ordinary style elements:
+
+```html
+<style>:host { display: block; }</style>
+```
+
+Pass the trusted application request nonce separately from component state:
 
 ```js
-const html = await runtime.render("home", state, { dsd: ["my-card"] });
-const fragment = await runtime.renderShadowRoot("my-card", componentState);
+const bytes = program.renderEntryJson(state, {
+    style: { nonce: responseNonce },
+});
 ```
 
-For the next transformed batch, call
-`compileArtifacts(nextSources, { previous: prepared })` with the last complete
-result. FAST validates reuse, recalculates registry-sensitive identities and
-assembles a complete candidate without recompiling unchanged instructions.
-Input scanning/hashing still occurs. Invalid reuse rejects; retrying without
-`previous` explicitly recompiles. This API has no global cache, filesystem or
-bundler-specific assumptions.
+All four render methods accept this optional final request-options argument.
+With `style.nonce`, the renderer fills missing nonces on compiled `<style>`
+elements, without requiring a custom marker. Existing authored nonces are
+preserved, including bound nonces; a binding that omits its nonce can use the
+request fallback. Omitting `style.nonce` leaves nonce attributes unchanged.
+The renderer emits escaped values during HTML generation, not by rewriting
+finished HTML. Nested components and composed adopted-mode SSR fallback styles
+receive the same nonce. Invalid used values fail without partial output or affecting subsequent
+requests. Hydration binding counts stay unchanged.
 
-DSD selection is per request, not a different registry or compilation. Excluded
-components render their authored host/light DOM without template host defaults
-or shadow evaluation; selected descendants in that light DOM still render.
-`dsd: []` disables component shadow rendering and loads only the entry piece.
-Mixed selections skip excluded shadow definitions and their shadow-only
-dependencies while preserving the complete registry for classification validation.
-Fragment rendering accepts resolved
-component state and returns a complete DSD template with correct metadata/markers,
-without synthesizing a host or rendering caller-owned light DOM.
-Known excluded fragments return empty output with no artifact loading after
-request validation. Unknown names and missing/corrupt required artifacts still
-fail; excluded unused artifact bytes are not read.
-
-Emit `<id>.fast-artifact.json` files and the versioned manifest with the **server**
-build, never into the client graph. Resolve them relative to the deployed server
-output so relocation does not depend on original source paths. Generate and serve
-with matching compiler fingerprints; a package version alone is insufficient.
-For HMR, publish every new artifact before calling `runtime.activate(manifest)`,
-retain old artifacts for in-flight requests, and drain the runtime on shutdown.
-Capture `const old = runtime.snapshot` before activation and await `old.drained`
-to know when that activation's accepted readers have finished, including failed
-requests and requests blocked in loading. The handle is unique per activation,
-even when a generation is reactivated, and disposal retires the current handle.
-The application—not FAST—deletes backing objects, preserving IDs referenced by
-the current or any other undrained snapshot and coordinating other server workers.
-The filesystem wrapper remains a convenient single-entry host; different entries
-must not compete for its one `manifest.json`.
+Applications generate a fresh nonce and set the matching CSP header; preserved
+authored nonces must also be authorized by that policy. These server options do
+not configure client-created styles or perform stylesheet adoption/removal.
+For adopted delivery, retain the identified authorized SSR fallback until replacement
+styling attaches successfully and `$fastController.isHydrated` resolves; retain it
+if JavaScript is disabled or attachment fails. Client-only instances need constructed
+stylesheets, permitted static external links, or an application style strategy that
+sets the trusted document nonce before inserting style elements. The default
+style-element strategy does not do this automatically.
+Runtime stylesheet URL resolution remains a separate follow-up under `style`.
+See the
+[complete style contract](https://github.com/microsoft/fast/blob/main/packages/fast-build/README.md#request-scoped-styles)
+and [artifact migration index](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/migration.md).
 
 ## The Rendering Contract
 
@@ -255,9 +323,9 @@ omitted attributes, so reactive updates can add them later. Use `?name` for
 client/server truthy/falsy boolean bindings; JSON booleans on known HTML boolean
 attributes also use presence on the server, while ARIA booleans stay textual.
 
-Build-time plugins can use `render_shadow_root` from the
-`@microsoft/fast-build/wasm/microsoft_fast_build.js` export to render a complete
-DSD `<template>` with resolved component state and no throwaway host/light DOM.
+Build-time plugins compile a native artifact with `compileServerArtifact` and
+call `program.renderShadowJson(name, componentStateBytes)` for a complete
+DSD `<template>` with resolved component state and no synthesized host/light DOM.
 `parse_f_templates` exposes versioned binding descriptions, including lexical
 repeat scopes, authored expression spans, and explicit unknown state
 types/optionality. Spans use half-open ranges in the complete original HTML input,
@@ -266,7 +334,7 @@ one line break. Bindings inside HTML comments remain unsupported. Persist the fu
 record to retain version checks; this metadata does not replace application
 state declarations. See the
 [FAST Build integration APIs](https://github.com/microsoft/fast/blob/main/packages/fast-build/README.md#apis-for-build-time-plugins)
-and [migration guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/migration/plugin-integrations.md).
+and [migration guidance](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/migration.md).
 
 Failed build-time render, conversion, and composition calls throw JavaScript
 `Error` objects with their existing `message`, a stable `code` (for example
@@ -376,7 +444,9 @@ The propagation is implemented by the build-time renderer in `@microsoft/fast-bu
 
 ## Using `@microsoft/fast-build`
 
-The `@microsoft/fast-build` package renders declarative FAST syntax for integration with existing backends, powered by a WebAssembly core. It implements the rendering contract described above.
+The `@microsoft/fast-build` package compiles declarative FAST syntax with a
+build-time Rust/WASM compiler. Native JSON artifacts and the required shared
+Rust executor implement rendering without request-time WASM or HTML parsing.
 
 :::note
 [`@microsoft/webui`](https://github.com/microsoft/webui) is a highly performant backend alternative that can render FASTElement using the `fast_v3` plugin.
@@ -390,19 +460,84 @@ npm install --save @microsoft/fast-build
 
 ### CLI Usage
 
-The `fast build` command renders an entry HTML file with a JSON state file:
+The CLI automatically resolves the installed platform package. For custom
+provisioning, set `FAST_NATIVE_ADDON`, configure `native-addon`, or provide
+`--native-addon`. Loading does not download or compile a missing binary.
+
+The `fast build` command compiles and renders an entry HTML file with an optional
+JSON state file:
+
+Declare exact sources in a `components` array. The same records can be used by
+FAST Build, Convert, and Test Harness; SSR requires only `tagName` and `template`
+and does not generate client modules. See the
+[component-source guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/README.md#resolving-component-sources-in-node)
+for file resolution, CSS/type metadata, generated outputs, and integration boundaries.
+
+`template` also accepts public package exports such as
+`@example/components/action/template.html`, resolved from the consuming config
+using Node's active require-export conditions. Set `sourceTagName` explicitly
+when the upstream `<f-template name>` differs from your `tagName`; only the outer
+publisher is renamed, never nested elements. A normal `{{styles}}` binding remains
+a binding unless `stylePlaceholder: "styles"` explicitly selects one standalone
+text placeholder alongside a separately authored `stylesheet`.
+Neither option automatically injects library CSS.
+
+Programmatic adapters use `prepareComponentTemplate` from the shared Node entry
+point to obtain conversion HTML, registry metadata, and original-file diagnostic
+rebasing. The harness exposes that same prepared HTML through the named `template`
+export of `virtual:fast-component-template/<tagName>` for custom native SSR entry
+points. See the [package-template guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/README.md#package-export-templates)
+and [harness SSR example](https://github.com/microsoft/fast/blob/main/packages/fast-test-harness/README.md#prepared-package-template-ssr).
+Dependency HTML is read, not modified, and component modules are never executed
+just to obtain a template. Rust/WASM preparation remains filesystem-independent.
+
+Node integrations can also normalize exact asset-file manifests with
+`resolveAssetSources` from `@microsoft/fast-build/component-sources.js`.
+The explicit absolute configuration base determines relative file paths;
+resolution returns canonical files and watch aliases without scanning directories,
+inlining assets, or changing SSR stylesheet delivery.
+
+For pure CSS inspection, the converter WASM's `analyze_stylesheet(css)` returns
+JSON resource metadata with decoded URLs and original UTF-16 coordinates.
+It distinguishes import, font, and image-set syntax without loading resources
+or changing stylesheet conversion.
+
+For explicit preprocessing, `processStylesheet` from
+`@microsoft/fast-build/css-assets.js` accepts an absolute configuration `baseDir`
+and an `assets` array of exact file paths. It returns processed CSS, used input
+aliases, and original-source diagnostics. Listed local declaration images become
+byte-preserving data URIs; unlisted references retain authored behavior.
+Image-set candidates retain their order, syntax, and resolution/type hints.
+Font-face assets preserve local fallbacks, format/technology hints, and descriptors
+without subsetting or transcoding.
+Explicit `css: { inlineImports: true }` flattens only declared local stylesheets, preserving
+order, layers, conditions, and each file's resource base. Unsafe namespace,
+retained-import ordering, or unresolved relative-resource cases fail explicitly.
+Use the same returned CSS for client conversion or explicit SSR style composition;
+preprocessing does not change delivery or nonce policy. Component TypeScript
+conversion also accepts the array in its JSON config. See the
+[CSS asset guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/css-assets.md)
+for supported formats and conservative suffix/custom-property handling.
+
+The test harness accepts the same top-level `assets` and nested `css.inlineImports` options
+alongside `components`. Shared preprocessing covers generated client styles and
+served authored CSS, including SSR stylesheet links, without changing delivery.
+Asset/import changes participate in regeneration, fixture invalidation, and
+missing-file recovery.
 
 ```shell
-fast build --entry=index.html --state=state.json --output=output.html --templates="./components/**/*.html"
+fast build --config=fast-build.config.json
 ```
 
 | Option | Default | Description |
 |---|---|---|
 | `--entry` | `index.html` | Entry HTML template to render |
-| `--state` | `state.json` | JSON file containing the initial state |
+| `--state` | `{}` when omitted | Optional JSON state file; no `state.json` is loaded implicitly. An explicit path must exist. |
+| `--native-addon` | `FAST_NATIVE_ADDON`, then platform package | Optional custom Node addon path |
+| `--server-artifact` | _(none)_ | Persist authored inputs and compiled native plans in one JSON artifact |
 | `--output` | `output.html` | Where to write the rendered HTML |
-| `--templates` | _(none)_ | Glob pattern(s) for `<f-template>` HTML files |
 | `--attribute-name-strategy` | `camelCase` | How to map attribute names to properties |
+| `--markers_v2[=true/false]` | `false` | Emit indexed FAST Element 2.x markers instead of default data-free markers |
 | `--config` | `fast-build.config.json` | Path to a configuration file |
 
 ### Example
@@ -425,7 +560,7 @@ fast build --entry=index.html --state=state.json --output=output.html --template
 ```json
 {
     "title": "Hello FAST",
-    "message": "Server-rendered with WebAssembly"
+    "message": "Ahead-of-time server rendering"
 }
 ```
 
@@ -447,7 +582,7 @@ fast build \
     --entry=entry.html \
     --state=state.json \
     --output=index.html \
-    --templates=templates.html
+    --config=fast-build.config.json
 ```
 
 The output (`index.html`) contains the fully resolved HTML with Declarative Shadow DOM and hydration markers.
@@ -460,11 +595,11 @@ elements or plain tags. This optimization preserves rendered bytes and both
 the default hydration markers and the opt-in `markers_v2` format; existing
 callers need no changes.
 
-The WASM renderer is still synchronous. `--stream` writes precomputed chunks,
-not incrementally generated output, so it does not unblock the Node event loop
-or reduce time to the first chunk. Contributors can compare native and packaged
-WASM workloads using the
-[FAST Build benchmark guide](https://github.com/microsoft/fast/blob/main/crates/microsoft-fast-build/benchmark-baselines/README.md).
+`fast build` synchronously compiles and renders complete HTML as a build tool.
+Production servers compile native artifacts during their build rather than
+parsing templates during requests. Contributors can measure the native backend
+with the current
+[benchmark guide](https://github.com/microsoft/fast/blob/main/packages/fast-build/docs/server-modules.md#qualification-and-measurements).
 
 ### Configuration File
 
@@ -475,7 +610,12 @@ Instead of passing every option on the command line, create a `fast-build.config
     "entry": "entry.html",
     "state": "state.json",
     "output": "index.html",
-    "templates": "./components/**/*.html"
+    "components": [
+        {
+            "tagName": "greeting-card",
+            "template": "./templates.html"
+        }
+    ]
 }
 ```
 
@@ -491,7 +631,7 @@ The `--attribute-name-strategy` option controls how HTML attribute names on cust
 | `none` | Dashes preserved | `foo-bar` → `{{foo-bar}}` |
 
 ```shell
-fast build --attribute-name-strategy=none --templates="./components/**/*.html"
+fast build --attribute-name-strategy=none --config=fast-build.config.json
 ```
 
 :::important

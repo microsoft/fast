@@ -1,8 +1,141 @@
 # Change Log - @microsoft/fast-build
 
-<!-- This log was last generated on Tue, 10 Nov 2026 21:34:48 GMT and should not be manually modified. -->
+<!-- This log was last generated on Mon, 14 Dec 2026 18:02:21 GMT and should not be manually modified. -->
 
 <!-- Start content -->
+
+## 0.25.0
+
+Mon, 14 Dec 2026 18:02:21 GMT
+
+### Minor changes
+
+- Add CEM-backed component metadata with type-contract refinement to FAST Convert. (7559015+janechu@users.noreply.github.com)
+
+### Patches
+
+- Preserve DOM event types and handler compatibility in converted TypeScript bindings. (7559015+janechu@users.noreply.github.com)
+
+## 0.24.1
+
+Sun, 13 Dec 2026 03:28:09 GMT
+
+### Patches
+
+- Resolve explicit execution-context parent paths during server rendering and template conversion. (7559015+janechu@users.noreply.github.com)
+- Convert host-source bindings inside declarative repeats and preserve leading Unicode text. (7559015+janechu@users.noreply.github.com)
+- Preserve client-only property bindings during server rendering and TypeScript conversion. (7559015+janechu@users.noreply.github.com)
+- Support triple-brace content bindings in TypeScript template conversion. (7559015+janechu@users.noreply.github.com)
+- Forward resolved composite attributes into child server state. (7559015+janechu@users.noreply.github.com)
+- Preserve null-safe declarative data lookup in converted templates. (7559015+janechu@users.noreply.github.com)
+- Reject unsupported FAST directive casing with authored diagnostics. (7559015+janechu@users.noreply.github.com)
+- Preserve declarative element filters when converting slotted and children directives to TypeScript. (7559015+janechu@users.noreply.github.com)
+
+## 0.24.0
+
+Tue, 08 Dec 2026 23:41:36 GMT
+
+### Minor changes
+
+- Add per-render style context for request-scoped nonces throughout compiled native rendering. (7559015+janechu@users.noreply.github.com)
+
+## 0.23.1
+
+Mon, 30 Nov 2026 21:44:27 GMT
+
+### Patches
+
+- Reduce native plan allocations by sharing identical attribute variants. (7559015+janechu@users.noreply.github.com)
+- Reduce repeated scanning of quote-free composite-attribute literals during native rendering. (7559015+janechu@users.noreply.github.com)
+
+## 0.23.0
+
+Wed, 25 Nov 2026 06:23:44 GMT
+
+### Minor changes
+
+- Add shared component-source resolution and explicit component configuration for build and conversion. (7559015+janechu@users.noreply.github.com)
+
+### Patches
+
+- Accelerate long escape-free text and attribute values during native rendering. (7559015+janechu@users.noreply.github.com)
+- Avoid repeated large shadow allocations during native component assembly. (7559015+janechu@users.noreply.github.com)
+- Avoid redundant output-budget checks when appending preflighted hydration markers. (7559015+janechu@users.noreply.github.com)
+- Avoid a redundant validation traversal for unique-key native JSON state. (7559015+janechu@users.noreply.github.com)
+- Reuse shared component property prefixes during native rendering. (7559015+janechu@users.noreply.github.com)
+- Size native component scopes using bounded distinct property-root counts. (7559015+janechu@users.noreply.github.com)
+- Reuse shared path prefixes when rendering native composite attributes. (7559015+janechu@users.noreply.github.com)
+- Avoid duplicate object-root lookups when resolving native render bindings. (7559015+janechu@users.noreply.github.com)
+- Reuse resolved composite attribute bindings during native server rendering. (7559015+janechu@users.noreply.github.com)
+- Reduce per-component allocations during native server rendering. (7559015+janechu@users.noreply.github.com)
+
+## 0.22.0
+
+Thu, 19 Nov 2026 03:56:48 GMT
+
+### Minor changes
+
+- Supply prebuilt native renderers with automatic platform loading and explicit source-build overrides. (7559015+janechu@users.noreply.github.com)
+
+## 0.21.0
+
+Wed, 18 Nov 2026 06:21:31 GMT
+
+### Minor changes
+
+- Require native server rendering with source-built Node hosting, single-file JSON artifacts containing authored inputs and compiled plans, and Buffer-only requests with constructor-fixed options. (7559015+janechu@users.noreply.github.com)
+- Omit redundant legacy shadowroot aliases in newly compiled standard DSD output while preserving all other markup and retained artifact bytes. (7559015+janechu@users.noreply.github.com)
+
+### Patches
+
+- Avoid temporary hydration-marker strings during bounded native rendering without changing HTML or error behavior. (7559015+janechu@users.noreply.github.com)
+- Decode native artifacts directly into validated typed execution plans. (7559015+janechu@users.noreply.github.com)
+- Avoid redundant native condition evaluation and static operand copies, and share component shadow tags. (7559015+janechu@users.noreply.github.com)
+- Avoid preparing unreachable native artifact bodies and remove redundant compiler collections and ownership wrappers. (7559015+janechu@users.noreply.github.com)
+
+## 0.20.0
+
+Tue, 17 Nov 2026 07:11:45 GMT
+
+### Minor changes
+
+- Reuse persistent entry modules during CLI builds before parsing unchanged ordered authored sources, retaining caller-owned module bytes independently of request state and rendering options. (7559015+janechu@users.noreply.github.com)
+- Add explicit fresh JSON render methods with full-graph validation to semantic server modules while preserving object and prepared-state APIs. (7559015+janechu@users.noreply.github.com)
+- Prepare component assignments and composite attributes at module load to avoid per-render intermediates while preserving existing server assets. (7559015+janechu@users.noreply.github.com)
+- Prepare immutable typed native operations and numeric references while preserving existing artifact schemas, rendering APIs and managed asset reuse. (7559015+janechu@users.noreply.github.com)
+- Borrow native repeat and component state and add fully validated fresh JSON rendering without redundant state copies. (7559015+janechu@users.noreply.github.com)
+
+## 0.19.0
+
+Mon, 16 Nov 2026 04:58:49 GMT
+
+### Minor changes
+
+- Render stable semantic template plans with named operation fields and single component template references in fast-server-js and fast-server-native formats, and reuse persisted server assets until authored template inputs change. (7559015+janechu@users.noreply.github.com)
+- Write native attribute and scalar values directly into bounded request-local output while preserving exact HTML and recoverable errors. (7559015+janechu@users.noreply.github.com)
+
+## 0.18.0
+
+Sat, 14 Nov 2026 05:37:38 GMT
+
+### Minor changes
+
+- Add immutable prepared-state snapshots for repeated JavaScript and native Rust rendering. (7559015+janechu@users.noreply.github.com)
+
+### Patches
+
+- Reduce server rendering allocations when escaping HTML output. (7559015+janechu@users.noreply.github.com)
+- Compile path and lexical alias access plans and reuse request-local repeat frames. (7559015+janechu@users.noreply.github.com)
+- Reduce generated code and rendering work for static template markup. (7559015+janechu@users.noreply.github.com)
+- Reduce generated server code for repeated component shapes with instance-specific attributes. (7559015+janechu@users.noreply.github.com)
+
+## 0.17.0
+
+Thu, 12 Nov 2026 07:56:25 GMT
+
+### Minor changes
+
+- Introduce an API-breaking prerelease migration to shared server instructions for JavaScript and native Rust: replace source-rendering and prepared APIs, require JSON-shaped state, and regenerate artifacts with the deployed compiler. (7559015+janechu@users.noreply.github.com)
 
 ## 0.16.0
 
@@ -62,9 +195,9 @@ Thu, 01 Oct 2026 05:10:34 GMT
 ### Minor changes
 
 - Add compose_f_template_styles for in-memory CSS composition into f-template definitions (7559015+janechu@users.noreply.github.com)
-- Support an optional explicit TSource generic (--type-source / --type-source-import) for fast convert --syntax=fast-v3-ts output. (7559015+janechu@users.noreply.github.com)
+- Add optional template typing to client conversion. (7559015+janechu@users.noreply.github.com)
 - Bundle microsoft-fast-convert's new convert_stylesheet API (CSS to FAST v3 TypeScript conversion). (7559015+janechu@users.noreply.github.com)
-- Add --templates glob support to fast convert, mirroring fast build; auto-create missing output directories (mkdir -p semantics). Removes the single-file --template flag/config key in favor of --templates (prerelease, no backwards compatibility). (7559015+janechu@users.noreply.github.com)
+- Add batch template conversion and automatic creation of missing output directories. (7559015+janechu@users.noreply.github.com)
 
 ## 0.10.0
 

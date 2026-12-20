@@ -1,0 +1,7 @@
+{
+  "type": "minor",
+  "comment": "Support package-export HTML inputs with explicit publisher mapping, opt-in style placeholders, and shared prepared templates for conversion and SSR.",
+  "packageName": "@microsoft/fast-test-harness",
+  "email": "7559015+janechu@users.noreply.github.com",
+  "dependentChangeType": "none"
+}

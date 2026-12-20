@@ -1,8 +1,64 @@
 # Change Log - @microsoft/fast-test-harness
 
-<!-- This log was last generated on Thu, 01 Oct 2026 05:10:35 GMT and should not be manually modified. -->
+<!-- This log was last generated on Mon, 14 Dec 2026 18:07:46 GMT and should not be manually modified. -->
 
 <!-- Start content -->
+
+## 0.8.3
+
+Mon, 14 Dec 2026 18:07:46 GMT
+
+### Patches
+
+- Support FAST Build 0.25 while retaining compatibility with 0.24. (7559015+janechu@users.noreply.github.com)
+
+## 0.8.2
+
+Tue, 08 Dec 2026 23:44:02 GMT
+
+### Patches
+
+- Update FAST Build compatibility to version 0.24.0 for SSR fixtures and authored-source generation. (7559015+janechu@users.noreply.github.com)
+
+## 0.8.1
+
+Mon, 30 Nov 2026 21:44:27 GMT
+
+### Patches
+
+- Use automatic discovery of the installed FAST Build native addon for SSR fixtures without path configuration. (7559015+janechu@users.noreply.github.com)
+- Bump @microsoft/fast-build to v0.23.1
+
+## 0.8.0
+
+Wed, 25 Nov 2026 06:23:44 GMT
+
+### Minor changes
+
+- Add opt-in automatic HTML/CSS-to-TypeScript generation from explicit components with per-component generated directories and class-based binding types, and deprecate compiled-template extraction without changing the default workflow. (7559015+janechu@users.noreply.github.com)
+- Bump @microsoft/fast-build to v0.23.0
+
+### Patches
+
+- Reuse shared component-source resolution and document authored component configuration exclusively. (7559015+janechu@users.noreply.github.com)
+
+## 0.7.0
+
+Wed, 18 Nov 2026 06:21:31 GMT
+
+### Minor changes
+
+- Require an explicitly configured source-built native addon for SSR fixtures and propagate compilation and rendering failures. (7559015+janechu@users.noreply.github.com)
+- Bump @microsoft/fast-build to v0.21.0
+
+## 0.6.0
+
+Thu, 12 Nov 2026 07:56:25 GMT
+
+### Minor changes
+
+- Introduce an API-breaking prerelease migration to AOT fixture generation: `render()` now returns `Promise<RenderResult>`, so direct callers must await it. (7559015+janechu@users.noreply.github.com)
+- Bump @microsoft/fast-build to v0.17.0
 
 ## 0.5.1
 

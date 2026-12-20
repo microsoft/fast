@@ -1,4 +1,5 @@
 import { createSSRRenderer } from "@microsoft/fast-test-harness/ssr/render.js";
+import "../native-addon.mjs";
 
 const { render } = createSSRRenderer({
     tagPrefix: "test",

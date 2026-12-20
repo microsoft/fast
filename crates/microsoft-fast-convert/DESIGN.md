@@ -4,6 +4,12 @@
 
 ## Pipeline
 
+Source-based Node integrations use the
+[shared component-source contract](../../packages/fast-build/docs/component-sources/DESIGN.md)
+and exported resolver before calling this crate's filesystem-independent string APIs.
+The Rust crate owns syntax metadata, parsing, conversion, and source diagnostics;
+configuration-relative paths, module specifiers, and output ownership belong to Node.
+
 ```text
 convert_template(template, syntax)
         │
@@ -20,7 +26,48 @@ convert_stylesheet(stylesheet, syntax, export_name)
         └─ escape stylesheet content into a `css` tagged template module
 ```
 
-The implementation intentionally uses a small hand scanner instead of an HTML parser, matching the dependency style of `microsoft-fast-build`.
+HTML conversion intentionally uses a small hand scanner instead of an HTML parser.
+
+## CSS resource analysis
+
+`analyze_stylesheet` is an independent, pure CSS analysis API with an internal
+tokenizer and no CSS parser dependency. The tokenizer handles CSS names and escapes,
+strings and line continuations, comments, numbers/dimensions, URLs, and balanced
+blocks/functions while retaining original byte boundaries. Hash and dimension
+tokens are consumed whole so their name suffixes cannot become fetching functions.
+Analysis classifies fetching declaration references
+and reports decoded URLs with complete token spans in UTF-16 coordinates.
+Import conditions, font sources, image-set candidates, and custom properties have
+distinct contexts. Namespace identifiers, document matchers, selectors, comments,
+and ordinary strings are not treated as fetching URLs.
+
+The analyzer records namespace/charset spans and import ordering metadata without
+loading files, choosing asset policy, or changing source text. Nesting is limited
+to 128 levels. Errors retain authored one-based line/UTF-16 column locations;
+WASM exposes the same analysis as JSON and structured `invalid-css` errors.
+Existing `convert_stylesheet` remains a literal-to-module conversion and does not
+implicitly invoke analysis.
+Analysis is not a complete selector, property-value, or browser-support validator.
+
+`CssAssetProcessor` owns resource eligibility, preservation diagnostics, image/font MIME
+selection, data-URI construction, request-local payload caching, and source edits.
+It advances through typed resolve/read requests fulfilled by a host, keeping
+filesystem and module resolution outside Rust without moving transformation policy
+into the adapter. Host-provided base64 payloads are validated before CSS emission.
+WASM exposes the same request-local processor with JSON requests/responses.
+With explicit import flattening enabled, Rust drives depth-first stylesheet loads
+through the same protocol. Canonical active frames enforce cycle/depth limits;
+each import occurrence retains its own output while encoded asset payloads are
+shared only within that processor. Rust owns charset and namespace checks, import
+ordering, unresolved-base rejection, condition/layer wrappers, and import-chain
+diagnostics. Node supplies loaded UTF-8 CSS but cannot choose composition rules.
+
+The Node conversion CLI additionally exposes `server-native`, a registry-level target
+owned by `microsoft-fast-build`. Its structural plans and server expression rules
+are not reconstructed through this crate's browser-oriented converters.
+`server_syntax_metadata` in the build crate supplies that target's metadata;
+the existing syntax metadata below describes this crate's targets only.
+This keeps the crate dependency direction unchanged.
 
 Every `convert_template`/`convert_template_with_options` call (for every syntax
 target) returns `ConvertOutput { output: String, warnings: Vec<ConvertWarning> }`
@@ -46,11 +93,13 @@ converter API, or source-map reconstruction from messages is needed.
 | Module | Role |
 | --- | --- |
 | `lib.rs` | Public Rust API and crate exports |
+| `css.rs` | Pure CSS resource analysis and original-source coordinates |
 | `wasm.rs` | `wasm-bindgen` exports for Node (`convert_template`, `convert_template_with_options`, `convert_stylesheet`, `convert_syntax_metadata`) |
 | `warning.rs` | `ConvertOutput`/`ConvertWarning` — the non-fatal counterpart to `ConvertError` |
 | `error.rs` | `ConvertError` variants and context helpers |
 | `html.rs` | Tag, attribute, and `<f-template>` scanning utilities |
 | `expression.rs` | Limited declarative expression conversion for TypeScript output |
+| `type_contracts.rs` | Versioned language-independent binding types, validation, and receiver guarantees |
 | `converter.rs` | Syntax selection and dispatch after shared `<f-template>` validation |
 | `syntax/mod.rs` | Shared syntax-target helpers and exported syntax metadata |
 | `syntax/webui.rs` | `webui-prerelease` conversion pass |
@@ -66,6 +115,32 @@ if the target never produces warnings), add the target's metadata (`name`, outpu
 `converter.rs`, and route the new `Syntax` variant to the module. The
 `@microsoft/fast-build` CLI reads the exported WASM metadata, so syntax names,
 output extensions, and default suffixes should be defined in Rust only.
+
+## Type contracts
+
+`ConvertOptions` accepts `type_contracts` and `trust_type_contracts` for
+`fast-v3-ts`. WASM appends optional JSON-string and boolean arguments without
+changing existing call sites. Serde validates contract version, known fields,
+object/array shapes, and bounded nesting, including untrusted contract-only calls.
+The 32-level type bound accommodates object/property wrappers within the JSON
+parser's default recursion limit; that parser limit remains enabled.
+When `trust_type_contracts` is true, the contract is selected by authored template name;
+missing entries retain existing null-safe output.
+
+`BindingContext` borrows the component contract and tracks each repeat alias's
+item contract. Repeat selectors are resolved before pushing the new alias, so
+shadowing does not change lookup. Explicit parent-data paths select enclosing
+item contracts or the component root; context traversal guards are preserved.
+Every emitted data access independently checks its receiver's known kind,
+`nullable: false`, and `optional: false`. Defaults are opaque metadata and
+never establish guarantees. Event-handler targets retain their existing call
+semantics; argument expressions share data-path lowering.
+
+CEM component metadata normalization belongs to Node, whose CLI
+projects only type contracts into this crate and sets trust when a CEM is supplied.
+Direct Rust/WASM callers control trust through their existing options. No source
+language, component loading, class introspection, or TypeScript compiler is
+required by the contracts. Source-type annotations do not supply runtime evidence.
 
 ## WebUI prerelease conversion
 
@@ -179,11 +254,63 @@ target's output file with the other's.
 
 ## FAST v3 TypeScript conversion
 
+The expression module intentionally accepts identifier-only dot segments:
+ASCII letters, `_`, or `$` initially, then ASCII alphanumerics, `_`, or `$`.
+It does not accept numeric/dashed segments, brackets, or authored optional
+chaining. The early unsupported-substring guard is not quote-aware, so `?.`,
+`[`, `]`, and `=>` also reject quoted literal text. String-literal checks are
+structural, not a complete JavaScript escape parser; generated TypeScript still
+requires application compilation. Node-filter selector parsing is independent.
+
 The TypeScript target defaults to `export const template = html\`…\`;` and imports only helpers used by the converted template. It supports text and attribute bindings, `f-repeat`, `f-when`, `f-ref`, `f-children`, `f-slotted`, and event handler calls using `$e`/`$c`. This target never produces warnings; `fast-v3-ts` conversions always return an empty `ConvertOutput::warnings`.
+
+Literal-text scanning advances on UTF-8 character boundaries, including when
+non-ASCII text starts immediately after a tag or binding.
 
 Repeat bodies use the same local alias mapping as FAST declarative templates: `{{item.name}}` inside `item in items` becomes `x => x.name`. Event handlers inside repeats map root handlers through FAST's repeat context chain (`c.parent`, `c.parentContext.parent`, and so on).
 
+Event arguments `$e` and `$c.event` are asserted through a private conditional
+`DOMEventFor<TMap, TName>` alias, emitted only when used and renamed if the source
+type would shadow it. `keyof TMap` selects declared event keys; unknown keys,
+including inherited Object property names, resolve to `globalThis.Event`.
+Map references are global-qualified to avoid source-type shadowing.
+The scanner tracks HTML, SVG and MathML insertion contexts through nested tags,
+integration points and transparent repeat/when bodies. Tag/namespace selection
+chooses the applicable DOM map, including specialized HTML and SVG root maps;
+event-name/type pairs are never maintained in Rust. DOM declaration merging
+supplies explicit custom event types.
+The assertion is erased by TypeScript; invocation, event identity, return values
+and default prevention stay owned by the existing FAST event binding.
+
 Literal template content is escaped for TypeScript template literals by escaping backticks, literal `${` sequences, and backslashes.
+
+Triple-brace content bindings emit a `div` with an `innerHTML` property binding,
+matching the declarative runtime. No HTML policy is installed or bypassed by
+conversion; applications must authorize their sink.
+Triple-brace attributes remain unsupported.
+Single-brace property values use the same expression lowering as double-brace
+values; unlike event attributes, they produce a data expression rather than a call.
+
+Node-observation values have a dedicated parser shared by `f-slotted` and
+`f-children`; `f-ref` remains path-only. A `filter elements()` suffix emits
+directive options with an element-only filter, while `filter elements(selector)`
+passes the selector as an escaped JavaScript string, not an expression.
+The conversion state emits one `elements` import only when needed and aliases
+that helper if it would collide with the supplied source type.
+
+Execution-context paths are lowered independently of source aliases: `$c` becomes
+the binding context parameter, including parent-context data paths, handler
+owners, and `$c.event` arguments. Ordinary host bindings inside repeats use the
+same parent-context chain as root event handlers. Current item aliases remain
+source-relative; implicit ancestor aliases are rejected.
+Data-path emission guards intermediate segments and nullable repeat sources with
+optional access. Event arguments share data-path lowering, while handler targets
+retain their owner and invocation semantics. Authored optional chaining remains
+outside the accepted grammar.
+Document validation rejects unsupported casing of FAST structural/node directive
+names and structural `value` attributes before target-specific conversion.
+The source-preserving check skips comments, raw-text and RCDATA bodies and does
+not rewrite ordinary HTML/SVG names.
 
 ## CSS stylesheet conversion
 

@@ -1,0 +1,18 @@
+<f-template name="request-style-card">
+    <template>
+        <style>
+        .inline {
+            color: rgb(0, 0, 255);
+        }
+        </style>
+        <link rel="stylesheet" href="/theme.css?theme=light&amp;v=1">
+        <style nonce="YXV0aG9yZWQtc3R5bGVz">
+        .blocked {
+            color: rgb(255, 0, 0);
+        }
+        </style>
+        <p class="inline">{{ label }}</p>
+        <p class="external">External stylesheet</p>
+        <p class="blocked">Authored nonce blocked by CSP</p>
+    </template>
+</f-template>

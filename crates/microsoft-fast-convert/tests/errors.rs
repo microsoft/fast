@@ -19,13 +19,22 @@ fn structured_error_locations_rebase_nested_utf16_source_windows() {
     let input = "\r\n<f-template name=\"card\">\r\n\
         <template><f-when value=\"{{shown}}\">\r\n\
         \u{1f600}\t<f-unknown></f-unknown></f-when></template></f-template>";
-    for syntax in ["webui-prerelease", "fast-v3-ts", "webui-framework-prerelease"] {
+    for syntax in [
+        "webui-prerelease",
+        "fast-v3-ts",
+        "webui-framework-prerelease",
+    ] {
         let error = convert_template(input, syntax).unwrap_err();
         assert_eq!(error.code(), "unsupported-f-element");
         assert_eq!(error.template_name(), Some("card"));
-        assert_eq!(error.location(), Some(microsoft_fast_convert::ErrorLocation {
-            line: 4, column: 4, length: "<f-unknown>".len(),
-        }));
+        assert_eq!(
+            error.location(),
+            Some(microsoft_fast_convert::ErrorLocation {
+                line: 4,
+                column: 4,
+                length: "<f-unknown>".len(),
+            })
+        );
     }
 }
 
@@ -42,7 +51,10 @@ fn multiple_f_templates_are_rejected() {
         "webui-prerelease",
     )
     .unwrap_err();
-    assert!(matches!(err.kind(), ConvertError::MultipleFTemplates { count: 2 }));
+    assert!(matches!(
+        err.kind(),
+        ConvertError::MultipleFTemplates { count: 2 }
+    ));
 }
 
 #[test]
@@ -100,6 +112,35 @@ fn unsupported_f_attribute_is_rejected() {
 }
 
 #[test]
+fn invalid_node_directive_filters_are_rejected() {
+    for attribute in ["f-slotted", "f-children"] {
+        for value in [
+            "{items filter custom()}",
+            "{items filter elements(}",
+            "{items filter elements(li) trailing}",
+            "{ filter elements()}",
+        ] {
+            let input = fast_template(&format!(
+                r#"<template><slot {attribute}="{value}"></slot></template>"#
+            ));
+            let error = convert_template(&input, "fast-v3-ts").unwrap_err();
+            assert!(matches!(
+                error.kind(),
+                ConvertError::UnsupportedFAttribute { attribute: name, .. } if name == attribute
+            ));
+        }
+    }
+
+    let input =
+        fast_template(r#"<template><div f-ref="{items filter elements()}"></div></template>"#);
+    let error = convert_template(&input, "fast-v3-ts").unwrap_err();
+    assert!(matches!(
+        error.kind(),
+        ConvertError::UnsupportedFAttribute { attribute, .. } if attribute == "f-ref"
+    ));
+}
+
+#[test]
 fn unsupported_expression_function_call_is_rejected() {
     let input = fast_template(r#"<template>{{formatName(name)}}</template>"#);
     let err = convert_template(&input, "fast-v3-ts").unwrap_err();
@@ -107,9 +148,24 @@ fn unsupported_expression_function_call_is_rejected() {
 }
 
 #[test]
-fn root_binding_inside_repeat_is_rejected() {
+fn malformed_unescaped_content_is_rejected() {
+    for (body, code) in [
+        ("{{{markup", "unclosed-binding"),
+        ("{{{ }}}", "empty-binding"),
+    ] {
+        let error = convert_template(
+            &fast_template(&format!("<template>{body}</template>")),
+            "fast-v3-ts",
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), code);
+    }
+}
+
+#[test]
+fn ancestor_alias_inside_repeat_is_rejected() {
     let input = fast_template(
-        r#"<template><f-repeat value="{{item in items}}"><span>{{title}}</span></f-repeat></template>"#,
+        r#"<template><f-repeat value="{{item in items}}"><f-repeat value="{{child in item.children}}"><span>{{item.title}}</span></f-repeat></f-repeat></template>"#,
     );
     let err = convert_template(&input, "fast-v3-ts").unwrap_err();
     assert!(matches!(err, ConvertError::UnsupportedExpression { .. }));
@@ -254,4 +310,26 @@ fn webui_framework_empty_binding_is_rejected() {
     let input = fast_template(r#"<template><span>{{}}</span></template>"#);
     let err = convert_template(&input, "webui-framework-prerelease").unwrap_err();
     assert!(matches!(err, ConvertError::EmptyBinding { .. }));
+}
+#[test]
+fn rejects_mixed_case_fast_directives_without_normalizing_html() {
+    for body in [
+        r#"<F-WHEN value="{{show}}">x</F-WHEN>"#,
+        r#"<f-Repeat value="{{item in items}}">{{item}}</f-Repeat>"#,
+        r#"<div F-REF="{root}"></div>"#,
+        r#"<slot f-Slotted="{nodes}"></slot>"#,
+        r#"<div F-CHILDREN="{nodes}"></div>"#,
+        r#"<f-when VALUE="{{show}}">x</f-when>"#,
+    ] {
+        let error = convert_template(
+            &fast_template(&format!("<template>{body}</template>")),
+            "fast-v3-ts",
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), "invalid-directive-casing", "{body}");
+        assert!(error.location().is_some(), "{body}");
+    }
+    convert_template(&fast_template(
+        r#"<template><!-- <F-WHEN> --><style>.x { content: "<F-WHEN>"; }</style><script>const text = "<F-WHEN>";</script><svg viewBox="0 0 1 1"></svg><DIV TITLE="valid"></DIV></template>"#
+    ), "fast-v3-ts").unwrap();
 }

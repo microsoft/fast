@@ -5,7 +5,7 @@
         <title></title>
     </head>
     <body>
-        <test-element foo="bar"><template shadowrootmode="open" shadowroot="open"><button type="button" data-fe="1">No arguments</button>
+        <test-element foo="bar"><template shadowrootmode="open"><button type="button" data-fe="1">No arguments</button>
         <button type="button" data-fe="1">modify foo</button>
         <button type="button" data-fe="1">
             event argument ($e)
@@ -18,6 +18,11 @@
         </button>
         <button type="button" data-fe="1">
             context event argument ($c.event)
+        </button>
+        <slot name="close" data-fe="1"></slot>
+        <input id="keyboard" data-fe="1">
+        <button id="unknown" type="button" data-fe="1">
+            unknown event
         </button></template></test-element>
 <f-template name="test-element">
     <template>
@@ -34,6 +39,11 @@
         </button>
         <button type="button" @click="{handleContextEventArgClick($c.event)}">
             context event argument ($c.event)
+        </button>
+        <slot name="close" @click="{handleNativeClick($e)}"></slot>
+        <input id="keyboard" @keydown="{handleKeydown($e)}">
+        <button id="unknown" type="button" @untyped-custom="{handleUnknownEvent($e)}">
+            unknown event
         </button>
     </template>
 </f-template>

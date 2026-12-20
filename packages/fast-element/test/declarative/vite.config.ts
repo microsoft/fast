@@ -35,12 +35,19 @@ function discoverFixtureInputs(): Record<string, string> {
     return inputs;
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
     plugins: [
         {
             name: "fast-element-source",
             enforce: "pre",
             async resolveId(id, importer) {
+                if (
+                    mode === "fast-convert" &&
+                    id === `${packageName}/declarative.js` &&
+                    importer?.startsWith(normalizePath(fixturesDir))
+                ) {
+                    return join(__dirname, "template-fast-convert.ts");
+                }
                 if (id !== packageName && !id.startsWith(`${packageName}/`)) {
                     return;
                 }
@@ -78,4 +85,4 @@ export default defineConfig({
             input: discoverFixtureInputs(),
         },
     },
-});
+}));

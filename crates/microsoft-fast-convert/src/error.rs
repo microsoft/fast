@@ -3,6 +3,12 @@ use std::fmt;
 /// An error encountered while converting a FAST declarative template.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConvertError {
+    /// A binding contract is malformed or an explicit trust opt-in has no contract.
+    InvalidTypeContracts { message: String },
+    /// Binding contracts only refine FAST TypeScript output.
+    TypeContractsUnsupportedForSyntax { syntax: String },
+    /// A FAST directive name uses unsupported HTML casing.
+    InvalidDirectiveCasing { name: String, context: ErrorContext },
     /// Typed exports are only meaningful for TypeScript conversion.
     TypedUnsupportedForSyntax { syntax: String },
     /// Stylesheets cannot use template source types.
@@ -40,7 +46,10 @@ pub enum ConvertError {
     /// A double-brace binding has no expression.
     EmptyBinding { context: ErrorContext },
     /// An `f-*` attribute is not supported by the converter.
-    UnsupportedFAttribute { attribute: String, context: ErrorContext },
+    UnsupportedFAttribute {
+        attribute: String,
+        context: ErrorContext,
+    },
     /// An `f-*` element is not supported by the converter.
     UnsupportedFElement { tag: String, context: ErrorContext },
     /// A declarative expression is outside the supported converter grammar.
@@ -67,7 +76,10 @@ pub enum ConvertError {
     TypeSourceImportRequiresTypeSource,
     /// A FAST event context token has no WebUI equivalent (`$c`, or
     /// unsupported traversal such as `$c.parent`).
-    UnsupportedEventContext { value: String, context: ErrorContext },
+    UnsupportedEventContext {
+        value: String,
+        context: ErrorContext,
+    },
     /// The outer `<f-template>` and inner `<template>` declare conflicting
     /// shadow-root attribute values.
     ConflictingShadowRootMode {
@@ -78,7 +90,10 @@ pub enum ConvertError {
     /// The outer `<f-template>` wrapper declares an attribute (other than
     /// `name` or a `shadowroot`-prefixed attribute) that the converter does
     /// not know how to transfer onto the inner `<template>`.
-    UnsupportedPublisherAttribute { attribute: String, context: ErrorContext },
+    UnsupportedPublisherAttribute {
+        attribute: String,
+        context: ErrorContext,
+    },
     /// An attribute value is not in the expected braced form (e.g. `f-ref`
     /// must be a single-braced `{expr}`).
     InvalidAttributeValue {
@@ -87,7 +102,10 @@ pub enum ConvertError {
         context: ErrorContext,
     },
     /// A validation error annotated with its authored HTML location.
-    Located { error: Box<ConvertError>, context: ErrorContext },
+    Located {
+        error: Box<ConvertError>,
+        context: ErrorContext,
+    },
 }
 
 /// One-based UTF-16 coordinates and a UTF-16 highlight length.
@@ -121,9 +139,14 @@ impl fmt::Display for ErrorContext {
 
 impl From<String> for ErrorContext {
     fn from(snippet: String) -> Self {
-        Self { inner: Box::new(ErrorContextData {
-            snippet, source: None, range: 0..0, template_name: None,
-        }) }
+        Self {
+            inner: Box::new(ErrorContextData {
+                snippet,
+                source: None,
+                range: 0..0,
+                template_name: None,
+            }),
+        }
     }
 }
 
@@ -139,9 +162,14 @@ impl ConvertError {
     /// A stable, machine-readable error code.
     pub fn code(&self) -> &'static str {
         match self.kind() {
+            Self::InvalidTypeContracts { .. } => "invalid-type-contracts",
+            Self::TypeContractsUnsupportedForSyntax { .. } => {
+                "type-contracts-unsupported-for-syntax"
+            }
             Self::TypedUnsupportedForSyntax { .. } => "typed-unsupported-for-syntax",
             Self::TypeSourceUnsupportedForStylesheet => "type-source-unsupported-for-stylesheet",
             Self::UnsupportedSyntax { .. } => "unsupported-syntax",
+            Self::InvalidDirectiveCasing { .. } => "invalid-directive-casing",
             Self::MissingFTemplate => "missing-f-template",
             Self::MultipleFTemplates { .. } => "multiple-f-templates",
             Self::MissingFTemplateName => "missing-f-template-name",
@@ -181,8 +209,16 @@ impl ConvertError {
         let mut previous_cr = false;
         for ch in source[..context.range.start].chars() {
             match ch {
-                '\r' => { line += 1; column = 1; }
-                '\n' => { if !previous_cr { line += 1; } column = 1; }
+                '\r' => {
+                    line += 1;
+                    column = 1;
+                }
+                '\n' => {
+                    if !previous_cr {
+                        line += 1;
+                    }
+                    column = 1;
+                }
                 _ => column += ch.len_utf16(),
             }
             previous_cr = ch == '\r';
@@ -201,6 +237,7 @@ impl ConvertError {
 
     fn context(&self) -> Option<&ErrorContextData> {
         match self {
+            Self::InvalidDirectiveCasing { context, .. } => Some(&context.inner),
             Self::UnclosedElement { context, .. }
             | Self::UnclosedTag { context }
             | Self::MissingValueAttribute { context, .. }
@@ -223,6 +260,7 @@ impl ConvertError {
 
     fn context_mut(&mut self) -> Option<&mut ErrorContextData> {
         match self {
+            Self::InvalidDirectiveCasing { context, .. } => Some(&mut context.inner),
             Self::UnclosedElement { context, .. }
             | Self::UnclosedTag { context }
             | Self::MissingValueAttribute { context, .. }
@@ -250,7 +288,10 @@ impl ConvertError {
             *context = *location.inner;
             self
         } else {
-            Self::Located { error: Box::new(self), context: location }
+            Self::Located {
+                error: Box::new(self),
+                context: location,
+            }
         }
     }
 
@@ -265,7 +306,10 @@ impl ConvertError {
     }
 
     pub(crate) fn original_open_tag(
-        mut self, source: &str, original_end: usize, rewritten_end: usize,
+        mut self,
+        source: &str,
+        original_end: usize,
+        rewritten_end: usize,
     ) -> Self {
         if let Some(context) = self.context_mut() {
             context.range = if context.range.start >= rewritten_end {
@@ -290,6 +334,12 @@ impl ConvertError {
 impl fmt::Display for ConvertError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidTypeContracts { message } => write!(f, "invalid type contracts: {message}"),
+            Self::TypeContractsUnsupportedForSyntax { syntax } => write!(f, "type contracts are only supported for syntax 'fast-v3-ts', not '{syntax}'"),
+            Self::InvalidDirectiveCasing { name, context } => write!(
+                f, "FAST directive '{name}' must use lowercase '{}'; template: \"{context}\"",
+                name.to_ascii_lowercase()
+            ),
             Self::Located { error, .. } => error.fmt(f),
             Self::TypedUnsupportedForSyntax { syntax } => write!(f, "typed output is only supported for syntax 'fast-v3-ts', not '{syntax}'"),
             Self::TypeSourceUnsupportedForStylesheet => write!(f, "stylesheet conversion does not accept type-source or type-source-import"),
@@ -421,18 +471,26 @@ pub(crate) fn template_context(template: &str, at: usize) -> ErrorContext {
     let highlight_end = if tail.starts_with('<') {
         crate::html::find_tag_end(template, at).unwrap_or(at + 1)
     } else if tail.starts_with("{{{") {
-        tail[3..].find("}}}").map(|end| at + 3 + end + 3).unwrap_or(at + 3)
+        tail[3..]
+            .find("}}}")
+            .map(|end| at + 3 + end + 3)
+            .unwrap_or(at + 3)
     } else if tail.starts_with("{{") {
-        tail[2..].find("}}").map(|end| at + 2 + end + 2).unwrap_or(at + 2)
+        tail[2..]
+            .find("}}")
+            .map(|end| at + 2 + end + 2)
+            .unwrap_or(at + 2)
     } else {
         at + tail.chars().next().map(char::len_utf8).unwrap_or(0)
     };
-    ErrorContext { inner: Box::new(ErrorContextData {
-        snippet: template_snippet(template, at),
-        source: Some(template.to_string()),
-        range: at..highlight_end,
-        template_name: None,
-    }) }
+    ErrorContext {
+        inner: Box::new(ErrorContextData {
+            snippet: template_snippet(template, at),
+            source: Some(template.to_string()),
+            range: at..highlight_end,
+            template_name: None,
+        }),
+    }
 }
 
 pub(crate) fn template_snippet(template: &str, at: usize) -> String {

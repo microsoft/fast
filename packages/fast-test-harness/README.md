@@ -32,6 +32,288 @@ test/
     └── entry-server.ts     # SSR: exports render() for fixture generation
 ```
 
+## Automatic HTML/CSS source generation (opt-in)
+
+Author HTML/CSS and install the optional converter peer:
+
+```shell
+npm install --save-dev @microsoft/fast-build
+```
+
+Configure the harness's Vite config, and continue starting the harness normally:
+
+```js
+// test/vite.config.mjs
+import { createHarnessConfig } from "@microsoft/fast-test-harness/vite.config.mjs";
+
+export default createHarnessConfig({
+    components: [
+        {
+            tagName: "my-button",
+            template: "../src/button/button.html",
+            stylesheet: "../src/button/button.css",
+            clientModule: "../src/button/button.ts",
+            className: "MyButton",
+            generated: "../src/button/generated/",
+        },
+    ],
+});
+```
+
+Pass `--config test/vite.config.mjs` if the config is not discovered automatically.
+Paths are relative to the Vite config file, not the shell's working directory.
+Without a config file, programmatically created Vite configurations resolve paths
+relative to Vite's root. `components` is always an array, including for one component.
+Each component identifies its tag name, exact HTML file or public package-export
+input, `.ts` client module, named
+class export, and `generated` output directory. `stylesheet`
+is optional. No glob patterns or class discovery are used; unlisted HTML/CSS
+files are ignored. All input paths are relative to the config file, not to
+`generated`. Output directories must not contain any configured input file.
+Build, Convert, and the harness use the same component configuration and exported
+Node resolver. The optional peer is loaded only when generation is enabled.
+For Build/Convert usage and programmatic resolution, see the
+[FAST Build README](../fast-build/README.md#convert-configuration-file).
+
+Package inputs accept the same explicit `sourceTagName` and `stylePlaceholder`
+options as [FAST Build](../fast-build/README.md#package-export-templates).
+They resolve from the Vite config directory using Node's active require-export
+conditions, not Vite's `test`/`browser` conditions. Only an explicit publisher
+mapping renames the outer definition; nested element names remain unchanged.
+Bindings named `styles` are preserved unless the standalone placeholder is
+explicitly selected alongside your own `stylesheet`.
+
+Add a top-level `assets` array of exact config-relative files to opt into FAST
+Build's shared CSS preprocessing:
+
+```js
+export default createHarnessConfig({
+    components: [{
+        tagName: "my-button",
+        template: "../src/button/button.html",
+        stylesheet: "../src/button/button.css",
+        clientModule: "../src/button/button.ts",
+        className: "MyButton",
+        generated: "../src/button/generated/",
+    }],
+    assets: ["../src/button/close.svg", "../src/button/shared.css"],
+    css: { inlineImports: true },
+});
+```
+
+Only referenced declared images, image-set candidates, fonts, and explicitly
+enabled imports are processed; no filesystem asset discovery occurs. Omit
+`css.inlineImports` to retain imports, even when their files are listed. Other
+`css` settings retain their normal Vite behavior. The
+[CSS asset guide](../fast-build/docs/css-assets.md) documents formats,
+conservative URL policies, and unsafe-flattening diagnostics.
+
+Generated client styles and Vite-served authored CSS (including raw imports and
+SSR stylesheet links) use the same processed CSS. Delivery remains external
+when authored as a link; nonce policy is unchanged. Asset/import edits invalidate
+modules and cached CSR/SSR fixtures, and update the watched dependency aliases.
+Every declaration must remain a regular file, even unused entries. During a
+failure, previous generated outputs are retained and declared lexical/canonical
+paths remain watched so restoring a file recovers without restarting the server.
+Omit `assets` or pass `[]` for existing behavior. Asset options require configured
+components and a converter peer exposing `css-assets.js`.
+
+For example, `src/button/button.html`:
+
+```html
+<f-template name="my-button">
+    <template><button>{{label}}</button></template>
+</f-template>
+```
+
+and `src/button/button.css`:
+
+```css
+:host { display: inline-block; }
+```
+
+produce `src/button/generated/my-button.template.ts` and
+`src/button/generated/my-button.styles.ts`, exporting `template` and `styles`.
+Register the component using those modules:
+
+```ts
+// src/button/button.ts
+import { FASTElement } from "@microsoft/fast-element/fast-element.js";
+import { template } from "./generated/my-button.template.js";
+import { styles } from "./generated/my-button.styles.js";
+
+export class MyButton extends FASTElement {
+    label = "Click me";
+}
+
+await MyButton.define({ name: "my-button", template, styles });
+```
+
+Import your source definition modules from the test entry point, rather than a
+previously compiled copy. The harness generates TypeScript before serving modules,
+including on a clean checkout, then watches the configured HTML/CSS inputs.
+Vite transpiles TypeScript edits automatically. Pages reload, SSR entry modules
+are invalidated, and previously requested SSR fixtures regenerate on navigation;
+no separate generation or compilation script
+is needed while the harness runs. Vite does not perform TypeScript type checking.
+
+The generated directory can be gitignored. Each component produces
+`<tagName>.template.ts` and, when a stylesheet is configured, `<tagName>.styles.ts`.
+Components may share a generated directory; their output filenames must be unique.
+Generated modules have explicit FAST types and ownership headers. The harness
+refuses to overwrite unowned files and only deletes its own stale generated files.
+Conversion errors identify the source file, block stale modules, and recover when
+the source is corrected. Missing configured files are errors too; remove a
+component or its optional stylesheet from the config to remove the corresponding
+owned output within a still-configured generated directory. Directories no longer
+referenced by any component are left untouched. Config changes restart Vite and
+regenerate the remaining outputs.
+
+Conversion uses FAST Build's `fast-v3-ts` syntax: each HTML input must contain
+exactly one supported `<f-template>` definition, not an arbitrary HTML document.
+Generated styles are inline FAST styles; asset URLs must resolve from the test
+page, as with handwritten FAST tagged templates. This conversion uses WASM and
+does not require the native SSR addon.
+
+### Template binding types
+
+`clientModule` and `className` identify the named class export used to type each
+generated template:
+
+```js
+// test/vite.config.mjs
+import { createHarnessConfig } from "@microsoft/fast-test-harness/vite.config.mjs";
+
+export default createHarnessConfig({
+    components: [
+        {
+            tagName: "m-fast-card",
+            template: "../src/components/card/card.html",
+            stylesheet: "../src/components/card/card.css",
+            clientModule: "../src/components/card/card.ts",
+            className: "FastCard",
+            generated: "../src/components/card/generated/",
+        },
+    ],
+});
+```
+
+This produces `src/components/card/generated/m-fast-card.template.ts` and
+`src/components/card/generated/m-fast-card.styles.ts`. The template imports `FastCard` using
+`import type`, with a relative specifier computed from the generated module to
+the configured client module. TypeScript extensions are rewritten for emitted
+module imports: `.ts`/`.tsx` become `.js`, `.mts` becomes `.mjs`, and `.cts`
+becomes `.cjs`.
+
+The generated module uses `html<FastCard>` and `ElementViewTemplate<FastCard>`,
+so your normal TypeScript check can catch misspelled binding properties and
+missing class exports. Include the generated files in that check. Vite still
+does not type-check. The type-only import does not evaluate the client module
+or register the element; keep registration in your source entry points.
+`tagName` names the outputs; the HTML must declare the intended `<f-template>`
+name, and SSR registration remains separately configured.
+
+### Multiple packages
+
+List components from multiple packages to generate modules within each TypeScript root
+while serving all packages with one harness:
+
+```js
+export default createHarnessConfig({
+    components: [
+        {
+            tagName: "my-button",
+            template: "../packages/button/src/button.html",
+            stylesheet: "../packages/button/src/button.css",
+            clientModule: "../packages/button/src/button.ts",
+            className: "MyButton",
+            generated: "../packages/button/src/generated/",
+        },
+        {
+            tagName: "my-card",
+            template: "../packages/card/src/card.html",
+            clientModule: "../packages/card/src/card.ts",
+            className: "MyCard",
+            generated: "../packages/card/src/generated/",
+        },
+    ],
+});
+```
+
+Components sharing a canonical output directory are generated together, including
+paths referring to the same directory through symlinks. Duplicate outputs and
+nested output directories are rejected.
+No output directory may contain any component's input files. Outputs alongside
+source files in a dedicated subdirectory are supported and excluded from watch feedback.
+All components share one generation queue; conversion and ownership checks across
+the complete batch finish before any generated file is replaced.
+
+### Prepared package-template SSR
+
+With source generation enabled, import the exact HTML prepared for a configured,
+unambiguous tag from `virtual:fast-component-template/<tagName>`. For example,
+a custom `entry-server.ts` can compile the configured `product-action` template:
+
+```ts
+import { template } from "virtual:fast-component-template/product-action";
+import { parse_f_templates } from "@microsoft/fast-build/wasm/microsoft_fast_build.js";
+import { compileServerArtifact } from "@microsoft/fast-build/server.js";
+import { loadNativeHost } from "@microsoft/fast-build/native-host.mjs";
+import { buildEntryHtml, buildState } from "@microsoft/fast-test-harness/ssr/render.js";
+
+const [{ name, ...definition }] = JSON.parse(parse_f_templates(template));
+const Program = loadNativeHost();
+
+export function render(query: Record<string, string>) {
+    const bytes = compileServerArtifact(buildEntryHtml(query), { [name]: definition });
+    const program = new Program(Buffer.from(bytes));
+    const fixture = program.renderEntryJson(
+        Buffer.from(JSON.stringify(buildState(query))),
+    ).toString("utf8");
+    return { template, fixture, preloadLinks: "" };
+}
+```
+
+Return that same `template` for declarative hydration and use
+`declarativeTemplate()` in the client registration. If server styles are needed,
+explicitly compose your separately authored CSS into the prepared template before
+parsing/compiling it; virtual imports neither load dependency styles nor choose
+stylesheet delivery. Existing artifact-oriented `createSSRRenderer` options are
+independent of this source-template integration.
+
+The virtual module exports a named string `template`. Its declaration is included
+with the Vite config types; when checking an entry independently, include
+`"@microsoft/fast-test-harness/vite.config.mjs"` in `compilerOptions.types`.
+Selected dependency HTML is watched even inside `node_modules`; edits regenerate
+client output and invalidate SSR modules/fixtures together. Restart the harness
+process after changing package export maps or Node resolution conditions.
+No dependency files or component modules are rewritten or executed by preparation.
+
+### Authored-source SSR
+
+SSR still needs a configured `entry-server.ts` and native addon. For
+`createSSRRenderer` without a consumer `dist` tree, use explicit `components`
+registrations and expose authored files through each component package's exports:
+
+```json
+{
+    "exports": {
+        "./template.html": "./src/button/button.html",
+        "./styles.css": "./src/button/button.css"
+    }
+}
+```
+
+Use `declarativeTemplate()` for SSR client registration, as in the SSR setup below.
+The renderer reads those authored exports for declarative shadow DOM and
+hydration; HTML/CSS edits refresh the fixture without a separate build.
+The monolithic `packageName` mode still discovers `*.template.html` files under
+its configured `distDir` (default `dist/esm`). Source generation does not change
+that discovery rule or extract a separate build-artifact tree.
+
+Omit `components`, or set it to `[]`, to keep the default workflow. Non-array values,
+including a single component object or `false`, are rejected.
+
 ## Writing tests
 
 Import `test` and `expect` from the harness. Configure the component tag name with `test.use()`, then call `fastPage.setTemplate()` in each test to render it.
@@ -146,14 +428,14 @@ MyButton.define({
 **`entry-server.ts`** exports a `render()` function that the server calls for each `setTemplate()` request. It returns three strings that get injected into `ssr.html`:
 
 ```ts
-export function render(queryObj: Record<string, string>): {
+export async function render(queryObj: Record<string, string>): Promise<{
     template: string;    // <f-template> HTML → <!--templates-->
     fixture: string;     // rendered element HTML → <!--fixture-->
     preloadLinks: string; // <link> tags → <!--stylespreload-->
-};
+}>;
 ```
 
-Use `createSSRRenderer` from the harness to build the `render()` function. It scans for component build artifacts (f-templates, stylesheets) and uses the `@microsoft/fast-build` WASM renderer to produce declarative shadow DOM on each request.
+Use `createSSRRenderer` from the harness to build the `render()` function. It scans for component build artifacts (f-templates, stylesheets) and uses the `@microsoft/fast-build` AOT fixture compiler to produce declarative shadow DOM on each request.
 
 **Multi-component package** (all components in one package):
 
@@ -240,9 +522,6 @@ fast-test-harness [command] [options]
 
 Commands:
   serve                    Start the test harness dev server (default)
-  generate-templates       Generate <f-template> HTML files from compiled templates
-  generate-stylesheets     Generate CSS files from compiled ElementStyles
-  generate-webui-templates Generate WebUI-compatible DSD templates
 
 Serve options:
   -p, --port <number>    Server port (default: 3278)
@@ -256,10 +535,6 @@ Serve options:
 
 CLI flags take precedence over environment variables.
 
-`generate-templates` preserves browser-valid `<template>` wrappers and strips
-static wrappers even when the opening or closing tag includes ASCII whitespace
-before `>`.
-
 | Environment variable | Default | Description |
 | -------------------- | ------- | ----------- |
 | `PORT` | `3278` | Server port (overridden by `--port`) |
@@ -269,7 +544,17 @@ before `>`.
 
 ## SSR renderer
 
-**`createSSRRenderer(options)`** scans for component build artifacts and returns a `{ render }` object compatible with the server's `entry-server.ts` contract. It uses the `@microsoft/fast-build` WASM module to parse f-templates and render them into declarative shadow DOM, including wrapper tags whose opening or closing `>` is preceded by ASCII whitespace.
+**`createSSRRenderer(options)`** scans for component build artifacts and returns
+`{ render }`, whose asynchronous `render(queryObj)` returns `Promise<RenderResult>`.
+It uses the build-time WASM parser/compiler and the required native Node addon to produce
+declarative shadow DOM, including wrapper tags whose opening or closing `>` is
+preceded by ASCII whitespace. The server awaits rendering and also accepts
+synchronous custom renderers.
+
+Install `@microsoft/fast-build` with optional dependencies enabled for SSR.
+FAST Build automatically discovers its installed, matching platform addon.
+The loader does not download or build binaries. Missing or incompatible addons
+and fixture compilation/rendering failures propagate.
 
 | Option | Type | Description |
 | -------- | ------ | ------------- |
@@ -284,11 +569,19 @@ before `>`.
 | Specifier | Contents |
 | ----------- | ---------- |
 | `@microsoft/fast-test-harness` | `test`, `expect`, `CSRFixture`, `SSRFixture`, `toHaveCustomState`, `installDomShim`, `createSSRRenderer` |
-| `@microsoft/fast-test-harness/build/*.js` | `installDomShim`, `generateStylesheets`, `generateFTemplates`, `generateWebuiTemplates`, `definitionAsyncResolver`, `shadowOptionsToAttributes`, `ShadowOptionsResolver` |
+| `@microsoft/fast-test-harness/build/dom-shim.js` | `installDomShim` |
 | `@microsoft/fast-test-harness/fixtures/*.js` | `CSRFixture`, `SSRFixture`, `toHaveCustomState`, extended `test` and `expect` |
 | `@microsoft/fast-test-harness/ssr/render.js` | `createSSRRenderer`, `renderTemplate`, `buildEntryHtml`, `buildState` |
 | `@microsoft/fast-test-harness/ssr/entry-client.js` | Enables FAST Element hydration for SSR pages |
 | `@microsoft/fast-test-harness/server.mjs` | `startServer` |
 | `@microsoft/fast-test-harness/playwright.config.mjs` | Shared Playwright configuration |
-| `@microsoft/fast-test-harness/vite.config.mjs` | Shared Vite configuration |
+| `@microsoft/fast-test-harness/vite.config.mjs` | Default shared Vite configuration; `createHarnessConfig`, `HarnessConfig`, `SourceComponent` |
 | `@microsoft/fast-test-harness/public/*` | Static assets (base CSS) |
+
+SSR fixture generation compiles dynamically authored test HTML as development
+tooling. Production SSR compiles native artifacts during the application build.
+The rendering result is asynchronous; use `await render(queryObj)`.
+
+## Migration guidance
+
+See the [migration index](./docs/migration.md) for the current publish.

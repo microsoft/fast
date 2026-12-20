@@ -1,0 +1,513 @@
+//! Compiler-owned executable representation. No source ranges or authored bodies
+//! survive lowering: both backends consume these same operations and operands.
+mod styles;
+
+use crate::attribute::{
+    data_attr_to_dataset_key, is_boolean_attribute, kebab_to_camel, parse_element_attribute_parts,
+    single_attribute_binding,
+};
+use crate::attribute_lookup::{aria_attr_to_property_key, html_attr_to_property_key};
+use crate::content::html_escape;
+use crate::directive::Directive;
+use crate::error::{template_context, RenderError};
+use crate::expression::{find_binary_op, find_comparison_op};
+use crate::plan::{Body, Element, Instruction, InstructionCursor, Repeat, Tag, When};
+use crate::Locator;
+use serde_json::{json, Value};
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+
+pub(crate) fn path(expression: &str) -> Value {
+    json!(expression.trim().split('.').collect::<Vec<_>>())
+}
+
+fn value(input: crate::JsonValue) -> Value {
+    use crate::JsonValue as J;
+    match input {
+        J::Null => json!(["null"]),
+        J::Bool(v) => json!(["bool", v]),
+        J::Number(v) => json!(["number", v.to_string()]),
+        J::String(v) => json!(["string", v]),
+        J::Array(v) => json!(["array", v.into_iter().map(value).collect::<Vec<_>>()]),
+        J::Object(v) => json!([
+            "object",
+            v.into_iter()
+                .map(|(k, v)| (k, value(v)))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        ]),
+    }
+}
+
+fn rhs(expression: &str) -> Value {
+    let text = expression.trim();
+    let literal = if text.len() >= 2
+        && ((text.starts_with('\'') && text.ends_with('\''))
+            || (text.starts_with('"') && text.ends_with('"')))
+    {
+        Some(crate::JsonValue::String(text[1..text.len() - 1].into()))
+    } else {
+        match text {
+            "null" => Some(crate::JsonValue::Null),
+            "true" => Some(crate::JsonValue::Bool(true)),
+            "false" => Some(crate::JsonValue::Bool(false)),
+            _ => text.parse().ok().map(crate::JsonValue::Number),
+        }
+    };
+    literal.map_or_else(
+        || json!(["path", path(text)]),
+        |v| json!(["value", value(v)]),
+    )
+}
+
+fn condition(expression: &str) -> Value {
+    let expression = expression.trim();
+    for op in ["||", "&&"] {
+        if let Some(at) = find_binary_op(expression, op) {
+            return json!([
+                op,
+                condition(&expression[..at]),
+                condition(&expression[at + 2..])
+            ]);
+        }
+    }
+    for op in [">=", "<=", "==", "!=", ">", "<"] {
+        if let Some(at) = find_comparison_op(expression, op) {
+            return json!([
+                "compare",
+                op,
+                path(&expression[..at]),
+                rhs(&expression[at + op.len()..])
+            ]);
+        }
+    }
+    if let Some(inner) = expression.strip_prefix('!') {
+        json!(["not", path(inner)])
+    } else {
+        json!(["truthy", path(expression)])
+    }
+}
+
+fn client_only(name: &str) -> bool {
+    name.starts_with('@')
+        || name.starts_with(':')
+        || ["f-ref", "f-slotted", "f-children"]
+            .iter()
+            .any(|key| name.eq_ignore_ascii_case(key))
+}
+
+fn literal(text: impl Into<String>) -> Value {
+    json!(["literal", text.into()])
+}
+
+fn append(ops: &mut Vec<Value>, op: Value) {
+    if op[0] == "literal" {
+        let text = op[1].as_str().unwrap();
+        if text.is_empty() {
+            return;
+        }
+        if let Some(last) = ops.last_mut().filter(|last| last[0] == "literal") {
+            if let Value::String(previous) = &mut last[1] {
+                previous.push_str(text);
+                return;
+            }
+        }
+    }
+    ops.push(op);
+}
+
+fn interpolation(text: &str) -> Vec<Value> {
+    let mut parts = Vec::new();
+    let mut at = 0;
+    while let Some(relative) = text[at..].find("{{") {
+        let start = at + relative;
+        let Some(end) = text[start + 2..].find("}}").map(|v| start + 2 + v) else {
+            break;
+        };
+        parts.push(literal(&text[at..start]));
+        parts.push(json!(["segment", path(&text[start + 2..end])]));
+        at = end + 2;
+    }
+    parts.push(literal(&text[at..]));
+    parts
+}
+
+// 0: ordinary tag; 1: entry host; 2: template host defaults.
+fn attribute(name: &str, val: Option<&str>, raw: &str, mode: u8) -> Value {
+    if let Some(bare) = name.strip_prefix('?') {
+        if mode == 1 {
+            if let Some(expr) = val.and_then(single_attribute_binding) {
+                return json!(["conditional", condition(expr), format!(" {bare}")]);
+            }
+        } else {
+            if let Some(text) = val.map(str::trim) {
+                if text.starts_with("{{")
+                    && text.ends_with("}}")
+                    && (text.len() > 4 || (mode == 2 && text.len() == 4))
+                {
+                    return json!([
+                        "conditional",
+                        condition(&text[2..text.len() - 2]),
+                        format!(" {bare}")
+                    ]);
+                }
+            }
+            return literal("");
+        }
+    }
+    if let Some(text) = val {
+        if let Some(expr) = single_attribute_binding(text) {
+            return json!([
+                "attribute",
+                name,
+                path(expr),
+                is_boolean_attribute(name),
+                mode != 0
+            ]);
+        }
+        if text.contains("{{") {
+            return json!(["quoted", name, interpolation(text)]);
+        }
+        if mode != 0 {
+            return literal(format!(
+                " {name}=\"{}\"",
+                if mode == 2 {
+                    html_escape(text)
+                } else {
+                    text.into()
+                }
+            ));
+        }
+    }
+    literal(format!(" {raw}"))
+}
+
+fn attributes(raw: &str, strip: bool, mode: u8) -> Vec<Value> {
+    let mut parts = Vec::new();
+    for attr in parse_element_attribute_parts(raw) {
+        if !strip || !client_only(&attr.name) {
+            append(
+                &mut parts,
+                attribute(&attr.name, attr.value.as_deref(), &attr.raw, mode),
+            );
+        }
+    }
+    parts
+}
+
+fn resolved_tag(raw: &str, strip: bool) -> Vec<Value> {
+    let name = crate::attribute::read_tag_name(raw, 0).unwrap();
+    let mut parts = vec![literal(format!("<{name}"))];
+    for attr in attributes(raw, strip, 0) {
+        append(&mut parts, attr);
+    }
+    parts
+}
+
+fn tag_ending(raw: &str) -> &str {
+    if raw.trim_end().ends_with("/>") {
+        " />"
+    } else if raw.trim_end().ends_with('>') {
+        ">"
+    } else {
+        ""
+    }
+}
+
+fn tag(source: &str, tag: &Tag) -> Value {
+    let raw = &source[tag.range.clone()];
+    let ending = tag_ending(raw);
+    let plain = if tag.double_bindings == 0 {
+        vec![literal(raw)]
+    } else {
+        let mut parts = resolved_tag(raw, false);
+        append(&mut parts, literal(ending));
+        parts
+    };
+    let hydrated = if tag.total_bindings == 0 {
+        vec![literal(&tag.stripped)]
+    } else {
+        resolved_tag(raw, true)
+    };
+    json!({"plain":plain,"hydrated":hydrated,"count":tag.total_bindings,"ending":ending})
+}
+
+struct Lowerer<'a> {
+    locator: &'a Locator,
+    bodies: Vec<Value>,
+    body_keys: HashMap<u64, Vec<usize>>,
+    elements: [HashMap<String, usize>; 2],
+}
+
+impl Lowerer<'_> {
+    fn intern(&mut self, ops: Vec<Value>) -> usize {
+        let body = Value::Array(ops);
+        let mut hash = DefaultHasher::new();
+        body.hash(&mut hash);
+        let key = hash.finish();
+        let candidates = self.body_keys.entry(key).or_default();
+        if let Some(id) = candidates.iter().find(|id| self.bodies[**id] == body) {
+            return *id;
+        }
+        let id = self.bodies.len();
+        self.bodies.push(body);
+        candidates.push(id);
+        id
+    }
+
+    fn body(
+        &mut self,
+        source: &str,
+        body: &Body,
+        depth: usize,
+        styles_enabled: bool,
+    ) -> Result<usize, RenderError> {
+        self.plan(&source[body.range.clone()], depth, styles_enabled)
+            .map_err(|e| e.rebase(source, body.range.start))
+    }
+
+    fn plan(
+        &mut self,
+        source: &str,
+        depth: usize,
+        styles_enabled: bool,
+    ) -> Result<usize, RenderError> {
+        if depth > 128 {
+            return Err(RenderError::InvalidTemplateMetadata {
+                message: "server compilation exceeds 128 structural levels".into(),
+            }
+            .at(source, 0));
+        }
+        let mut ops = Vec::new();
+        let styles = styles::Context::new(source, styles_enabled);
+        for instruction in InstructionCursor::new(source, Some(self.locator)) {
+            let op = match instruction {
+                Instruction::Literal(range) => literal(&source[range]),
+                Instruction::Tag(t) => {
+                    let raw = &source[t.range.clone()];
+                    if let Some(tag) = styles.lower_tag(&t) {
+                        json!(["tag", tag])
+                    } else if t.total_bindings == 0 && raw == t.stripped {
+                        literal(raw)
+                    } else {
+                        json!(["tag", tag(source, &t)])
+                    }
+                }
+                Instruction::Binding {
+                    expression,
+                    escaped,
+                } => json!(["binding", path(&source[expression]), escaped]),
+                Instruction::When(when) => {
+                    let body = self.body(
+                        source,
+                        &when.body,
+                        depth + 1,
+                        styles.enabled_at(when.body.range.start),
+                    )?;
+                    json!(["when", condition(&when.expression), body])
+                }
+                Instruction::Repeat(repeat) => {
+                    let body = self.body(
+                        source,
+                        &repeat.body,
+                        depth + 1,
+                        styles.enabled_at(repeat.body.range.start),
+                    )?;
+                    json!([
+                        "repeat",
+                        path(&repeat.variable),
+                        path(&repeat.collection),
+                        repeat.collection,
+                        body
+                    ])
+                }
+                Instruction::Element(element) => {
+                    let authored = &source[element.at..element.after];
+                    let enabled = styles.enabled_at(element.at);
+                    let cache = usize::from(enabled);
+                    let element_id = if let Some(id) = self.elements[cache].get(authored) {
+                        *id
+                    } else {
+                        let children = element.children.as_ref().ok_or_else(|| {
+                            RenderError::UnclosedDirective {
+                                tag: element.name.clone(),
+                                context: template_context(source, element.at),
+                            }
+                        })?;
+                        let body = self.body(source, children, depth + 1, enabled)?;
+                        let op = self.element(source, &element, children, body);
+                        let element_id = self.intern(vec![op]);
+                        self.elements[cache].insert(authored.into(), element_id);
+                        element_id
+                    };
+                    json!(["call", element_id])
+                }
+                Instruction::Deferred(directive) => {
+                    let at = directive.position();
+                    return Err(match directive {
+                        Directive::DoubleBrace(_) | Directive::TripleBrace(_) => {
+                            let triple = matches!(directive, Directive::TripleBrace(_));
+                            let start = at + if triple { 3 } else { 2 };
+                            let delimiter = if triple { "}}}" } else { "}}" };
+                            let context = template_context(source, at);
+                            if source[start..].contains(delimiter) {
+                                RenderError::EmptyBinding { context }
+                            } else {
+                                let expr = crate::error::truncate(&source[start..], 30);
+                                if triple {
+                                    RenderError::UnclosedUnescapedBinding { expr, context }
+                                } else {
+                                    RenderError::UnclosedBinding { expr, context }
+                                }
+                            }
+                        }
+                        Directive::When(_) => When::parse(source, at).unwrap_err(),
+                        Directive::Repeat(_) => Repeat::parse(source, at).unwrap_err(),
+                        Directive::CustomElement(_) => Element::parse(source, at).unwrap_err(),
+                    });
+                }
+            };
+            append(&mut ops, op);
+        }
+        Ok(self.intern(ops))
+    }
+
+    fn element(&self, source: &str, el: &Element, children: &Body, body: usize) -> Value {
+        let mut props = Vec::new();
+        for (name, val) in &el.attrs {
+            if name.starts_with('@')
+                || name.starts_with('?')
+                || (name.starts_with(':')
+                    && val.as_deref().is_some_and(|text| {
+                        let text = text.trim();
+                        text.starts_with('{')
+                            && !text.starts_with("{{")
+                            && text.ends_with('}')
+                            && crate::json::parse(text).is_err()
+                    }))
+                || ["f-ref", "f-slotted", "f-children"]
+                    .iter()
+                    .any(|key| name.eq_ignore_ascii_case(key))
+            {
+                continue;
+            }
+            let operand = match val {
+                None => json!(["value", value(crate::JsonValue::Bool(true))]),
+                Some(text)
+                    if text.starts_with("{{")
+                        && text.ends_with("}}")
+                        && single_attribute_binding(text).is_some() =>
+                {
+                    json!(["path", path(&text[2..text.len() - 2])])
+                }
+                Some(text) if text.contains("{{") => {
+                    json!(["interpolated", interpolation(text)])
+                }
+                Some(text) => {
+                    let trimmed = text.trim();
+                    let parsed = if (trimmed.starts_with('[') && trimmed.ends_with(']'))
+                        || (trimmed.starts_with('{') && trimmed.ends_with('}'))
+                    {
+                        crate::json::parse(trimmed).ok()
+                    } else {
+                        None
+                    };
+                    json!([
+                        "value",
+                        value(parsed.unwrap_or_else(|| crate::JsonValue::String(text.clone())))
+                    ])
+                }
+            };
+            let lowered = name.to_lowercase();
+            let (camel, none, group) = if let Some(prop) = lowered.strip_prefix(':') {
+                (prop.to_string(), prop.to_string(), None)
+            } else if let Some(path) = data_attr_to_dataset_key(&lowered) {
+                (
+                    "dataset".into(),
+                    "dataset".into(),
+                    Some(path.split_once('.').unwrap().1.to_string()),
+                )
+            } else if let Some(key) =
+                aria_attr_to_property_key(&lowered).or_else(|| html_attr_to_property_key(&lowered))
+            {
+                (key.to_string(), key.to_string(), None)
+            } else {
+                (kebab_to_camel(&lowered), lowered, None)
+            };
+            props.push(json!([camel, none, group, operand]));
+        }
+        let author_names = el
+            .attrs
+            .iter()
+            .filter(|(name, _)| !client_only(name))
+            .map(|(name, _)| name.strip_prefix('?').unwrap_or(name).to_lowercase())
+            .collect::<Vec<_>>();
+        let defaults = self
+            .locator
+            .get_host_attributes(&el.name)
+            .iter()
+            .filter(|(name, _)| {
+                !client_only(name)
+                    && !author_names
+                        .contains(&name.strip_prefix('?').unwrap_or(name).to_lowercase())
+            })
+            .map(|(name, val)| {
+                json!([
+                    name.strip_prefix('?').unwrap_or(name).to_lowercase(),
+                    attribute(name, val.as_deref(), name, 2)
+                ])
+            })
+            .collect::<Vec<_>>();
+        let normal = if el.binding_count == 0 {
+            vec![literal(crate::attribute::strip_client_only_attrs(&el.base))]
+        } else {
+            resolved_tag(&el.base, true)
+        };
+        let mut entry = vec![literal(format!("<{}", el.name))];
+        for attr in attributes(&el.base, true, 1) {
+            append(&mut entry, attr);
+        }
+        json!(["element", {
+            "name":el.name, "body":body, "closing":&source[children.range.end..el.after],
+            "opening":tag(source, &el.opening), "props":props, "entry":entry, "normal":normal,
+            "count":el.binding_count, "defaults":defaults
+        }])
+    }
+}
+
+pub(crate) fn lower(entry: &str, locator: &Locator) -> Result<Value, RenderError> {
+    let mut compiler = Lowerer {
+        locator,
+        bodies: Vec::new(),
+        body_keys: HashMap::new(),
+        elements: Default::default(),
+    };
+    let source = crate::code_escape::escape_code_sample_elements(entry);
+    crate::attribute::validate_directive_casing(&source).map_err(|e| e.authored(entry))?;
+    let entry_id = compiler
+        .plan(&source, 0, true)
+        .map_err(|e| e.authored(entry))?;
+    let mut names = locator.template_names().collect::<Vec<_>>();
+    names.sort_unstable();
+    let mut components = serde_json::Map::new();
+    for name in names {
+        crate::attribute::validate_directive_casing(locator.get_template(name).unwrap()).map_err(
+            |e| {
+                e.authored(locator.authored_template(name).unwrap())
+                    .in_template(name)
+            },
+        )?;
+        let shadow = compiler
+            .plan(locator.get_template(name).unwrap(), 0, true)
+            .map_err(|e| {
+                e.authored(locator.authored_template(name).unwrap())
+                    .in_template(name)
+            })?;
+        let host = compiler.plan(&format!("<{name}></{name}>"), 0, true)?;
+        components.insert(name.into(), json!({"shadow":shadow,"host":host,"tag":format!("<template{}>", locator.shadowroot_markup(name))}));
+    }
+    Ok(json!({
+        "entry":entry_id,
+        "bodies":compiler.bodies, "components":components
+    }))
+}
