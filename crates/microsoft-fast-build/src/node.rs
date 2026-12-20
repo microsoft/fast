@@ -1,174 +1,281 @@
-use crate::json::JsonValue;
-use crate::error::RenderError;
-use crate::config::RenderConfig;
-use crate::content::{render_triple_brace, render_double_brace};
-use crate::directive::{Directive, next_directive, render_when, render_repeat, render_custom_element};
-use crate::locator::Locator;
-use crate::hydration::HydrationScope;
-use crate::attribute::{
-    find_next_plain_html_tag, count_tag_attribute_bindings,
-    resolve_attribute_bindings_in_tag, strip_client_only_attrs, inject_count_marker, find_tag_end,
+//! Synchronous JSON-only Node-API transport; execution stays in `native`.
+use crate::{
+    AttributeNameStrategy, CompiledArtifact, NativeRenderError, NativeRenderOptions,
+    NativeStyleOptions,
 };
+use napi::{bindgen_prelude::Buffer, Error, Result};
+use napi_derive::napi;
+use serde::Deserialize;
+use std::borrow::Cow;
 
-/// Recursively render a template fragment against root state and loop variables.
-/// When `hydration` is `Some`, binding markers and `data-fe` attribute count markers are emitted.
-/// When `is_entry` is `true`, custom elements found in this fragment are treated as root
-/// elements for opening-tag attribute handling. Child state always starts from the current
-/// root state, with any state-relevant attributes overlaid on top.
-pub fn render_node(
-    template: &str,
-    root: &JsonValue,
-    loop_vars: &[(String, JsonValue)],
-    locator: Option<&Locator>,
-    mut hydration: Option<&mut HydrationScope>,
-    is_entry: bool,
-    config: &RenderConfig,
-) -> Result<String, RenderError> {
-    let mut result = String::new();
-    let mut pos = 0;
-    loop {
-        pos = process_plain_html_tags(
-            template,
-            pos,
-            root,
-            loop_vars,
-            locator,
-            hydration.as_mut().map(|h| &mut **h),
-            &mut result,
-        );
-        let dir_chunk = match next_directive(template, pos, locator) {
-            None => { result.push_str(&template[pos..]); break; }
-            Some(d) => d,
-        };
-        result.push_str(&template[pos..dir_chunk.position()]);
-        let (chunk, next_pos) = process_directive(
-            dir_chunk, template, root, loop_vars, locator,
-            hydration.as_mut().map(|h| &mut **h),
-            is_entry,
-            config,
-        )?;
-        result.push_str(&chunk);
-        pos = next_pos;
-    }
-    Ok(result)
+#[napi(object)]
+pub struct NativeHostInfo {
+    pub version: String,
+    pub napi_version: u32,
+    pub artifact_format: String,
+    pub artifact_schemas: Vec<u32>,
 }
 
-fn process_plain_html_tags(
-    template: &str,
-    mut pos: usize,
-    root: &JsonValue,
-    loop_vars: &[(String, JsonValue)],
-    locator: Option<&Locator>,
-    mut hydration: Option<&mut HydrationScope>,
-    result: &mut String,
-) -> usize {
-    loop {
-        // Find where the next directive starts so we don't scan past it.
-        let dir_pos = next_directive(template, pos, locator)
-            .map(|d| d.position())
-            .unwrap_or(template.len());
-
-        // Find the next plain HTML opening tag that precedes the directive.
-        // Plain = not a closing tag, not <!…>, not an f-* directive, and not a
-        // custom element that has a template in the locator (those are handled
-        // as CustomElement directives by the main loop).
-        let tag_pos = match find_next_plain_html_tag(template, pos, locator) {
-            Some(p) if p < dir_pos => p,
-            // No plain tag before the next directive — hand control back to the main loop.
-            _ => break,
-        };
-
-        // Emit literal text that precedes this tag.
-        result.push_str(&template[pos..tag_pos]);
-
-        let tag_end = match find_tag_end(template, tag_pos) {
-            Some(e) => e,
-            None => {
-                // Malformed tag with no closing `>` — emit the rest verbatim and stop.
-                result.push_str(&template[tag_pos..]);
-                return template.len();
-            }
-        };
-        let tag_str = &template[tag_pos..tag_end];
-
-        // Count {{expr}} and {expr} attribute bindings on this tag.
-        let (db, sb) = count_tag_attribute_bindings(tag_str);
-        let total = db + sb;
-        match hydration.as_mut() {
-            Some(hy) => {
-                if total > 0 {
-                    // Allocate binding indices for this tag's bindings, resolve {{expr}}
-                    // attribute values, strip client-only attrs, then inject the
-                    // hydration marker `data-fe="N"`.
-                    hy.binding_idx += total;
-                    let resolved = resolve_attribute_bindings_in_tag(tag_str, root, loop_vars);
-                    let stripped = strip_client_only_attrs(&resolved);
-                    result.push_str(&inject_count_marker(&stripped, total));
-                } else {
-                    // No bindings — still strip client-only attrs but no marker needed.
-                    result.push_str(&strip_client_only_attrs(tag_str));
-                }
-            }
-            None => {
-                if db > 0 {
-                    result.push_str(&resolve_attribute_bindings_in_tag(tag_str, root, loop_vars));
-                } else {
-                    result.push_str(tag_str);
-                }
-            }
-        }
-        pos = tag_end;
-    }
-    pos
-}
-
-fn process_directive(
-    dir_chunk: Directive,
-    template: &str,
-    root: &JsonValue,
-    loop_vars: &[(String, JsonValue)],
-    locator: Option<&Locator>,
-    hydration: Option<&mut HydrationScope>,
-    is_entry: bool,
-    config: &RenderConfig,
-) -> Result<(String, usize), RenderError> {
-    match dir_chunk {
-        Directive::TripleBrace(p) => {
-            let (out, end) = render_triple_brace(template, p, root, loop_vars)?;
-            let final_out = wrap_content_binding(out, template, p, "{{{", "}}}", hydration);
-            Ok((final_out, end))
-        }
-        Directive::DoubleBrace(p) => {
-            let (out, end) = render_double_brace(template, p, root, loop_vars)?;
-            let final_out = wrap_content_binding(out, template, p, "{{", "}}", hydration);
-            Ok((final_out, end))
-        }
-        Directive::When(p) => render_when(template, p, root, loop_vars, locator, hydration, config),
-        Directive::Repeat(p) => render_repeat(template, p, root, loop_vars, locator, hydration, config),
-        Directive::CustomElement(p) => {
-            render_custom_element(template, p, root, loop_vars, locator.expect("locator is required to render a CustomElement directive"), hydration, is_entry, config)
-        }
+#[napi]
+pub fn native_host_info() -> NativeHostInfo {
+    NativeHostInfo {
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        napi_version: 8,
+        artifact_format: "fast-server-native".to_owned(),
+        artifact_schemas: vec![1, 2, 3],
     }
 }
 
-fn wrap_content_binding(
-    out: String,
-    _template: &str,
-    _p: usize,
-    _open: &str,
-    _close: &str,
-    hydration: Option<&mut HydrationScope>,
-) -> String {
-    match hydration {
-        None => out,
-        Some(hy) => {
-            hy.next_binding();
-            format!(
-                "{}{}{}",
-                hy.content_start_marker(),
-                out,
-                hy.content_end_marker()
-            )
+fn error(error: NativeRenderError) -> Error<String> {
+    Error::new(error.code.to_owned(), error.message)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Strategy {
+    CamelCase,
+    None,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Options {
+    markers_v2: Option<bool>,
+    dsd: Option<Vec<String>>,
+    attribute_name_strategy: Option<Strategy>,
+    max_output_bytes: Option<usize>,
+    max_steps: Option<usize>,
+}
+
+fn options(input: &str) -> Result<NativeRenderOptions, String> {
+    let options: Options = serde_json::from_str(input)
+        .map_err(|e| Error::new("invalid-options".to_owned(), e.to_string()))?;
+    let defaults = NativeRenderOptions::default();
+    Ok(NativeRenderOptions {
+        markers_v2: options.markers_v2.unwrap_or(defaults.markers_v2),
+        dsd: options.dsd,
+        attribute_name_strategy: match options.attribute_name_strategy {
+            Some(Strategy::None) => AttributeNameStrategy::None,
+            _ => AttributeNameStrategy::CamelCase,
+        },
+        max_output_bytes: options
+            .max_output_bytes
+            .unwrap_or(defaults.max_output_bytes),
+        max_steps: options.max_steps.unwrap_or(defaults.max_steps),
+        style: NativeStyleOptions::default(),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RequestOptions {
+    #[serde(default, deserialize_with = "request_style")]
+    style: StyleOptions,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StyleOptions {
+    #[serde(default, deserialize_with = "request_nonce")]
+    nonce: Option<String>,
+}
+
+fn request_style<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<StyleOptions, D::Error> {
+    struct StyleVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for StyleVisitor {
+        type Value = StyleOptions;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a style options object")
+        }
+
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            map: M,
+        ) -> std::result::Result<Self::Value, M::Error> {
+            StyleOptions::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+        }
+    }
+
+    deserializer.deserialize_map(StyleVisitor)
+}
+
+fn request_nonce<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(Some)
+}
+
+fn request_options(
+    defaults: &NativeRenderOptions,
+    input: Option<String>,
+) -> Result<Cow<'_, NativeRenderOptions>, String> {
+    let Some(input) = input else {
+        return Ok(Cow::Borrowed(defaults));
+    };
+    if !input.trim_start().starts_with('{') {
+        return Err(Error::new(
+            "invalid-options".to_owned(),
+            "Request options must be a JSON object.",
+        ));
+    }
+    let request: RequestOptions = serde_json::from_str(&input)
+        .map_err(|e| Error::new("invalid-options".to_owned(), e.to_string()))?;
+    let mut options = defaults.clone();
+    options.style = NativeStyleOptions {
+        nonce: request.style.nonce,
+    };
+    Ok(Cow::Owned(options))
+}
+
+fn render(
+    state: Buffer,
+    execute: impl FnOnce(&str) -> std::result::Result<String, NativeRenderError>,
+) -> Result<Buffer, String> {
+    let json = std::str::from_utf8(&state)
+        .map_err(|_| Error::new("invalid-state".to_owned(), "JSON must be strict UTF-8"))?;
+    execute(json)
+        .map(|output| Buffer::from(output.into_bytes()))
+        .map_err(error)
+}
+
+#[napi]
+pub struct NativeProgram {
+    artifact: CompiledArtifact,
+    options: NativeRenderOptions,
+}
+
+#[napi]
+impl NativeProgram {
+    #[napi(constructor)]
+    pub fn new(artifact: Buffer, input_options: String) -> Result<Self, String> {
+        Ok(Self {
+            artifact: CompiledArtifact::load(&artifact).map_err(error)?,
+            options: options(&input_options)?,
+        })
+    }
+
+    #[napi]
+    pub fn render_entry_json(
+        &self,
+        state: Buffer,
+        input_request: Option<String>,
+    ) -> Result<Buffer, String> {
+        let options = request_options(&self.options, input_request)?;
+        render(state, |json| {
+            self.artifact.render_entry_json(json, &options)
+        })
+    }
+
+    #[napi]
+    pub fn render_template_json(
+        &self,
+        state: Buffer,
+        input_request: Option<String>,
+    ) -> Result<Buffer, String> {
+        let options = request_options(&self.options, input_request)?;
+        render(state, |json| {
+            self.artifact.render_template_json(json, &options)
+        })
+    }
+
+    #[napi]
+    pub fn render_host_json(
+        &self,
+        name: String,
+        state: Buffer,
+        input_request: Option<String>,
+    ) -> Result<Buffer, String> {
+        let options = request_options(&self.options, input_request)?;
+        render(state, |json| {
+            self.artifact.render_host_json(&name, json, &options)
+        })
+    }
+
+    #[napi]
+    pub fn render_shadow_json(
+        &self,
+        name: String,
+        state: Buffer,
+        input_request: Option<String>,
+    ) -> Result<Buffer, String> {
+        let options = request_options(&self.options, input_request)?;
+        render(state, |json| {
+            self.artifact.render_shadow_json(&name, json, &options)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_style_options_accept_only_nested_nonce() {
+        let defaults = NativeRenderOptions::default();
+        for input in ["{}", r#"{"style":{}}"#, r#"{"style":{"nonce":"request"}}"#] {
+            let options = request_options(&defaults, Some(input.into())).unwrap();
+            assert_eq!(
+                options.style.nonce.as_deref(),
+                input.contains("\"request\"").then_some("request")
+            );
+        }
+        assert!(matches!(
+            request_options(&defaults, None).unwrap(),
+            Cow::Borrowed(_)
+        ));
+        assert!(defaults.style.nonce.is_none());
+    }
+
+    #[test]
+    fn request_style_options_reject_flat_removed_and_invalid_fields() {
+        let defaults = NativeRenderOptions::default();
+        for input in [
+            "null",
+            "[]",
+            r#"{"nonce":"request"}"#,
+            r#"{"styleNonce":"request"}"#,
+            r#"{"style_nonce":"request"}"#,
+            r#"{"stylesheetUrls":{}}"#,
+            r#"{"style":null}"#,
+            r#"{"style":[]}"#,
+            r#"{"style":["request"]}"#,
+            r#"{"style":"request"}"#,
+            r#"{"style":{"nonce":null}}"#,
+            r#"{"style":{"nonce":42}}"#,
+            r#"{"style":{"nonce":true}}"#,
+            r#"{"style":{"nonce":[]}}"#,
+            r#"{"style":{"nonce":{}}}"#,
+            r#"{"style":{"stylesheetUrls":{}}}"#,
+            r#"{"style":{"extra":false}}"#,
+            r#"{"style":{"nonce":"first","nonce":"second"}}"#,
+            r#"{"style":{"nonce":"request"},"styleNonce":"flat"}"#,
+        ] {
+            assert_eq!(
+                request_options(&defaults, Some(input.into()))
+                    .unwrap_err()
+                    .status,
+                "invalid-options",
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
+    fn request_nonce_value_validation_remains_lazy() {
+        let defaults = NativeRenderOptions::default();
+        for input in [
+            r#"{"style":{"nonce":""}}"#,
+            r#"{"style":{"nonce":"bad\nnonce"}}"#,
+        ] {
+            // Correctly typed strings are validated only if rendering uses them.
+            assert!(request_options(&defaults, Some(input.into())).is_ok());
+        }
+        for input in [r#"{"style":{}}"#, r#"{"style":{"nonce":"request"}}"#] {
+            assert_eq!(options(input).unwrap_err().status, "invalid-options");
         }
     }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@microsoft/fast-build",
-  "version": "0.11.0",
+  "version": "0.25.0",
   "description": "CLI and Node.js API for server-side rendering and converting FAST declarative HTML templates.",
   "author": {
     "name": "Microsoft",
@@ -17,6 +17,26 @@
     "url": "https://github.com/microsoft/fast/issues/new/choose"
   },
   "exports": {
+    "./css-assets.js": {
+      "types": "./css-assets.d.ts",
+      "default": "./css-assets.js"
+    },
+    "./cem.js": {
+      "types": "./cem.d.ts",
+      "default": "./cem.js"
+    },
+    "./component-sources.js": {
+      "types": "./component-sources.d.ts",
+      "default": "./component-sources.js"
+    },
+    "./native-host.mjs": {
+      "types": "./native-host.d.ts",
+      "default": "./native-host.mjs"
+    },
+    "./server.js": {
+      "types": "./server.d.ts",
+      "default": "./server.js"
+    },
     "./bin/fast.js": "./bin/fast.js",
     "./wasm/microsoft_fast_build.js": "./wasm/microsoft_fast_build.js",
     "./wasm/convert/microsoft_fast_convert.js": "./wasm/convert/microsoft_fast_convert.js",
@@ -26,6 +46,21 @@
     "fast": "bin/fast.js"
   },
   "files": [
+    "css-assets.js",
+    "css-assets.d.ts",
+    "docs/css-assets.md",
+    "cem.js",
+    "cem.d.ts",
+    "docs/component-metadata.md",
+    "component-sources.js",
+    "component-sources.d.ts",
+    "docs/component-sources/DESIGN.md",
+    "native-host.mjs",
+    "native-host.d.ts",
+    "native-build.json",
+    "build-native-host.mjs",
+    "server.js",
+    "server.d.ts",
     "bin",
     "get-package-json.js",
     "wasm/microsoft_fast_build.js",
@@ -38,12 +73,25 @@
     "wasm/convert/microsoft_fast_convert_bg.wasm.d.ts"
   ],
   "scripts": {
-    "build": "node build-wasm.cjs",
-    "test:node": "node --test test/config.test.js test/fixtures/convert/convert-fixtures.test.js test/fixtures/convert/type-source.test.js",
-    "test:fixtures:convert": "node --test test/fixtures/convert/convert-fixtures.test.js test/fixtures/convert/type-source.test.js"
+    "build:native-host": "node build-native-host.mjs",
+    "test:native-host": "node --require ./test/native-addon.cjs --expose-gc --test test/native-host.test.mjs",
+    "test:native-package": "node --test test/native-package.test.mjs",
+    "build": "node build-wasm.cjs && node build-native-host.mjs ../../crates/microsoft-fast-build/target/node-host",
+    "test:node": "node --require ./test/native-addon.cjs --expose-gc --test \"test/**/*.test.mjs\"",
+    "bench:server": "node test/performance/server-renderer.mjs",
+    "profile:server": "node test/performance/server-renderer.mjs --profile-phase=all --profile-directory=./profiles",
+    "test:fixtures:convert": "node --test \"test/fixtures/convert/*.test.mjs\""
   },
   "engines": {
     "node": ">=22.18.0"
+  },
+  "optionalDependencies": {
+    "@microsoft/fast-build-darwin-arm64": "0.25.0",
+    "@microsoft/fast-build-darwin-x64": "0.25.0",
+    "@microsoft/fast-build-linux-arm64": "0.25.0",
+    "@microsoft/fast-build-linux-x64": "0.25.0",
+    "@microsoft/fast-build-win32-arm64": "0.25.0",
+    "@microsoft/fast-build-win32-x64": "0.25.0"
   },
   "beachball": {
     "disallowedChangeTypes": [

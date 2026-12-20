@@ -63,9 +63,8 @@ system-preference themes via the same `data-theme` attribute — see
 example deliberately keeps the SSR surface area minimal and demonstrates only
 token consumption.)
 
-For the shared package overview, the token catalog, and authoring rules, see
-[`../../design-system/README.md`](../../design-system/README.md) and
-[`../../design-system/DESIGN.md`](../../design-system/DESIGN.md).
+For setup and the token catalog, see
+[`../../design-system/README.md`](../../design-system/README.md).
 
 ## Architecture
 
@@ -100,7 +99,9 @@ Each component uses co-located files:
 
 Bootstraps hydration by:
 
-1. Enabling hydration with `enableHydration()`
+1. Enabling hydration with `enableHydration({ markers: markers_v2 })` — the
+   `markers_v2` reader is required because the `webui --plugin=fast` server
+   still emits FAST Element 2.x indexed hydration markers
 2. Importing components, which register themselves via subclass `define()` calls
    using `declarativeTemplate()` and `observerMap()`
 3. Resolving matching `<f-template>` definitions to hydrate prerendered shadow DOM

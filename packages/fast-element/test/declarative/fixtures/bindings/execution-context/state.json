@@ -1,0 +1,6 @@
+{
+    "title": "HOST",
+    "show": true,
+    "count": 0,
+    "items": [{ "name": "one", "children": ["child"] }]
+}

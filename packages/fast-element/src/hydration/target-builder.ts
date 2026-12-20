@@ -1,9 +1,9 @@
-import { HydrationMarkup } from "../components/hydration.js";
 import type {
     CompiledViewBehaviorFactory,
     ViewBehaviorFactory,
     ViewBehaviorTargets,
 } from "../templating/html-directive.js";
+import { isHydrationMarkerUnobserved } from "./attribute-observation.js";
 import {
     getHostName,
     getHydrationDiagnostic,
@@ -11,12 +11,18 @@ import {
     type HydrationMismatchExpectation,
 } from "./diagnostics.js";
 import {
+    getHydrationMarkers,
+    type HydrationMarkerStrategy,
+    HydrationMarkup,
+} from "./markers.js";
+import {
     expectedContentAfterStartMarker,
     expectedContentEndMarker,
     expectedElementBoundaryEndMarker,
     formatNoMoreAttributeBindings,
     formatNoMoreContentBindings,
 } from "./messages.js";
+import { createHydrationTraversal, type HydrationMove, isComment } from "./traversal.js";
 
 export class HydrationTargetElementError extends Error {
     /**
@@ -72,102 +78,37 @@ export interface ViewBoundaries {
 export interface ViewBehaviorBoundaries {
     [factoryId: string]: ViewBoundaries;
 }
+const removeAttribute = Element.prototype.removeAttribute;
+const getAttribute = Element.prototype.getAttribute;
+const hasAttribute = Element.prototype.hasAttribute;
 
-function isComment(node: Node): node is Comment {
-    return node.nodeType === 8;
-}
-
-function isText(node: Node): node is Text {
-    return node.nodeType === 3;
-}
-
-function getNodeLength(node: Node): number {
-    return isComment(node) || isText(node) ? node.data.length : node.childNodes.length;
-}
-
-const hydrationNodeMask = 133;
-
-/**
- * Returns a range object inclusive of all nodes including and between the
- * provided first and last node.
- * @param first - The first node
- * @param last - This last node
- * @returns
- */
-export function createRangeForNodes(first: Node, last: Node): Range {
-    const range = document.createRange();
-    range.setStart(first, 0);
-
-    // The lastIndex should be inclusive of the end of the lastChild. Obtain offset based
-    // on usageNotes:  https://developer.mozilla.org/en-US/docs/Web/API/Range/setEnd#usage_notes
-    range.setEnd(last, getNodeLength(last));
-    return range;
-}
-
-type HydrationMove = (sibling?: boolean) => Node | null;
-
-function createHydrationTraversal(
-    firstNode: Node,
-    lastNode: Node,
-): [HydrationMove, () => void] {
-    const range = createRangeForNodes(firstNode, lastNode);
-    let walker =
-        range.startContainer === firstNode
-            ? document.createTreeWalker(range.commonAncestorContainer, hydrationNodeMask)
-            : null;
-    let hasReachedLastNode = lastNode.contains(firstNode);
-    let mutationMode = false;
-
-    if (walker !== null) {
-        walker.currentNode = firstNode;
+function hasNativeAttributeMethod(
+    element: Element,
+    name: "getAttribute" | "removeAttribute",
+    method: typeof getAttribute | typeof removeAttribute,
+): boolean {
+    let current: object | null = element;
+    while (current !== null) {
+        const descriptor = Object.getOwnPropertyDescriptor(current, name);
+        if (descriptor !== void 0) return descriptor.value === method;
+        current = Object.getPrototypeOf(current);
     }
+    return false;
+}
 
-    function move(sibling?: boolean): Node | null {
-        if (
-            walker === null ||
-            (!mutationMode && sibling && walker.currentNode.contains(lastNode))
-        ) {
-            return null;
-        }
-
-        const current = walker.currentNode;
-        const candidate = sibling ? walker.nextSibling() : walker.nextNode();
-
-        if (mutationMode || !hasReachedLastNode || lastNode.contains(candidate)) {
-            if (candidate === lastNode) {
-                hasReachedLastNode = true;
-            }
-
-            return candidate;
-        }
-
-        walker.currentNode = current;
-        return null;
+function canMutateOnAttributeRemoval(element: Element, unobserved: boolean): boolean {
+    if (unobserved) {
+        return (
+            hasAttribute.call(element, "is") ||
+            !hasNativeAttributeMethod(element, "removeAttribute", removeAttribute)
+        );
     }
-
-    return [
-        move,
-        () => {
-            if (
-                walker !== null &&
-                !mutationMode &&
-                (range.startContainer !== firstNode ||
-                    range.endContainer !== lastNode ||
-                    range.endOffset !== getNodeLength(lastNode) ||
-                    !range.intersectsNode(walker.currentNode))
-            ) {
-                const current = walker.currentNode;
-                walker = document.createTreeWalker(walker.root, walker.whatToShow, {
-                    acceptNode: node =>
-                        range.comparePoint(node, 0) === 0
-                            ? NodeFilter.FILTER_ACCEPT
-                            : NodeFilter.FILTER_REJECT,
-                });
-                walker.currentNode = current;
-                mutationMode = true;
-            }
-        },
-    ];
+    return (
+        element.localName.includes("-") ||
+        element.hasAttribute("is") ||
+        "attributeChangedCallback" in element ||
+        element.removeAttribute !== removeAttribute
+    );
 }
 
 function throwHydrationError(
@@ -191,7 +132,7 @@ function throwHydrationError(
 
 /**
  * Maps compiled ViewBehaviorFactory IDs to their corresponding DOM nodes in the
- * server-rendered shadow root. Uses a TreeWalker to scan the existing DOM between
+ * server-rendered shadow root. Scans the existing DOM between
  * firstNode and lastNode, processing data-free sequential hydration markers.
  *
  * A sequential factory pointer advances through the factories array in DFS order.
@@ -218,10 +159,19 @@ export function buildViewBindingTargets(
     lastNode: Node,
     factories: CompiledViewBehaviorFactory[],
 ): { targets: ViewBehaviorTargets; boundaries: ViewBehaviorBoundaries } {
-    const [move, update] = createHydrationTraversal(firstNode, lastNode);
+    const [move, update, prepareForMutation] = createHydrationTraversal(
+        firstNode,
+        lastNode,
+    );
 
     const targets: ViewBehaviorTargets = {};
     const boundaries: ViewBehaviorBoundaries = {};
+    const markers = getHydrationMarkers();
+    const nativeMarkers = markers === HydrationMarkup;
+    if (markers !== HydrationMarkup) {
+        // Custom resolvers and cleanup callbacks may synchronously change the DOM.
+        prepareForMutation();
+    }
 
     // Sequential factory pointer — skip host bindings at the start
     const hydrationIndexOffset = getHydrationIndexOffset(factories);
@@ -231,14 +181,58 @@ export function buildViewBindingTargets(
 
     while (node !== null) {
         switch (node.nodeType) {
-            case 1: {
+            case Node.ELEMENT_NODE: {
                 const element = node as Element;
-                const legacyIndices =
-                    HydrationMarkup.parseLegacyAttributeBindingIndices(element);
+                const nativeCustomElement =
+                    nativeMarkers && element.localName.includes("-");
+                const unobserved =
+                    nativeCustomElement && isHydrationMarkerUnobserved(element);
+                if (
+                    nativeCustomElement
+                        ? !hasNativeAttributeMethod(element, "getAttribute", getAttribute)
+                        : element.getAttribute !== getAttribute
+                ) {
+                    prepareForMutation();
+                }
+                if (nativeMarkers) {
+                    const count = HydrationMarkup.parseAttributeBindingCount(element);
+                    if (count !== null) {
+                        if (count > 0xffffffff) {
+                            // Preserve the existing resolver's invalid-array-length error.
+                            HydrationMarkup.resolveAttributeBindings(
+                                element,
+                                factoryPointer,
+                                hydrationIndexOffset,
+                            );
+                        }
+                        for (let i = 0; i < count; i++) {
+                            const factory = factories[factoryPointer++];
+                            if (!factory) {
+                                throwHydrationError(
+                                    node,
+                                    factories,
+                                    formatNoMoreAttributeBindings(factories.length),
+                                );
+                            }
+                            targetFactory(factory, node, targets);
+                        }
+                        if (canMutateOnAttributeRemoval(element, unobserved)) {
+                            prepareForMutation();
+                        }
+                        element.removeAttribute("data-fe");
+                        update();
+                    }
+                    break;
+                }
+                const resolution = markers.resolveAttributeBindings(
+                    element,
+                    factoryPointer,
+                    hydrationIndexOffset,
+                );
+                if (resolution !== null) {
+                    factoryPointer = resolution.nextFactoryPointer;
 
-                if (legacyIndices !== null) {
-                    for (const index of legacyIndices) {
-                        const factoryIndex = index + hydrationIndexOffset;
+                    for (const factoryIndex of resolution.factoryIndices) {
                         const factory = factories[factoryIndex];
                         if (!factory) {
                             throwHydrationError(
@@ -247,30 +241,13 @@ export function buildViewBindingTargets(
                                 formatNoMoreAttributeBindings(factories.length),
                             );
                         }
-
-                        targetFactory(factory, node, targets);
-                        factoryPointer = Math.max(factoryPointer, factoryIndex + 1);
-                    }
-
-                    HydrationMarkup.removeLegacyAttributeBindingMarkers(element);
-                    update();
-                    break;
-                }
-
-                const count = HydrationMarkup.parseAttributeBindingCount(element);
-                if (count !== null) {
-                    for (let i = 0; i < count; i++) {
-                        const factory = factories[factoryPointer++];
-                        if (!factory) {
-                            throwHydrationError(
-                                node,
-                                factories,
-                                formatNoMoreAttributeBindings(factories.length),
-                            );
-                        }
                         targetFactory(factory, node, targets);
                     }
-                    element.removeAttribute(HydrationMarkup.attributeMarkerName);
+
+                    if (canMutateOnAttributeRemoval(element, false)) {
+                        prepareForMutation();
+                    }
+                    resolution.cleanup?.();
                     update();
                 }
                 break;
@@ -278,21 +255,40 @@ export function buildViewBindingTargets(
 
             case 8: {
                 const data = (node as Comment).data;
-                if (HydrationMarkup.isElementBoundaryStartMarker(node)) {
+                if (
+                    nativeMarkers
+                        ? data === "fe:e"
+                        : markers.isElementBoundaryStartMarker(node)
+                ) {
                     // Element boundary — clear start marker and skip subtree
                     (node as Comment).data = "";
-                    skipToElementBoundaryEnd(move, factories, node);
-                } else if (HydrationMarkup.isContentBindingStartMarker(data)) {
-                    // Content binding — consume next factory
-                    const legacyIndex =
-                        HydrationMarkup.parseLegacyContentBindingStartIndex(data);
-                    const factoryIndex =
-                        legacyIndex === null
-                            ? factoryPointer++
-                            : legacyIndex + hydrationIndexOffset;
+                    skipToElementBoundaryEnd(
+                        move,
+                        factories,
+                        node,
+                        markers,
+                        nativeMarkers,
+                    );
+                } else {
+                    let factoryIndex: number;
+                    if (nativeMarkers) {
+                        if (data !== "fe:b") {
+                            break;
+                        }
+                        factoryIndex = factoryPointer++;
+                    } else {
+                        const resolution = markers.resolveContentBinding(
+                            data,
+                            factoryPointer,
+                            hydrationIndexOffset,
+                        );
+                        if (resolution === null) {
+                            break;
+                        }
+                        factoryPointer = resolution.nextFactoryPointer;
+                        factoryIndex = resolution.factoryIndices[0];
+                    }
                     const factory = factories[factoryIndex];
-                    factoryPointer = Math.max(factoryPointer, factoryIndex + 1);
-
                     if (!factory) {
                         throwHydrationError(
                             node,
@@ -307,6 +303,8 @@ export function buildViewBindingTargets(
                         factories,
                         targets,
                         boundaries,
+                        markers,
+                        nativeMarkers,
                     );
                 }
                 break;
@@ -326,6 +324,8 @@ function targetContentBinding(
     factories: CompiledViewBehaviorFactory[],
     targets: ViewBehaviorTargets,
     boundaries: ViewBehaviorBoundaries,
+    markers: HydrationMarkerStrategy,
+    nativeMarkers: boolean,
 ) {
     let current: Node | null = move(true);
     node.data = "";
@@ -340,9 +340,17 @@ function targetContentBinding(
     let depth = 0;
     while (current !== null) {
         if (isComment(current)) {
-            if (HydrationMarkup.isContentBindingStartMarker(current.data)) {
+            if (
+                nativeMarkers
+                    ? current.data === "fe:b"
+                    : markers.isContentBindingStartMarker(current.data)
+            ) {
                 depth++;
-            } else if (HydrationMarkup.isContentBindingEndMarker(current.data)) {
+            } else if (
+                nativeMarkers
+                    ? current.data === "fe:/b"
+                    : markers.isContentBindingEndMarker(current.data)
+            ) {
                 if (depth === 0) break;
                 depth--;
             }
@@ -356,25 +364,14 @@ function targetContentBinding(
 
     (current as Comment).data = "";
 
-    if (isText(first) && first.nextSibling === current) {
-        targetFactory(factory, first, targets);
-    } else {
-        // If current === first, it means there is no content in
-        // the view. This happens when a `when` directive evaluates false,
-        // or whenever a content binding returns null or undefined.
-        if (current !== first && current.previousSibling !== null) {
-            boundaries[factory.targetNodeId] = {
-                first,
-                last: current.previousSibling,
-            };
-        }
-        // Insert a text node so text content binding targets it
-        targetFactory(
-            factory,
-            current.parentNode!.insertBefore(document.createTextNode(""), current),
-            targets,
-        );
+    if (current !== first && current.previousSibling !== null) {
+        boundaries[factory.targetNodeId] = {
+            first,
+            last: current.previousSibling,
+        };
     }
+    // Comment anchors cannot participate in default-slot assignment.
+    targetFactory(factory, current, targets);
 }
 
 /**
@@ -385,15 +382,25 @@ function skipToElementBoundaryEnd(
     move: HydrationMove,
     factories: CompiledViewBehaviorFactory[],
     startNode: Node,
+    markers: HydrationMarkerStrategy,
+    nativeMarkers: boolean,
 ) {
     let depth = 0;
     let current = move(true);
     while (current !== null) {
         if (isComment(current)) {
-            if (HydrationMarkup.isElementBoundaryStartMarker(current)) {
+            if (
+                nativeMarkers
+                    ? current.data === "fe:e"
+                    : markers.isElementBoundaryStartMarker(current)
+            ) {
                 current.data = "";
                 depth++;
-            } else if (HydrationMarkup.isElementBoundaryEndMarker(current)) {
+            } else if (
+                nativeMarkers
+                    ? current.data === "fe:/e"
+                    : markers.isElementBoundaryEndMarker(current)
+            ) {
                 current.data = "";
                 if (depth-- === 0) {
                     return;

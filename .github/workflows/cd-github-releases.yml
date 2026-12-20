@@ -24,7 +24,7 @@ jobs:
       with:
         fetch-depth: 0  # need all tags for `git rev-parse refs/tags/<tag>`.
 
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 22
 
@@ -32,8 +32,15 @@ jobs:
       name: Detect publishable workspaces without a release tag
       run: node build/scripts/create-github-releases.mjs --check-only
 
-  release:
+  native:
     needs: detect
+    if: needs.detect.outputs.hasMissingReleases == 'true'
+    uses: ./.github/workflows/native-packages.yml
+    permissions:
+      contents: read
+
+  release:
+    needs: [detect, native]
     if: needs.detect.outputs.hasMissingReleases == 'true'
     runs-on: ubuntu-latest
 
@@ -42,7 +49,7 @@ jobs:
       with:
         fetch-depth: 0  # need all tags so `git rev-parse` can detect existing releases.
 
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 22
 
@@ -71,6 +78,18 @@ jobs:
 
     - name: Build workspaces
       run: npm run build
+
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: native-*
+        merge-multiple: true
+        path: publish_artifacts_native/
+
+    - name: Qualify packed native packages with the freshly built compiler and CLI
+      run: |
+        VERSION=$(node -p "require('./packages/fast-build/package.json').version")
+        FAST_NATIVE_PACKAGE_TARBALL="publish_artifacts_native/microsoft-fast-build-linux-x64-$VERSION.tgz" \
+          node --test packages/fast-build/test/native-package.test.mjs
 
     - name: Pack and create GitHub releases
       run: node build/scripts/create-github-releases.mjs

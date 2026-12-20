@@ -1,0 +1,7 @@
+{
+  "type": "minor",
+  "comment": "Process declared font-face assets with correct MIME types while preserving source fallbacks and font descriptors.",
+  "packageName": "@microsoft/fast-build",
+  "email": "7559015+janechu@users.noreply.github.com",
+  "dependentChangeType": "none"
+}

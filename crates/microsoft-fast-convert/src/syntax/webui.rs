@@ -34,6 +34,11 @@ fn convert_segment(template: &str) -> Result<String, ConvertError> {
         };
         let lt = pos + relative;
         out.push_str(&template[pos..lt]);
+        if let Some(end) = crate::html::style_element_end(template, lt) {
+            out.push_str(&template[lt..end]);
+            pos = end;
+            continue;
+        }
 
         let Some(tag_name) = read_tag_name(template, lt) else {
             out.push('<');
@@ -100,7 +105,8 @@ fn convert_directive(
             tag: tag.to_string(),
             context: template_context(template, start),
         })?;
-    let inner = convert_segment(&template[tag_end..close_start])?;
+    let inner = convert_segment(&template[tag_end..close_start])
+        .map_err(|error| error.rebase(template, tag_end))?;
 
     let output = if tag == "f-repeat" {
         format!("<for each=\"{}\">{inner}</for>", expr.trim())

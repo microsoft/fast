@@ -31,6 +31,14 @@ All commands are run from the **monorepo root**. Use `-w` to target a specific p
 | Test a single package (Chromium only) | `npm run test:chromium -w @microsoft/fast-element` |
 | Test changed packages only | `npx lage test:node test:chromium --since origin/main` |
 
+#### FAST Build Node tests
+
+Use explicit ES modules named `*.test.mjs` under `packages/fast-build/test/`.
+`npm run test:node -w @microsoft/fast-build` discovers them through a quoted
+recursive glob; do not append individual files to the package script.
+Keep CommonJS-only preload and WASM adapter helpers as `.cjs`, and preserve
+the published entry points' module formats.
+
 #### Interactive / debug workflows
 
 For FAST declarative tests in `@microsoft/fast-element`, these additional scripts are available:
@@ -65,7 +73,17 @@ Key steps:
 
 Runs on pushes to `main`, PRs targeting `main`, and on a weekly schedule. Tests run on **Ubuntu, Windows, and macOS** with **Chromium, Firefox, and Safari**.
 
-This ensures cross-platform and cross-browser compatibility.
+Four shards run independently on each OS: FAST Element core tests in Chromium,
+Firefox and WebKit, plus an integration shard containing affected Node suites,
+declarative tests and other workspaces' browser suites. Integration browser suites
+retain all three browsers, and Node suites run only once per OS.
+
+The workflow preserves Lage's affected-task filtering for PRs; workflow/planner
+changes force full coverage. Empty shards skip build/browser setup. The original
+three OS check names aggregate all shard results and fail if any shard fails or
+is cancelled. Local test scripts, worker counts and retries are unchanged.
+See the [workflow documentation](../../workflows/README.md#cross-platform-browser-shards)
+for details and planner regression tests.
 
 #### WebUI integration testing (ci-webui-integration.yml)
 

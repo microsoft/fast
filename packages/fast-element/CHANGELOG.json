@@ -2,6 +2,246 @@
   "name": "@microsoft/fast-element",
   "entries": [
     {
+      "date": "Mon, 14 Dec 2026 18:02:21 GMT",
+      "version": "3.1.4",
+      "tag": "@microsoft/fast-element_v3.1.4",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "96da822be32146c8110637f9ae54ef292304dbcf",
+            "comment": "Exercise trusted binding contracts in declarative browser fixtures."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "1480c003f55a8035d4f06c6e47252b7ca3318107",
+            "comment": "Record declarative fixture validation metadata."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Sun, 13 Dec 2026 03:28:09 GMT",
+      "version": "3.1.4",
+      "tag": "@microsoft/fast-element_v3.1.4",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "acc5a6105f3543f64d805a1f2ae1a88b87623b20",
+            "comment": "Exercise native SSR fixtures with declarative and converted templates."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Wed, 18 Nov 2026 06:21:31 GMT",
+      "version": "3.1.4",
+      "tag": "@microsoft/fast-element_v3.1.4",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "057f002cabdfcbdb30ac1c0b9326fc659f1bf892",
+            "comment": "Configure the source-built native addon when rebuilding declarative fixtures."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Sat, 14 Nov 2026 05:37:38 GMT",
+      "version": "3.1.4",
+      "tag": "@microsoft/fast-element_v3.1.4",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "994a9f0ee322f58666ff054cacff082774747555",
+            "comment": "Qualify server benchmark input and output boundaries and browser hydration."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Thu, 12 Nov 2026 07:56:25 GMT",
+      "version": "3.1.4",
+      "tag": "@microsoft/fast-element_v3.1.4",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "ff8b082aa66298ee66aac391d87ca21c40b334a4",
+            "comment": "Qualify declarative hydration fixtures using ahead-of-time server output."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Wed, 11 Nov 2026 04:24:47 GMT",
+      "version": "3.1.4",
+      "tag": "@microsoft/fast-element_v3.1.4",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "759121804207e65d9431ab2c74baf3f7268fd42d",
+            "comment": "Preserve default-slot fallback when conditional or empty light-DOM bindings render no content."
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "59c074544aa20b99d5b15774b05777e875a89f03",
+            "comment": "Harden cross-platform fixture paths and asynchronous error tests."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Mon, 02 Nov 2026 18:49:44 GMT",
+      "version": "3.1.3",
+      "tag": "@microsoft/fast-element_v3.1.3",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "4be355ca16bb4fdf5b440671b704cc7add426171",
+            "comment": "Initialize complete, dependency-free metadata reflection for Context and dependency injection while keeping core and declarative bundles unchanged."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "a0786bf7265b28a8c41bfa651d9f16ee647545ad",
+            "comment": "Fix repeat ordering for multi-digit indices and preserve structural changes in mixed array mutation batches."
+          },
+          {
+            "author": "863023+radium-v@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "2e3880fdccac48134aaffdf8126ffe1742f347e2",
+            "comment": "Reduce allocations and function calls in the when directive for fixed templates."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "bfa3155e823f7d922018f25cb50177029c2d6af3",
+            "comment": "Enable the built-in DOM sink guards consistently across entrypoints and validate coerced URL values while preserving application policy configuration."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Tue, 20 Oct 2026 19:01:10 GMT",
+      "version": "3.1.2",
+      "tag": "@microsoft/fast-element_v3.1.2",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "c4013349a5914759dba9dc070f0617ebcaa4ec63",
+            "comment": "Document that bindings and FAST directive markup inside HTML comments are unsupported."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Wed, 14 Oct 2026 22:58:43 GMT",
+      "version": "3.1.2",
+      "tag": "@microsoft/fast-element_v3.1.2",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "436c08bc8e603eb9cbfc46d255fcbec6d4f8c998",
+            "comment": "Avoid live-range hydration fallback for unobserved native markers on FAST elements registered after hydration is enabled, while keeping observation tracking out of client-only bundles."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Wed, 14 Oct 2026 04:26:38 GMT",
+      "version": "3.1.1",
+      "tag": "@microsoft/fast-element_v3.1.1",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "not available",
+            "comment": "Reduce hydration traversal and native marker allocations, and pair scoped repeat ranges in a forward pass while preserving live DOM mutation behavior."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Wed, 14 Oct 2026 02:56:20 GMT",
+      "version": "3.1.0",
+      "tag": "@microsoft/fast-element_v3.1.0",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "fb55a8b887edc12f0cd48f9249d5f8c6cd0bcb53",
+            "comment": "Cover omitted server-rendered attributes and their reactive hydration updates in declarative fixtures."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Fri, 09 Oct 2026 21:33:43 GMT",
+      "version": "3.1.0",
+      "tag": "@microsoft/fast-element_v3.1.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "c31cde075f64a8b108d426a11e0b54f2ebb3a82d",
+            "comment": "Add an opt-in markers_v2 export providing the last major version's FAST Element 2.x indexed hydration markers, for interoperability with backend systems that have not yet adopted the FAST Element 3.x data-free marker format. The default reader continues to recognize only 3.x data-free markers; markers_v2 must be explicitly installed to hydrate against legacy 2.x indexed marker output, and its parsing logic is tree-shaken out of the bundle unless imported."
+          }
+        ],
+        "patch": [
+          {
+            "author": "jes@microsoft.com",
+            "package": "@microsoft/fast-element",
+            "commit": "c05d0d79637ac313cf67f09820c2aec8ad755c24",
+            "comment": "Block iframe srcdoc attribute bindings in the default DOM policy."
+          }
+        ],
+        "none": [
+          {
+            "author": "13071055+chrisdholt@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "28d1e78c6819d85758e8723dc5d9249df5a4582d",
+            "comment": "chore: upadate to typescript 6 and use typescript 7 for compilation"
+          },
+          {
+            "author": "163576506+minwookshin@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "da3b472f58dfbfef6a9290819d70f6f2b3f544e7",
+            "comment": "Document array reference replacement when using deepMerge."
+          },
+          {
+            "author": "163576506+minwookshin@users.noreply.github.com",
+            "package": "@microsoft/fast-element",
+            "commit": "6515f93bb3eb0f8fde4f87fb0960d37288cf3341",
+            "comment": "Cover repeat hydration error diagnostics during refresh and unbind."
+          }
+        ]
+      }
+    },
+    {
       "date": "Thu, 01 Oct 2026 05:10:34 GMT",
       "version": "3.0.4",
       "tag": "@microsoft/fast-element_v3.0.4",

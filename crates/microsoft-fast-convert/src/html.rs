@@ -4,6 +4,13 @@ use crate::error::{template_context, ConvertError};
 pub(crate) struct ParsedTemplate {
     pub(crate) _name: String,
     pub(crate) template: String,
+    pub(crate) template_start: usize,
+    pub(crate) publisher_start: usize,
+    /// Attributes present on the outer `<f-template>` wrapper, excluding `name`.
+    /// `webui-prerelease` and `fast-v3-ts` ignore these; the native `webui`
+    /// target uses them to transfer Shadow/Light DOM policy onto the inner
+    /// `<template>`.
+    pub(crate) publisher_attributes: Vec<ParsedAttribute>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +25,72 @@ pub(crate) fn parse_template_document(template: &str) -> Result<ParsedTemplate, 
     match f_templates.len() {
         0 => return Err(ConvertError::MissingFTemplate),
         1 => {}
-        count => return Err(ConvertError::MultipleFTemplates { count }),
+        count => {
+            return Err(ConvertError::MultipleFTemplates { count }.at(template, f_templates[1]))
+        }
+    }
+
+    fn validate_directive_casing(source: &str) -> Result<(), ConvertError> {
+        let mut pos = 0;
+        while let Some(relative) = source[pos..].find('<') {
+            let at = pos + relative;
+            if source[at..].starts_with("<!--") {
+                pos = source[at..]
+                    .find("-->")
+                    .map_or(source.len(), |end| at + end + 3);
+                continue;
+            }
+            let Some(end) = find_tag_end(source, at) else {
+                break;
+            };
+            pos = end;
+            let Some(name) = read_tag_name(source, at) else {
+                continue;
+            };
+            let directive = ["f-when", "f-repeat"]
+                .iter()
+                .any(|key| name.eq_ignore_ascii_case(key));
+            let attrs = parse_attributes(&source[at..end]);
+            for authored in std::iter::once(name.as_str()).filter(|_| directive).chain(
+                attrs.iter().map(|attr| attr.name.as_str()).filter(|key| {
+                    ["f-ref", "f-slotted", "f-children"]
+                        .iter()
+                        .any(|name| key.eq_ignore_ascii_case(name))
+                        || (directive && key.eq_ignore_ascii_case("value"))
+                }),
+            ) {
+                if authored.bytes().any(|byte| byte.is_ascii_uppercase()) {
+                    return Err(ConvertError::InvalidDirectiveCasing {
+                        name: authored.into(),
+                        context: template_context(source, at),
+                    });
+                }
+            }
+            if ["style", "script", "textarea", "title"]
+                .iter()
+                .any(|key| name.eq_ignore_ascii_case(key))
+            {
+                let needle = format!("</{name}");
+                let close = source[pos..]
+                    .as_bytes()
+                    .windows(needle.len())
+                    .enumerate()
+                    .find(|(offset, bytes)| {
+                        bytes.eq_ignore_ascii_case(needle.as_bytes())
+                            && source
+                                .as_bytes()
+                                .get(pos + offset + needle.len())
+                                .is_none_or(|byte| {
+                                    byte.is_ascii_whitespace() || matches!(byte, b'/' | b'>')
+                                })
+                    })
+                    .map(|(offset, _)| pos + offset);
+                pos = close
+                    .and_then(|close| find_tag_end(source, close))
+                    .unwrap_or(source.len());
+            }
+        }
+        Ok(())
     }
 
     let f_template_start = f_templates[0];
@@ -27,25 +99,36 @@ pub(crate) fn parse_template_document(template: &str) -> Result<ParsedTemplate, 
             context: template_context(template, f_template_start),
         })?;
     let f_template_tag = &template[f_template_start..f_template_end];
-    let name =
-        read_attribute_value(f_template_tag, "name").ok_or(ConvertError::MissingFTemplateName)?;
+    let name = read_attribute_value(f_template_tag, "name")
+        .ok_or_else(|| ConvertError::MissingFTemplateName.at(template, f_template_start))?;
     let name = name.trim();
     if name.is_empty() {
-        return Err(ConvertError::EmptyFTemplateName);
+        return Err(ConvertError::EmptyFTemplateName.at(template, f_template_start));
     }
 
     let (f_template_close, _) = find_matching_close(template, f_template_start, "f-template")
-        .ok_or_else(|| ConvertError::UnclosedElement {
-            tag: "f-template".to_string(),
-            context: template_context(template, f_template_start),
+        .ok_or_else(|| {
+            ConvertError::UnclosedElement {
+                tag: "f-template".to_string(),
+                context: template_context(template, f_template_start),
+            }
+            .in_template(name)
         })?;
     let body = &template[f_template_end..f_template_close];
 
     let inner_templates = find_open_tags(body, "template");
     match inner_templates.len() {
-        0 => return Err(ConvertError::MissingInnerTemplate),
+        0 => {
+            return Err(ConvertError::MissingInnerTemplate
+                .at(template, f_template_start)
+                .in_template(name))
+        }
         1 => {}
-        count => return Err(ConvertError::MultipleInnerTemplates { count }),
+        count => {
+            return Err(ConvertError::MultipleInnerTemplates { count }
+                .at(template, f_template_end + inner_templates[1])
+                .in_template(name))
+        }
     }
 
     let inner_start = inner_templates[0];
@@ -55,11 +138,27 @@ pub(crate) fn parse_template_document(template: &str) -> Result<ParsedTemplate, 
                 tag: "template".to_string(),
                 context: template_context(body, inner_start),
             }
+            .rebase(template, f_template_end)
+            .in_template(name)
         })?;
+
+    let publisher_attributes = parse_attributes(f_template_tag)
+        .into_iter()
+        .filter(|attr| attr.name != "name")
+        .collect();
+
+    validate_directive_casing(&body[inner_start..inner_close_end]).map_err(|error| {
+        error
+            .rebase(template, f_template_end + inner_start)
+            .in_template(name)
+    })?;
 
     Ok(ParsedTemplate {
         _name: name.to_string(),
         template: body[inner_start..inner_close_end].to_string(),
+        template_start: f_template_end + inner_start,
+        publisher_start: f_template_start,
+        publisher_attributes,
     })
 }
 
@@ -71,6 +170,10 @@ pub(crate) fn find_open_tags(template: &str, tag_name: &str) -> Vec<usize> {
         let lt = pos + relative;
         if template[lt..].starts_with("<!--") {
             pos = find_comment_end(template, lt).unwrap_or(template.len());
+            continue;
+        }
+        if let Some(end) = style_element_end(template, lt) {
+            pos = end;
             continue;
         }
 
@@ -103,6 +206,10 @@ pub(crate) fn find_matching_close(
 
     while let Some(relative) = template[pos..].find('<') {
         let lt = pos + relative;
+        if let Some(end) = style_element_end(template, lt) {
+            pos = end;
+            continue;
+        }
         if template[lt..].starts_with("<!--") {
             pos = find_comment_end(template, lt).unwrap_or(template.len());
             continue;
@@ -136,6 +243,31 @@ pub(crate) fn find_matching_close(
     }
 
     None
+}
+
+/// Preserve CSS raw text, including template-like strings and tag-like content.
+pub(crate) fn style_element_end(template: &str, at: usize) -> Option<usize> {
+    if !read_tag_name(template, at)?.eq_ignore_ascii_case("style") {
+        return None;
+    }
+    let mut pos = find_tag_end(template, at)?;
+    while let Some(relative) = template[pos..].find("</") {
+        let close = pos + relative;
+        let name = close + 2;
+        if template
+            .as_bytes()
+            .get(name..name + 5)
+            .is_some_and(|value| value.eq_ignore_ascii_case(b"style"))
+            && template
+                .as_bytes()
+                .get(name + 5)
+                .is_none_or(|byte| byte.is_ascii_whitespace() || matches!(byte, b'/' | b'>'))
+        {
+            return Some(find_tag_end(template, close).unwrap_or(template.len()));
+        }
+        pos = name;
+    }
+    Some(template.len())
 }
 
 pub(crate) fn find_tag_end(template: &str, from: usize) -> Option<usize> {
@@ -189,7 +321,7 @@ pub(crate) fn read_tag_name(template: &str, lt_pos: usize) -> Option<String> {
     }
 }
 
-fn read_closing_tag_name(template: &str, lt_pos: usize) -> Option<String> {
+pub(crate) fn read_closing_tag_name(template: &str, lt_pos: usize) -> Option<String> {
     let bytes = template.as_bytes();
     let mut i = lt_pos;
     if bytes.get(i) != Some(&b'<') || bytes.get(i + 1) != Some(&b'/') {

@@ -1,706 +1,262 @@
 # microsoft-fast-build
 
-A server-side renderer for [FAST](https://www.fast.design/) declarative HTML templates, written in pure Rust with no external dependencies.
-
-It takes FAST declarative HTML template syntax and a JSON state object, resolves bindings, evaluates conditionals, iterates repeats, and renders custom elements — producing static HTML ready to be served.
-
-## Installation
-
-Add the crate to your `Cargo.toml`:
-
-```toml
-[dependencies]
-microsoft-fast-build = "0.1"
-```
-
-Or use `cargo add`:
+Compile FAST declarative HTML to native JSON artifacts, execute them in Rust or
+Node.js, and analyze templates at build time.
 
 ```sh
 cargo add microsoft-fast-build
 ```
 
+Node hosting uses the same executor through the `node-host` transport feature.
+The npm package resolves prebuilt platform packages on supported targets, with no
+Rust installation required. Explicit source provisioning remains available for
+custom deployments; see the
+[Node deployment guide](../../packages/fast-build/docs/native-node-host.md).
+
 ## Usage
 
-### Render with a JSON string
+Custom-element server state receives resolved double-brace property values and
+composite attributes such as `label="Hello {{name}}!"`. Single-brace property
+paths such as `:label="{name}"` are client-only and do not override child state.
+
+Write FAST directive names (`f-when`, `f-repeat`, `f-ref`, `f-slotted`,
+`f-children`) and directive `value` attributes in lowercase. Unsupported casing
+fails with `invalid-directive-casing`; it is not normalized like browser HTML.
+Ordinary HTML and SVG attribute spelling is not changed by this check.
+
+### Compile and deploy native Rust artifacts
 
 ```rust
-use microsoft_fast_build::render_template;
+use microsoft_fast_build::{
+    compile_server_artifact, parse_render_state, CompiledArtifact, Locator,
+    NativeRenderOptions,
+};
 
-let html = render_template(
-    "<h1>{{title}}</h1>",
-    r#"{"title": "Hello, World!"}"#,
-)?;
-// html == "<h1>Hello, World!</h1>"
+// Build time: source parsing/lowering happens here, never in the request host.
+let mut locator = Locator::from_templates(Default::default());
+locator.add_template("my-card", "<h2>{{title}}</h2>");
+let bytes = compile_server_artifact("<my-card></my-card>", &locator)?;
+// Persist bytes in the application build/deployment pipeline.
+
+// Server startup: compiled bytes and a schema-compatible Rust library.
+let program = CompiledArtifact::load(&bytes)?;
+let state = parse_render_state(r#"{"title":"Request-specific state"}"#)?;
+let html = program.render_entry(&state, &NativeRenderOptions::default())?;
 ```
 
-### Render with a parsed `JsonValue`
+Use `render_entry` for entry-host rules and `render_template` for template-context
+root-host attributes. `render_host` renders a complete named host;
+`render_shadow` accepts resolved component state and emits its DSD fragment.
+Configure hydration markers, attribute naming, DSD selection and resource budgets
+through `NativeRenderOptions`.
+
+### Preparing reusable publishers
+
+`prepare_template_input(html, tag_name, source_tag_name, style_placeholder)` is a
+pure in-memory API, also exported by the build WASM. Package resolution and reads
+belong to Node integrations; this function never loads files or component modules.
+It selects one complete publisher and requires its name to match `tag_name`
+unless an explicit `source_tag_name` selects the name to replace.
+Only the outer publisher is renamed; descendant names remain authored.
+
+Bindings remain intact unless `style_placeholder` explicitly names one standalone
+double-brace text binding to remove. A binding named `styles` has no default
+meaning. Missing/ambiguous placeholders fail; attributes, comments, raw text,
+code samples and mixed text are not placeholders.
+
+`PreparedTemplateInput` contains prepared `html`, the original UTF-16
+`source_offset`, the parser's `content_offset`, and original-coordinate `edits`
+for diagnostic rebasing. Its `map_location(error_location, template_content)`
+returns a `SourceSpan` in the original document; use `true` for diagnostics relative
+to parsed definition content and `false` for complete prepared HTML.
+The WASM `map_template_input_location` function accepts the original HTML,
+the same preparation options, line/column/length, and the content flag. It returns
+the same HTML `CompositionMapping` JSON shape used by stylesheet composition.
+Compose styles separately before compiling or converting.
+
+### Request-scoped styles
+
+Compile ordinary `<style>` elements. Supply the nonce separately from component
+state in the options for that render:
 
 ```rust
-use microsoft_fast_build::{render, JsonValue};
-use std::collections::HashMap;
+use microsoft_fast_build::NativeStyleOptions;
 
-let mut map = HashMap::new();
-map.insert("name".to_string(), JsonValue::String("Alice".to_string()));
-let state = JsonValue::Object(map);
-
-let html = render("<p>{{name}}</p>", &state)?;
-// html == "<p>Alice</p>"
+let options = NativeRenderOptions {
+    style: NativeStyleOptions {
+        nonce: Some(response_nonce),
+    },
+    ..NativeRenderOptions::default()
+};
+let html = program.render_entry_json("{}", &options)?;
 ```
 
-Both functions return `Result<String, RenderError>`. See [Error Handling](#error-handling).
+All typed, JSON and prepared-state render methods support these options.
+When `style.nonce` is supplied, every compiled `<style>` without an emitted nonce
+receives it. Existing authored nonces are preserved, including empty attributes
+and bound nonces. A binding that omits its nonce attribute falls back to the
+request nonce. Omitted `style.nonce` leaves nonce attributes unchanged; no custom
+nonce marker is needed.
 
-### Render simulated stream chunks
+The renderer emits escaped `nonce` attributes while generating HTML;
+it never reparses or rewrites finished HTML. Nested composed styles and adopted-mode
+inline SSR fallbacks receive the same request context. Invalid used request values
+produce `invalid-options` with no partial output and do not affect later renders.
+Request values never enter compiled artifacts or mutate shared programs.
 
-Streaming APIs return precomputed HTML chunks in memory. Joining the chunks
-matches the equivalent non-streamed render, while chunk boundaries are chosen
-around content bindings and custom elements. Stream rendering uses the same
-top-level preprocessing as normal rendering, including automatic escaping of
-FAST-like syntax inside `<code>` elements.
+Nonces must be nonempty without control characters. Supply them from trusted
+application request context. Applications own fresh unpredictable nonce generation
+and matching CSP headers.
+Preserved authored nonces must also be authorized by that policy.
+The options neither configure client-created styles nor perform stylesheet adoption
+or removal. Hydration binding counts do not change; inline `style` attributes
+and unescaped HTML bindings are not rewritten.
+See the [browser styling contract](../../packages/fast-build/README.md#browser-hydration-and-client-only-styles)
+for hydration ordering, client-only authorization and fallback retention.
+Runtime external URL resolution is deferred until its server/client contract is
+defined; static external stylesheet composition is unchanged.
+Recompile legacy schema-1/2 artifacts to enable automatic nonces. See the shared
+[migration index](../../packages/fast-build/docs/migration.md) for deployment compatibility.
+
+### Ownership and request boundaries
+
+Artifacts own immutable `Send + Sync` storage and can be cloned/shared across
+threads. Input bytes and the build-time locator may be dropped after loading.
+Static operands borrow immutable artifact storage during rendering; dataset
+overlays copy only where ownership is required.
+Each ordinary call validates, normalizes and copies state and returns an owned
+UTF-8 `String`. Errors are recoverable `NativeRenderError { code, message }`;
+failed calls return no partial HTML.
+
+Hydration marker assembly uses bounded direct writes and stack-sized numeric
+scratch rather than per-marker temporary strings. Complete-marker output checks
+preserve the configured byte limits and recoverable error behavior.
+
+Loading validates the artifact format, schema,
+operations and references directly while decoding the wire into typed native
+operations, without reconstructing an intermediate JSON IR. Unreachable data is
+still fully validated. Preparation retains only
+bodies reachable from entry and public host/shadow APIs; unused component DSD
+wrappers do not duplicate their shadow contents in the prepared plan.
+See the [native contract](../../packages/fast-build/docs/server-modules.md#native-rust-artifact-target)
+for state limits, execution budgets and deployment requirements.
+
+For fresh JSON requests, use `render_entry_json(json, options)` instead of
+`parse_render_state(json)` followed by `render_entry(&state, options)`. It builds
+owned validated state directly and renders without a second normalized copy:
 
 ```rust
-use microsoft_fast_build::{render_template, render_template_stream};
-
-let chunks = render_template_stream(
-    "<p>{{message}}</p>",
-    r#"{"message": "Hello"}"#,
-    None,
-)?;
-
-let html = render_template(
-    "<p>{{message}}</p>",
-    r#"{"message": "Hello"}"#,
-    None,
-)?;
-
-assert_eq!(chunks, vec!["<p>", "Hello", "</p>"]);
-assert_eq!(chunks.join(""), html);
-```
-
-Custom element streaming uses the `*_stream_with_locator` and
-`render_entry_*_stream_with_locator` APIs. For entry HTML, a custom element's
-opening tag chunk includes the complete Declarative Shadow DOM template; light
-DOM content follows in later chunks. Template host attributes declared on the
-inner `<template>` element are merged onto the streamed host opening tag with
-the same author-wins and client-only-attribute filtering rules as normal
-rendering.
-
----
-
-## Template Syntax
-
-### Content Bindings
-
-| Syntax | Description |
-|--------|-------------|
-| `{{expr}}` | HTML-escaped value from state |
-| `{{{expr}}}` | Raw (unescaped) HTML value from state |
-
-```html
-<h1>{{title}}</h1>
-<div>{{{richContent}}}</div>
-```
-
-### Single-Brace Passthrough
-
-Single-brace expressions (`{expr}`) are FAST client-side-only bindings (event handlers, attribute directives). They are **never** interpreted by the server renderer.
-
-In non-hydration rendering they pass through verbatim. When rendering **Declarative Shadow DOM** (inside a custom element's shadow template), client-side attribute directives — `f-ref`, `f-slotted`, `f-children` — are **stripped** from the HTML output, just like `@event` and `:property` bindings. The `data-fe` binding count still includes them so the FAST runtime can allocate the correct number of binding slots.
-
-```html
-<!-- Template source -->
-<slot f-slotted="{slottedNodes}"></slot>
-<video f-ref="{video}"></video>
-<ul f-children="{listItems}"></ul>
-
-<!-- Rendered output inside a shadow template — directive attributes are stripped -->
-<slot data-fe="1"></slot>
-<video data-fe="1"></video>
-<ul data-fe="1"></ul>
-```
-
-### Boolean Attribute Bindings — `?attr`
-
-The `?attr="{{expr}}"` syntax is a FAST convention for conditionally rendering a boolean HTML attribute. The renderer evaluates `expr` against the element's state:
-
-- **truthy** → the bare attribute name is emitted (e.g. `disabled`)
-- **falsy** → the attribute is omitted entirely
-
-```html
-<!-- Template -->
-<input type="checkbox" ?disabled="{{!isEnabled}}">
-<input ?disabled="{{activeGroup == currentGroup}}" type="button">
-
-<!-- Rendered — isEnabled: false (so !isEnabled is true) -->
-<input type="checkbox" disabled data-fe="1">
-
-<!-- Rendered — activeGroup !== currentGroup -->
-<input type="button" data-fe="1">
-```
-
-The `data-fe` marker is still emitted so the FAST client runtime knows to reconnect the binding during hydration.
-
-### Dataset Attribute Bindings — `dataset.propertyName`
-
-FAST elements follow the [MDN `HTMLElement.dataset`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/dataset) convention: camelCase property names (e.g. `dateOfBirth`) correspond to kebab-case `data-*` HTML attributes (e.g. `data-date-of-birth`).
-
-#### Passing `data-*` attributes to custom elements
-
-When a custom element receives `data-*` attributes, the renderer groups them under a nested `"dataset"` key in the child state so that `{{dataset.X}}` bindings in the shadow template resolve naturally:
-
-```html
-<!-- Entry HTML -->
-<test-el data-date-of-birth="{{dob}}"></test-el>
-
-<!-- Shadow template of test-el -->
-<div data-date-of-birth="{{dataset.dateOfBirth}}"></div>
-```
-
-With parent state `{"dob": "1990-01-01"}`, the shadow template receives child state `{"dataset": {"dateOfBirth": "1990-01-01"}}` and renders:
-
-```html
-<div data-date-of-birth="1990-01-01" data-fe="1"></div>
-```
-
-The `data-*` → `dataset.*` mapping uses the same camelCase conversion as the browser: `data-date-of-birth` → `dataset.dateOfBirth`.
-
-#### Using `{{dataset.X}}` bindings
-
-`{{dataset.X}}` is ordinary dot-notation: it reads `state["dataset"]["X"]`. The `dataset` key must be present in state, either from a `data-*` attribute on the enclosing custom element or from a state object you supply directly:
-
-```html
-<!-- Works when state = {"dataset": {"name": "Alice"}} -->
-<span>{{dataset.name}}</span>
-
-<!-- Works in f-when -->
-<f-when value="{{dataset.active}}">Active</f-when>
-```
-
-### ARIA Attribute Bindings — `ariaPropertyName`
-
-ARIA attributes follow the [Element ARIA reflection](https://developer.mozilla.org/en-US/docs/Web/API/Element#instance_properties_included_from_aria) convention: camelCase property names (e.g. `ariaDisabled`) correspond to `aria-*` HTML attributes (e.g. `aria-disabled`).
-
-#### Passing `aria-*` attributes to custom elements
-
-When a custom element receives `aria-*` attributes, the renderer converts them to their camelCase property name and stores them as top-level state keys using a static lookup table:
-
-```html
-<!-- Entry HTML -->
-<test-el aria-label="Close dialog" aria-disabled="true"></test-el>
-
-<!-- Shadow template of test-el -->
-<button aria-label="{{ariaLabel}}" aria-disabled="{{ariaDisabled}}">×</button>
-```
-
-The shadow template receives child state `{"ariaLabel": "Close dialog", "ariaDisabled": "true"}`.
-
-A lookup table is used instead of algorithmic conversion because ARIA attribute names do not place dashes at word boundaries — for example, `aria-valuenow` (not `aria-value-now`) maps to `ariaValueNow`.
-
-### HTML Attribute-to-Property Mappings
-
-Some HTML attributes have DOM property names that differ from their attribute names (e.g. `tabindex` → `tabIndex`, `readonly` → `readOnly`). When a custom element receives these attributes, the renderer converts them to their camelCase property name:
-
-```html
-<!-- Entry HTML -->
-<test-el tabindex="0" readonly="true"></test-el>
-
-<!-- Shadow template of test-el -->
-<input tabindex="{{tabIndex}}" readonly="{{readOnly}}">
-```
-
-The shadow template receives child state `{"tabIndex": "0", "readOnly": "true"}`.
-
-Only attributes where the property name differs are in the lookup table. Attributes like `disabled`, `title`, and `hidden` whose attribute and property names are identical pass through as-is.
-
-### Conditional Rendering — `<f-when>`
-
-```html
-<f-when value="{{isAdmin}}">Admin panel</f-when>
-<f-when value="{{!isGuest}}">Member content</f-when>
-<f-when value="{{status == 'active'}}">Active</f-when>
-<f-when value="{{count > 0}}">Has items</f-when>
-<f-when value="{{a || b}}">Either</f-when>
-<f-when value="{{a && b}}">Both</f-when>
-```
-
-Supported operators: `==`, `!=`, `>=`, `>`, `<=`, `<`, `||`, `&&`, `!`
-
-Operators can be chained — `&&` binds tighter than `||`, matching standard precedence:
-
-```html
-<f-when value="{{isAdmin && !isGuest && status == 'active'}}">Admin</f-when>
-<f-when value="{{a || b || c}}">Any of the above</f-when>
-<f-when value="{{isPublished || isAdmin && canPreview}}">Visible</f-when>
-```
-
-Right-hand operands can be string literals (`'foo'`), boolean literals (`true`/`false`), number literals (`42`), or other state references.
-
-When `value` is a bare reference (e.g. `{{items}}`), the value is coerced to a boolean using JavaScript semantics. Because the input state is JSON, users cannot provide `undefined` directly; however, missing state properties or unresolved paths behave like JavaScript `undefined` and are treated as falsy.
-
-| Type | Falsy | Truthy |
-|---|---|---|
-| `null` | always | — |
-| `boolean` | `false` | `true` |
-| `number` | `0`, `NaN` | any other |
-| `string` | `""` | any non-empty |
-| `array` | — | always (even `[]`) |
-| `object` | — | always (even `{}`) |
-
-### Array Iteration — `<f-repeat>`
-
-```html
-<ul>
-  <f-repeat value="{{item in items}}">
-    <li>{{item.name}} — {{title}}</li>
-  </f-repeat>
-</ul>
-```
-
-Inside `<f-repeat>`, `{{item}}` resolves to the current loop variable and `{{$index}}` resolves to the 0-based iteration index. Other bindings fall back to the root state (e.g. `{{title}}` above).
-If the list binding or dot path is missing, `<f-repeat>` treats it as an empty array and renders zero iterations. Present non-array values still return `RenderError::NotAnArray`.
-
-```html
-<f-repeat value="{{row in rows}}">
-  <tr data-index="{{$index}}">
-    <td>{{row.name}}</td>
-  </tr>
-</f-repeat>
-```
-
-### Nesting
-
-`<f-when>` and `<f-repeat>` can be nested arbitrarily:
-
-```html
-<f-when value="{{show}}">
-  <f-repeat value="{{row in rows}}">
-    <f-repeat value="{{cell in row.cells}}">
-      <span>{{cell}}</span>
-    </f-repeat>
-  </f-repeat>
-</f-when>
-```
-
-### Property Access, Array Indexing, and `.length`
-
-Dot-notation, numeric indices, and the special `.length` property on arrays are all supported:
-
-```html
-{{user.address.city}}
-{{list.0.name}}
-{{items.length}}
-```
-
-`{{items.length}}` resolves to the number of elements in the array. It can be used in both content bindings and `<f-when>` expressions:
-
-```html
-<f-when value="{{items.length > 0}}">
-  <p>{{items.length}} items found</p>
-</f-when>
-```
-
----
-
-## Custom Elements
-
-When given a `Locator`, the renderer detects custom elements (any tag whose name contains a hyphen, excluding `f-when`/`f-repeat`) and renders their corresponding HTML template files.
-
-### Setting up a Locator
-
-```rust
-use microsoft_fast_build::Locator;
-
-// From glob patterns — scans the filesystem
-let locator = Locator::from_patterns(&[
-    "./components/**/*.html",
-    "./templates/*.html",
-])?;
-
-// Or build manually (useful in tests)
-let mut locator = Locator::from_templates(std::collections::HashMap::new());
-locator.add_template("my-button", "<button>{{label}}</button>");
-```
-
-Glob patterns support `*` (any characters within one path segment), `**` (any number of segments), and `?` (any single character).
-
-> **Note:** `Locator::from_patterns` walks the filesystem recursively up to 50 directory levels deep and skips symlinks. Symlinked directories are never followed, guarding against cycles in the directory tree.
-
-### HTML File Format
-
-Template HTML files must wrap their content in an `<f-template>` element with a `name` attribute identifying the custom element, and an inner `<template>` element containing the template markup:
-
-```html
-<f-template name="my-button">
-    <template>
-        <button>{{label}}</button>
-    </template>
-</f-template>
-```
-
-A single file may contain multiple templates:
-
-```html
-<f-template name="my-header">
-    <template>
-        <header><h1>{{title}}</h1></header>
-    </template>
-</f-template>
-<f-template name="my-footer">
-    <template>
-        <footer>{{copyright}}</footer>
-    </template>
-</f-template>
-```
-
-If an `<f-template>` element is missing a `name` attribute, a warning is emitted to stderr and the template is ignored. The parser follows browser tag boundaries for the `<f-template>` and inner `<template>` wrappers, including ASCII whitespace before `>` in opening and closing tags.
-
-Any `shadowroot*` attributes on `<f-template>` are copied to the rendered Declarative Shadow DOM `<template>`. The renderer normalizes `shadowrootmode` and legacy `shadowroot` for compatibility: when neither has a non-empty value, it emits `shadowrootmode="open" shadowroot="open"`; when exactly one has a non-empty value, that value is mirrored to the other; when both have explicit non-empty values, both are preserved as authored, even if they conflict.
-
-### Composing CSS into an `<f-template>` — `compose_f_template_styles`
-
-`compose_f_template_styles` inserts a `<style>` element as the first child of an `<f-template>` definition's inner `<template>`, entirely in memory:
-
-```rust
-use microsoft_fast_build::compose_f_template_styles;
-
-let template_html = r#"
-    <f-template name="my-button">
-        <template>
-            <button>{{label}}</button>
-        </template>
-    </f-template>
-"#;
-
-let composed = compose_f_template_styles(
-    template_html,
-    ":host { display: inline-block; }",
-)?;
-// composed now has <style>:host { display: inline-block; }</style> as the
-// first child of the inner <template>, with every other byte preserved.
-```
-
-This has no filesystem requirement — `template_html` and `css` can come from any source (a build pipeline, a bundler plugin, generated CSS). The result is ordinary `<f-template>` source: write it to a file for `Locator::from_patterns` to discover, or pass it to `locator::parse_f_templates` directly.
-
-Validation:
-
-- `template_html` must contain exactly one `<f-template>` element, and that element must contain exactly one inner `<template>` element, or the call returns an error (`MissingFTemplate`, `MultipleFTemplates`, `MissingInnerTemplate`, `MultipleInnerTemplates`).
-- `css` must not contain a case-insensitive `</style` raw-text terminator sequence (e.g. `</style>`, `</STYLE >`, `</style/`) — this would prematurely close the inserted `<style>` element. Content like `content: "</stylesheet>"` is not affected, since `style` must be followed by whitespace, `/`, `>`, or end of string to count as a terminator.
-
-The WASM build exposes the same function as `compose_f_template_styles(templateHtml, css)`, throwing a JS error on any validation failure.
-
-### Rendering with a Locator
-
-```rust
-use microsoft_fast_build::{render_with_locator, render_template_with_locator, Locator};
-
-let locator = Locator::from_patterns(&["./components/**/*.html"])?;
-
-let html = render_template_with_locator(
-    r#"<my-button label="Submit"></my-button>"#,
-    r#"{"disabled": false}"#,
-    &locator,
+let html = program.render_entry_json(
+    r#"{"title":"Request-specific state"}"#,
+    &NativeRenderOptions::default(),
 )?;
 ```
 
-### Rendering entry HTML (root custom elements)
+`render_template_json`, `render_host_json` and `render_shadow_json` follow the
+same naming/argument order as their typed counterparts. JSON is parsed and fully
+validated on each call.
 
-When rendering the top-level **entry HTML** of a page, use `render_entry_with_locator` or `render_entry_template_with_locator`. Custom elements found at this level are treated as **root elements** — their opening-tag `{{binding}}` attributes are resolved (primitives kept, non-primitives stripped) rather than forwarded verbatim.
-
-All custom elements (root and nested) receive the full root state merged with their HTML attribute-derived state. Attribute-derived values take precedence over root state for overlapping keys. This gives every element access to the complete state tree without requiring explicit attribute bindings.
-
-```rust
-use microsoft_fast_build::{render_entry_with_locator, render_entry_template_with_locator, Locator};
-
-let locator = Locator::from_patterns(&["./components/**/*.html"])?;
-
-// Root custom elements (my-header, my-app) receive the full root state merged with
-// any per-element attributes. Their templates can reference any key in the state JSON directly.
-let html = render_entry_template_with_locator(
-    r#"{{heading}}<my-header></my-header><my-app planet="earth"></my-app>"#,
-    r#"{"heading": "Hello", "user": "Alice", "items": [{"name": "Item 1"}]}"#,
-    &locator,
-)?;
-// my-header's template can use {{user}}, {{heading}}, etc. directly.
-// my-app's template can use {{items}}, {{planet}}, etc. directly.
-```
-
-### State Propagation
-
-All custom elements — whether at the entry level or deeply nested — receive the current root state as a base for their child state. Per-element HTML attributes are overlaid on top, with attribute-derived values taking precedence over any matching root state keys.
-
-This means unbound state keys automatically propagate through the entire element tree. A child element can reference any state key from its ancestors without requiring explicit attribute bindings on every intermediate element:
-
-```html
-<!-- state.json: {"text": "Hello world"} -->
-
-<!-- my-el's template -->
-<f-template name="my-el">
-    <template>
-        {{text}}
-        <my-child-el></my-child-el>
-    </template>
-</f-template>
-
-<!-- my-child-el's template — {{text}} resolves automatically from propagated state -->
-<f-template name="my-child-el">
-    <template>
-        {{text}}
-    </template>
-</f-template>
-```
-
-Both `my-el` and `my-child-el` render "Hello world" — the state propagates through the element tree without any explicit bindings.
-
-#### Attribute handling on root elements
-
-Root custom elements (rendered via `render_entry_*`) have their opening-tag `{{binding}}` attributes resolved in the rendered HTML output:
-
-- **Primitive bindings** (`string`, `number`, `boolean`) — resolved and rendered with the resolved value. e.g. `text="{{message}}"` → `text="Hello world"`.
-- **Non-primitive bindings** (`array`, `object`, `null`) — stripped from the HTML output (the state is still available in the element's template via state propagation).
-- **Static attributes** (no binding syntax) — passed through unchanged.
-
-| Context | Child state source | `{{binding}}` attrs in rendered HTML |
-|---|---|---|
-| Root element in entry HTML (via `render_entry_*`) | Root state merged with element's own attrs | Resolved — primitives kept, non-primitives stripped |
-| Nested element inside a shadow template | Parent state merged with element's own attrs | Rendered (resolved) |
-| Element inside `f-repeat` or `f-when` (at any level) | Parent state merged with element's own attrs | Rendered (resolved) |
-
-```html
-<!-- Entry HTML — my-parent gets root state + its own attrs; label="Hello" rendered, list stripped -->
-<my-parent label="{{title}}" list="{{items}}" planet="earth"></my-parent>
-
-<!-- my-parent's template — my-child inherits parent state + gets its own attrs overlaid -->
-<my-child label="{{heading}}" :items="{{items}}"></my-child>
-```
-
-### Attribute → State Mapping
-
-Attributes on a custom element become the state passed to its template:
-
-| Attribute form | State entry |
-|---|---|
-| `disabled` (boolean, no value) | `{"disabled": true}` |
-| `label="Click me"` | `{"label": "Click me"}` |
-| `count="42"` | `{"count": "42"}` |
-| `items="{{items}}"` | `{"items": <value of items from parent state>}` (array, object, or any type) |
-| `:items="{{items}}"` | `{"items": <value of items from parent state>}` — same as above but **not rendered as an HTML attribute** |
-| `foo="{{bar}}"` | `{"foo": <value of bar from parent state>}` |
-| `selected-user-id="42"` | `{"selected-user-id": "42"}` (or `{"selectedUserId": "42"}` with `camelCase` strategy) |
-| `isEnabled="{{isEnabled}}"` | `{"isenabled": <resolved value>}` |
-| `data-date-of-birth="1990-01-01"` | `{"dataset": {"dateOfBirth": "1990-01-01"}}` |
-| `data-date-of-birth="{{dob}}"` | `{"dataset": {"dateOfBirth": <value of dob from parent state>}}` |
-| `aria-disabled="true"` | `{"ariaDisabled": "true"}` |
-| `aria-label="{{label}}"` | `{"ariaLabel": <value of label from parent state>}` |
-| `tabindex="0"` | `{"tabIndex": "0"}` |
-| `readonly="true"` | `{"readOnly": "true"}` |
-| `contenteditable="true"` | `{"contentEditable": "true"}` |
-| `:myProp="{{expr}}"` | `{"myprop": <resolved value>}` — **not rendered as an HTML attribute** |
-| `@click="{handler()}"` | *(skipped — client-side only)* |
-| `f-ref="{video}"` | *(skipped — client-side only)* |
-| `f-slotted="{nodes}"` | *(skipped — client-side only)* |
-| `f-children="{items}"` | *(skipped — client-side only)* |
-
-**HTML attribute keys are lowercased** — HTML attribute names are case-insensitive and browsers always store them lowercase. `isEnabled` becomes `isenabled`; hyphens are preserved so `selected-user-id` stays `selected-user-id`. Templates must reference the lowercase form. When the `attribute-name-strategy` configuration is set to `"camelCase"`, dashed attribute names that are not handled by specialized lookup tables (`data-*`, `aria-*`, HTML global attributes) are converted to camelCase instead: `selected-user-id` becomes `selectedUserId`, matching `{{selectedUserId}}` in the template. See the [Configuration](#configuration) section for details.
-
-**Attribute value coercion** — attribute values are resolved in this order:
-- No value (boolean attribute) → `true`
-- `"{{binding}}"` → resolved from parent state (any type: string, number, boolean, array, or object)
-- Value starting with `[` or `{` → parsed as a JSON array or object literal (e.g. `items='["a","b","c"]'`)
-- Anything else → `String` (e.g. `count="42"` yields `{"count": "42"}`; use `count="{{count}}"` to get a number)
-
-**Use `:prop="{{binding}}"` to pass arrays and objects from state without polluting HTML attributes** — the `:` prefix causes the attribute to be stripped from the rendered HTML while still forwarding the resolved value (which can be an array or object) into the child element's rendering state. Alternatively, JSON array or object literals can be inlined directly as attribute values (e.g. `items='["a","b","c"]'`), which is useful when the data is static and does not come from parent state.
-
-**`data-*` attributes** are always grouped under a nested `"dataset"` key. `data_attr_to_dataset_key` returns the full dot-notation path (e.g. `"dataset.dateOfBirth"`), which is split on `.` when building the nested state, making `{{dataset.X}}` bindings work naturally in shadow templates.
-
-**`aria-*` attributes** are converted to their camelCase ARIA property name (e.g. `aria-disabled` → `ariaDisabled`, `aria-valuenow` → `ariaValueNow`) using a static lookup table, following the [Element ARIA reflection](https://developer.mozilla.org/en-US/docs/Web/API/Element#instance_properties_included_from_aria) convention. Unrecognised `aria-*` attributes fall through to the default lowercased-key path.
-
-**HTML attributes with mismatched property names** (e.g. `tabindex` → `tabIndex`, `readonly` → `readOnly`, `contenteditable` → `contentEditable`) are converted to their camelCase DOM property name using a static lookup table. Only attributes where the property name differs are included — attributes like `disabled`, `title`, and `hidden` pass through as-is.
-
-**`@event` bindings and `f-ref`/`f-slotted`/`f-children` directives are skipped entirely** — not added to child state and removed from rendered HTML. They are resolved purely by the FAST client runtime. The `data-fe` binding count still includes them so the FAST runtime allocates the correct number of binding slots.
-
-### Output Format
-
-The renderer wraps the rendered template in Declarative Shadow DOM and adds the hydration attributes required by the FAST client runtime:
-
-```html
-<!-- Input -->
-<my-button label="Submit">light DOM</my-button>
-
-<!-- Output -->
-<my-button label="Submit">
-  <template shadowrootmode="open" shadowroot="open">
-    <button>Submit</button>
-  </template>
-  light DOM
-</my-button>
-```
-
-- `shadowrootmode="open"` — the standard declarative shadow DOM mode emitted by default.
-- `shadowroot="open"` — legacy declarative shadow DOM attribute for broader browser compatibility.
-- `shadowroot*` attributes declared on the source `<f-template>` are forwarded to the output `<template>`; `shadowrootmode` and `shadowroot` default to `open` when neither has a non-empty value, mirror when exactly one has a non-empty value, and are preserved as authored when both have explicit non-empty values.
-
-Custom elements that have no matching template in the locator are passed through verbatim.
-
----
-
-## Configuration
-
-The `RenderConfig` struct provides configuration options that control rendering behaviour. Pass `Some(&config)` to any render function, or `None` for defaults.
-
-### `attribute-name-strategy`
-
-Controls how HTML attribute names are mapped to state property names when building child state for custom elements.
-
-| Strategy | Behaviour | Example |
-|---|---|---|
-| `"none"` (default) | Attribute names are lowercased as-is. Dashes preserved. | `foo-bar` → `{{foo-bar}}` |
-| `"camelCase"` | Dashed attribute names are converted to camelCase. | `foo-bar` → `{{fooBar}}` |
-
-The `camelCase` strategy only applies to "plain" attributes. It does **not** affect:
-- `data-*` attributes (always use `dataset.*` grouping)
-- `aria-*` attributes (always use ARIA reflection lookup)
-- HTML global attributes with known property names (e.g. `tabindex` → `tabIndex`)
-- `:prop` property bindings (always lowercased)
-
-#### Rust API
+For unchanged state reused across calls, validate and copy once:
 
 ```rust
-use microsoft_fast_build::{RenderConfig, AttributeNameStrategy, render_template_with_locator};
+use microsoft_fast_build::{PreparedState, NativeRenderOptions};
 
-let config = RenderConfig::new()
-    .with_attribute_name_strategy(AttributeNameStrategy::CamelCase);
-
-let result = render_template_with_locator(
-    r#"<my-el foo-bar="hello"></my-el>"#,
-    r#"{}"#,
-    &locator,
-    Some(&config),
-)?;
-// In my-el's template, use {{fooBar}} instead of {{foo-bar}}
+let snapshot = PreparedState::from_json(r#"{"title":"Shared immutable state"}"#)?;
+let html = program.render_entry_prepared(&snapshot, &NativeRenderOptions::default())?;
 ```
 
-#### WASM / JavaScript API
+`PreparedState::new(&state)` copies typed input instead. All four render methods
+have `_prepared` counterparts. Snapshots are artifact-independent, `Send + Sync`
+and cheaply cloneable; dropping the final clone releases their owned memory.
+Execution limits reset per call. Use ordinary methods for changing request state;
+preparation allocates a retained copy.
+See [prepared-state ownership](../../packages/fast-build/docs/server-modules.md#prepared-state-snapshots).
 
-```javascript
-const html = render_entry_with_templates(
-    entry,
-    templatesJson,
-    stateJson,
-    "camelCase", // or "none"
-    false        // optional stream flag
-);
+The Node build-time `compileServerArtifact` API emits the same artifact bytes.
+The compiler emits one `server.artifact.json` envelope with format
+`fast-server-native`, schema 3, authored `inputs` and an executable `program`.
+Loading discards the build metadata before preparing runtime operations; request
+state is supplied separately. Published schema-1 and schema-2 programs remain loadable.
+For persisted asset reuse, use the npm package's `writeServerArtifact`, or implement
+application-owned persistence around Rust compilation. Matching embedded inputs
+skip compilation; deleting the artifact requires recompilation. The build cache
+does not independently verify a valid edited program against its authored source.
 
-const chunksJson = render_entry_with_templates(
-    entry,
-    templatesJson,
-    stateJson,
-    "camelCase",
-    true
-);
+## Template tooling
+
+`parse_f_templates` returns versioned bindings, source spans and host/shadow
+attributes. Construct a `Locator` with `from_metadata`, `from_templates` or
+`from_patterns` before compilation.
+`compose_f_template_styles` and `compose_f_template_styles_with_options` compose
+CSS in memory with original-source mapping. These APIs and authored slot analysis
+remain build-time tools and require no browser classes.
+
+### Authored slot declarations
+
+```rust
+use microsoft_fast_build::extract_template_slots;
+
+let source = "<f-template name=\"my-card\">\n    <template>\n        <slot name=\"title\"></slot>\n        <slot></slot>\n    </template>\n</f-template>";
+let slots = extract_template_slots(source, "my-card")?;
+assert_eq!(slots[0].name, "title");
+assert_eq!((slots[0].line, slots[0].column), (3, 9));
+assert_eq!(slots[1].name, "");
 ```
 
-Use `render_with_templates` for the original non-entry template-rendering semantics; use `render_entry_with_templates` for top-level entry HTML rendering. Passing `true` as the optional fifth argument switches `render_entry_with_templates` to stream mode and returns a JSON array string of HTML chunks; omitted or `false` returns normal HTML.
+The native API returns `Result<Vec<TemplateSlot>, RenderError>`; the WASM export
+`extract_template_slots(html, templateName)` returns the same array as JSON.
+`TemplateSlot` contains `name`, `line`, and `column`; the generated TypeScript
+declarations expose the same interface.
 
-Passing `"none"` or `""` as the strategy uses the default behaviour.
+Names are HTML-entity-decoded authored values, not evaluated bindings. Default
+slots have the empty name `""`. Declarations retain source order and duplicates.
+One-based lines/UTF-16 columns identify the opening `<` in the complete original
+HTML argument. Tabs count as one code unit, non-BMP characters as two, and CRLF
+as one line break (lone CR/LF also break). Extract from original source before
+style composition, code escaping, or rendering; transformed input cannot recover
+original-file coordinates.
 
----
+Selection requires a nonempty, case-sensitive decoded definition name, exactly
+one matching HTML `<f-template>`, and exactly one direct HTML `<template>` child.
+Comments, escaped markup, and slot-like text in attributes, scripts, styles, or
+RCDATA are not declarations.
+Only HTML slots count, including those at SVG/MathML HTML integration points.
 
-## Hydration Markers
+Nested ordinary templates and conditional/repeated bodies are inspected once
+per authored declaration without state evaluation. Nested component definitions
+and templates carrying `shadowrootmode` are separate
+authored scopes and are excluded, as are siblings and publisher markup outside
+the selected inner template. Declarative shadow roots are not attached.
 
-When a custom element's shadow template is rendered, the renderer emits **hydration markers** so the FAST client runtime can efficiently locate and patch DOM nodes without a full diff.
+A valid component with no slots returns an empty vector. Failures use
+`invalid-template-metadata` (empty selector/duplicate matching definitions),
+`missing-template`, `missing-inner-template`, or `multiple-inner-templates`.
+Located failures include the selected name and authored definition/second
+conflicting opening tag.
 
-### Content binding markers
+## Error handling
 
-Each `{{expr}}` or `{{{expr}}}` text binding is wrapped in data-free HTML comment markers:
+Compilation and template tooling return `RenderError`. Inspect `code()` instead
+of parsing its message; `location()` supplies optional one-based UTF-16
+line/column and highlight length, and `template_name()` identifies a separately
+supplied definition. `source_kind()` distinguishes authored HTML from separate
+CSS diagnostics. Use `kind()` when matching a source-annotated error variant.
+Compilation diagnoses malformed syntax even in unused definitions or skipped bodies.
 
-```html
-<!--fe:b-->Hello world<!--fe:/b-->
-```
+Artifact loading and native request execution return `NativeRenderError` with
+`code` and `message` fields, not compiler source coordinates. See the
+[native error and resource contract](../../packages/fast-build/docs/server-modules.md#compatibility-errors-and-memory).
 
-Markers carry no binding index or expression name. They are matched by string equality and paired using balanced depth counting.
+## Contributing
 
-### Attribute binding markers
+From the monorepo root, run `cargo test --manifest-path crates/microsoft-fast-build/Cargo.toml`.
+Rust tests compare typed, prepared and fresh-JSON native execution with frozen expected bytes. Node package tests exercise the actual addon, ownership and deployment.
 
-Elements with `{{expr}}` attribute values, `?attr="{{expr}}"` boolean bindings, or `{expr}` single-brace event/directive bindings receive a `data-fe="N"` marker attribute where `N` is the binding count. Client-only attributes (`@event`, `:property`, `f-ref`, `f-slotted`, `f-children`) are **stripped** from the HTML output but still counted in the marker:
+The `native-shadow-benchmark` example measures complete owned output through fresh
+JSON and prepared-state boundaries, with separate timing and allocator passes.
+See the [shadow-output experiment](../../packages/fast-build/docs/shadow-output-experiment.md)
+for isolated-source comparison commands, measurements and limitations.
 
-```html
-<!-- Template: <input type="{{type}}" disabled> -->
-<input type="checkbox" disabled data-fe="1">
+## Migration guidance
 
-<!-- Template: <input ?disabled="{{!isEnabled}}"> — isEnabled: false → disabled rendered -->
-<input disabled data-fe="1">
-
-<!-- Template: <input ?disabled="{{show}}"> — show: false → attribute omitted -->
-<input data-fe="1">
-
-<!-- Template: <button @click="{handleClick()}">Label</button> — @click stripped -->
-<button data-fe="1">Label</button>
-
-<!-- Template: <slot f-slotted="{nodes}"></slot> — f-slotted stripped -->
-<slot data-fe="1"></slot>
-
-<!-- Template: <video f-ref="{vid}" class="{{cls}}"> — f-ref stripped, 2 bindings -->
-<video class="my-video" data-fe="2">
-```
-
-`data-fe="N"` — `N` is the total number of attribute bindings on the element.
-
-### Scope boundaries
-
-Each custom element shadow, `<f-when>` body, and `<f-repeat>` item template gets its own scope with the binding index reset to 0. Scopes don't carry numeric IDs — markers are data-free and paired by balanced depth counting.
-
-### Directive markers
-
-```html
-<!-- f-when -->
-<!--fe:b-->
-  [inner content, or empty if condition is false]
-<!--fe:/b-->
-
-<!-- f-repeat with 2 items -->
-<!--fe:b-->
-<!--fe:r-->
-  [item 0 — binding index reset to 0 per item]
-<!--fe:/r-->
-<!--fe:r-->
-  [item 1 — binding index reset to 0 per item]
-<!--fe:/r-->
-<!--fe:/b-->
-```
-
-
-## Error Handling
-
-All render functions return `Result<String, RenderError>`. `RenderError` is an enum:
-
-| Variant | Triggered by |
-|---|---|
-| `UnclosedBinding` | `{{` with no closing `}}` |
-| `UnclosedUnescapedBinding` | `{{{` with no closing `}}}` |
-| `EmptyBinding` | `{{}}` — blank expression |
-| `MissingState` | Required directive state is absent; missing `<f-repeat>` lists render zero iterations instead |
-| `UnclosedDirective` | `<f-when>` / `<f-repeat>` with no matching close tag |
-| `MissingValueAttribute` | Directive missing `value="{{…}}"` attribute |
-| `InvalidRepeatExpression` | Repeat value not in `item in list` format |
-| `NotAnArray` | `<f-repeat>` binding resolves to a non-array value |
-| `DuplicateTemplate` | Two or more files contain an `<f-template>` with the same name attribute |
-| `TemplateReadError` | A matched template file could not be read |
-| `JsonParse` | Invalid JSON passed to `render_template` |
-| `MissingFTemplate` | `compose_f_template_styles` input has no `<f-template>` element |
-| `MultipleFTemplates` | `compose_f_template_styles` input has more than one `<f-template>` element |
-| `MissingInnerTemplate` | `compose_f_template_styles` input's `<f-template>` has no inner `<template>` element |
-| `MultipleInnerTemplates` | `compose_f_template_styles` input's `<f-template>` has more than one inner `<template>` element |
-| `UnsafeStyleContent` | `compose_f_template_styles` CSS contains a case-insensitive `</style` raw-text terminator |
-
-Every error message includes a description of the problem and a snippet of the template near the error site to aid debugging:
-
-```
-type error: '{{items}}' must resolve to a JSON array for use in <f-repeat> — template: "…<f-repeat value=\"{{item in items}}\">…"
-unclosed binding '{{name': no closing '}}' found to end the expression — template: "Hello {{name"
-duplicate template: element '<my-button>' is defined in multiple files: ./a/my-button.html, ./b/my-button.html
-```
-
----
-
-## Numeric Precision
-
-The hand-rolled JSON parser stores all numbers as `f64`. This means integers larger than 2^53 (9,007,199,254,740,992) lose precision, as is the case with standard JavaScript `number` values. For typical use cases (IDs, counts, display values) this is not a concern. If your state contains very large integers, represent them as strings and bind with `{{expr}}` accordingly.
+See the [migration index](../../packages/fast-build/docs/migration.md).

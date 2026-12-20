@@ -19,22 +19,28 @@ steps:
 
   - task: UseNode@1
     inputs:
-      version: "22.x"
+      version: "26.x"
     displayName: "Install Node.js"
 
   - task: Cache@2
     inputs:
-      key: 'npm | "$(Agent.OS)" | package-lock.json'
+      key: 'npm | "node26" | "$(Agent.OS)" | package-lock.json'
       restoreKeys: |
-        npm | "$(Agent.OS)"
+        npm | "node26" | "$(Agent.OS)"
       path: $(npm_config_cache)
     displayName: "Cache npm"
 
   - bash: |
       set -euo pipefail
-      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --target wasm32-unknown-unknown
+      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --component rustfmt --target wasm32-unknown-unknown
       echo "##vso[task.prependpath]$HOME/.cargo/bin"
     displayName: "Install Rust toolchain"
+
+  - bash: |
+      set -euo pipefail
+      cargo fmt --manifest-path crates/microsoft-fast-build/Cargo.toml -- --check
+      cargo fmt --manifest-path crates/microsoft-fast-convert/Cargo.toml -- --check
+    displayName: "Check Rust formatting"
 
   - script: |
       npm ci

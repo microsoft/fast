@@ -2,6 +2,616 @@
   "name": "@microsoft/fast-build",
   "entries": [
     {
+      "date": "Mon, 14 Dec 2026 18:02:21 GMT",
+      "version": "0.25.0",
+      "tag": "@microsoft/fast-build_v0.25.0",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "a33c2bbb16c2943ac32cf4b352a1bd815ec1ca4a",
+            "comment": "Preserve DOM event types and handler compatibility in converted TypeScript bindings."
+          }
+        ],
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "96da822be32146c8110637f9ae54ef292304dbcf",
+            "comment": "Add CEM-backed component metadata with type-contract refinement to FAST Convert."
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "1480c003f55a8035d4f06c6e47252b7ca3318107",
+            "comment": "Prepare FAST Build 0.24.1 release metadata."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Sun, 13 Dec 2026 03:28:09 GMT",
+      "version": "0.24.1",
+      "tag": "@microsoft/fast-build_v0.24.1",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "bd2b64dd9b5aa4fd2c37eba916a9b5f7d94d405b",
+            "comment": "Resolve explicit execution-context parent paths during server rendering and template conversion."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "b41e06c8aad045e84d36a02f0b03ca1f32792f10",
+            "comment": "Convert host-source bindings inside declarative repeats and preserve leading Unicode text."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "547a502bc1f7cbb90860a819adbbedad37aa9c60",
+            "comment": "Preserve client-only property bindings during server rendering and TypeScript conversion."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "280ecfdb07ac36b0dbb0c1899079a082053266fa",
+            "comment": "Support triple-brace content bindings in TypeScript template conversion."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "8d9bddff12488e83253902e7f03c64dcb34b07fe",
+            "comment": "Forward resolved composite attributes into child server state."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "1d86b0edc35f226bb7d2440fa11cb769f91672ad",
+            "comment": "Preserve null-safe declarative data lookup in converted templates."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "246b6d788afc8b4b4c15f77abf40cee74d83617a",
+            "comment": "Reject unsupported FAST directive casing with authored diagnostics."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "cc7d9f5c47f8cd36c9b1cd5fc7058db33f8bb2a6",
+            "comment": "Preserve declarative element filters when converting slotted and children directives to TypeScript."
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "429ac6942a242fbf57e490a3a89fc61f0dbd1fc3",
+            "comment": "Document the supported TypeScript conversion expression and path subset."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "ec342177754496f625bc8a4ceffec8978ab18a1e",
+            "comment": "Prepare FAST Build 0.24.0 release metadata."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Tue, 08 Dec 2026 23:41:36 GMT",
+      "version": "0.24.0",
+      "tag": "@microsoft/fast-build_v0.24.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "625875d00646eb6ddb60ecb3ba5dd1ed32e9558f",
+            "comment": "Add per-render style context for request-scoped nonces throughout compiled native rendering."
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "7e82d6e0f4354826d1dc15d84e420e0f62641c7a",
+            "comment": "Prepare release metadata and migration guidance for FAST Build 0.23.1."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Mon, 30 Nov 2026 21:44:27 GMT",
+      "version": "0.23.1",
+      "tag": "@microsoft/fast-build_v0.23.1",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "1c6f3eced1d797bf60107dd52207eee0716085d9",
+            "comment": "Reduce native plan allocations by sharing identical attribute variants."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "43b2e308949bb5bb57df990717a1f159a2666de9",
+            "comment": "Reduce repeated scanning of quote-free composite-attribute literals during native rendering."
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "05e57fe02fe1c75d901c8bd26246b2955ea0f641",
+            "comment": "Add separate native artifact loading, first-render and reusable-handle performance measurements."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "544a7306c5a5c93527a3c9398776ffb8aa654a73",
+            "comment": "Prepare release metadata and current-publish migration documentation."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Wed, 25 Nov 2026 06:23:44 GMT",
+      "version": "0.23.0",
+      "tag": "@microsoft/fast-build_v0.23.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "3656d25651f91f7148315115310659f626bb0ef9",
+            "comment": "Add shared component-source resolution and explicit component configuration for build and conversion."
+          }
+        ],
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "09ec1bc4390d7077cb10775f2988c881afbb9e78",
+            "comment": "Accelerate long escape-free text and attribute values during native rendering."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "76405ed045911e5cda11bbb80bbf12d771efea86",
+            "comment": "Avoid repeated large shadow allocations during native component assembly."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "05a31f8b355a3f7e899397d6bda522706f6d055b",
+            "comment": "Avoid redundant output-budget checks when appending preflighted hydration markers."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "f12f520c2b4908b61237e047d596fa9fcc127c93",
+            "comment": "Avoid a redundant validation traversal for unique-key native JSON state."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "2e2d21e5d9c6bd71a6920ef8d50c831413e7acf5",
+            "comment": "Reuse shared component property prefixes during native rendering."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "d6ee4695c8fb50830ca4f00c9d027ec71476e7d1",
+            "comment": "Size native component scopes using bounded distinct property-root counts."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "7c8ba1dd0d3e10a9c1aef1e4a87e3086807a8d47",
+            "comment": "Reuse shared path prefixes when rendering native composite attributes."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "33a157210925e9b2a70747ed408f95d2b759caa3",
+            "comment": "Avoid duplicate object-root lookups when resolving native render bindings."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "4c2d5007958161c950d8562596f43b5761c32bc7",
+            "comment": "Reuse resolved composite attribute bindings during native server rendering."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "0bbb7f04048f70926aa3cf978265fc634c50a539",
+            "comment": "Reduce per-component allocations during native server rendering."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Thu, 19 Nov 2026 03:56:48 GMT",
+      "version": "0.22.0",
+      "tag": "@microsoft/fast-build_v0.22.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "a6228b5bfb83ab82aad0db5223c905a88181e4b3",
+            "comment": "Supply prebuilt native renderers with automatic platform loading and explicit source-build overrides."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Wed, 18 Nov 2026 06:21:31 GMT",
+      "version": "0.21.0",
+      "tag": "@microsoft/fast-build_v0.21.0",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "9efeb3986dccc21ed6279e493264d67902c8eaf3",
+            "comment": "Avoid temporary hydration-marker strings during bounded native rendering without changing HTML or error behavior."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "e78c78c9212597c038b3878ba98e7eb306676c5b",
+            "comment": "Decode native artifacts directly into validated typed execution plans."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "264d3824a2edb6be2d0ffe2722b5db90a9a4591a",
+            "comment": "Avoid redundant native condition evaluation and static operand copies, and share component shadow tags."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "4ad07a7e4dfc0447f566959b38ebd09ecfb112b3",
+            "comment": "Avoid preparing unreachable native artifact bodies and remove redundant compiler collections and ownership wrappers."
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "4b8ec1689f3a279f12bbdf9b1528d9d639f145dd",
+            "comment": "Add reproducible nested-shadow benchmarks and resource-ordering regression coverage."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "0a3d28429597cdc082824aab699fe048709e1069",
+            "comment": "Add focused native rendering profiles and optional native stack sampling."
+          }
+        ],
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "057f002cabdfcbdb30ac1c0b9326fc659f1bf892",
+            "comment": "Require native server rendering with source-built Node hosting, single-file JSON artifacts containing authored inputs and compiled plans, and Buffer-only requests with constructor-fixed options."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "d6f6c60252a437737a83c53ecd210927df887808",
+            "comment": "Omit redundant legacy shadowroot aliases in newly compiled standard DSD output while preserving all other markup and retained artifact bytes."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Tue, 17 Nov 2026 07:11:45 GMT",
+      "version": "0.20.0",
+      "tag": "@microsoft/fast-build_v0.20.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "ca4424d55e335ad0be72aeae9b89124e39c2e120",
+            "comment": "Reuse persistent entry modules during CLI builds before parsing unchanged ordered authored sources, retaining caller-owned module bytes independently of request state and rendering options."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "b068de5f8e6bad3552d95f006a03830229524c5e",
+            "comment": "Add explicit fresh JSON render methods with full-graph validation to semantic server modules while preserving object and prepared-state APIs."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "f2d14955712eef07349fc1b7fd7139ddaa33db01",
+            "comment": "Prepare component assignments and composite attributes at module load to avoid per-render intermediates while preserving existing server assets."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "02a85f5e65c6508bb98faa4c595e7d46a7bb126e",
+            "comment": "Prepare immutable typed native operations and numeric references while preserving existing artifact schemas, rendering APIs and managed asset reuse."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "82feae5a52dfedee620ae6e3e5f51e164b3af76d",
+            "comment": "Borrow native repeat and component state and add fully validated fresh JSON rendering without redundant state copies."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Mon, 16 Nov 2026 04:58:49 GMT",
+      "version": "0.19.0",
+      "tag": "@microsoft/fast-build_v0.19.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "8987d290d4542031f13d82db08fc4c237ea48f7f",
+            "comment": "Render stable semantic template plans with named operation fields and single component template references in fast-server-js and fast-server-native formats, and reuse persisted server assets until authored template inputs change."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "735ac1d8de759e8f5f97b300e656ebd02e79ef15",
+            "comment": "Write native attribute and scalar values directly into bounded request-local output while preserving exact HTML and recoverable errors."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Sat, 14 Nov 2026 05:37:38 GMT",
+      "version": "0.18.0",
+      "tag": "@microsoft/fast-build_v0.18.0",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "994a9f0ee322f58666ff054cacff082774747555",
+            "comment": "Qualify server benchmark input and output boundaries and browser hydration."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "761bbfc829c596dc49d477d3e58268aac6ac0348",
+            "comment": "Separate cold, warm and delivery timings in the server benchmark and add optional CPU profiles."
+          }
+        ],
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "4c9eb13be8561ff473bd578632ba98590f1bf61b",
+            "comment": "Add immutable prepared-state snapshots for repeated JavaScript and native Rust rendering."
+          }
+        ],
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "93f5d0f6c9f4ef8070dc83507c5d35fa9730767e",
+            "comment": "Reduce server rendering allocations when escaping HTML output."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "5dc3aab8156a8e54a0547200561f5d126fcf50f8",
+            "comment": "Compile path and lexical alias access plans and reuse request-local repeat frames."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "4c2d586286d581d4f1c2189f5821c74fbda48c3e",
+            "comment": "Reduce generated code and rendering work for static template markup."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "56c4c3a958362945dca537dd8f229ccba64a0992",
+            "comment": "Reduce generated server code for repeated component shapes with instance-specific attributes."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Thu, 12 Nov 2026 07:56:25 GMT",
+      "version": "0.17.0",
+      "tag": "@microsoft/fast-build_v0.17.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "ff8b082aa66298ee66aac391d87ca21c40b334a4",
+            "comment": "Introduce an API-breaking prerelease migration to shared server instructions for JavaScript and native Rust: replace source-rendering and prepared APIs, require JSON-shaped state, and regenerate artifacts with the deployed compiler."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Wed, 11 Nov 2026 04:24:47 GMT",
+      "version": "0.16.0",
+      "tag": "@microsoft/fast-build_v0.16.0",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "59c074544aa20b99d5b15774b05777e875a89f03",
+            "comment": "Harden cross-platform fixture paths and asynchronous error tests."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Tue, 10 Nov 2026 21:34:48 GMT",
+      "version": "0.16.0",
+      "tag": "@microsoft/fast-build_v0.16.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "078c6ddb6d646e9b1eb0b4013a0385a8b5f93b65",
+            "comment": "Add reusable render plans and portable, storage-neutral prepared templates with incremental preparation, bounded shared caching, snapshot retirement, selective DSD loading, and shadow fragments."
+          }
+        ],
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "78ebe3b794e877f183ebbc5683a72177e757ae1d",
+            "comment": "Reduce rendering allocations by borrowing inherited component state and repeat values."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Mon, 02 Nov 2026 18:49:44 GMT",
+      "version": "0.15.0",
+      "tag": "@microsoft/fast-build_v0.15.0",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "4be355ca16bb4fdf5b440671b704cc7add426171",
+            "comment": "Document the dependency-free package policy and exemptions for development, peer, and optional dependencies."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "1d0ba188764c422101fb21141d36eb8addf654b4",
+            "comment": "Clarify FAST Build integration with existing backends and WebUI rendering through the fast_v3 plugin."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Fri, 23 Oct 2026 03:53:29 GMT",
+      "version": "0.15.0",
+      "tag": "@microsoft/fast-build_v0.15.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "dbffc161610a8a579534d90fa46adc633298f306",
+            "comment": "Add inline and external stylesheet composition with generated fallback identities and original-source mapping, and preserve CSS as raw text."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "bdad11bda248cb02d56d6e4882c02fbd439b600a",
+            "comment": "Expose authored slot declarations and original source locations through native and WebAssembly APIs."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Tue, 20 Oct 2026 19:01:10 GMT",
+      "version": "0.14.0",
+      "tag": "@microsoft/fast-build_v0.14.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "118f053280264c3f075def6b280ee74f21c882b9",
+            "comment": "Add structured error codes and authored HTML locations to build and conversion failures."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "c986a5b8550f9067ff0acf06830f162841d068bf",
+            "comment": "Expose authored UTF-16 source spans for each binding occurrence in parsed template metadata."
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "c4013349a5914759dba9dc070f0617ebcaa4ec63",
+            "comment": "Document that bindings and FAST directive markup inside HTML comments are unsupported."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Wed, 14 Oct 2026 02:56:20 GMT",
+      "version": "0.13.0",
+      "tag": "@microsoft/fast-build_v0.13.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "fb55a8b887edc12f0cd48f9249d5f8c6cd0bcb53",
+            "comment": "Add nullable and boolean attribute semantics, typed converter exports, shadow-root fragments, and versioned binding metadata for plugin integrations."
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "078774949c41844847147241c6106ac12eb6bb92",
+            "comment": "Add opt-in native allocation profiling and renderer allocation baselines."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "8b9c524f3a6a7544919588e708c4ad0c98a8197b",
+            "comment": "Document remaining renderer workload profiles and reproducible profiling commands."
+          }
+        ],
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "a58548a5cec9f4508fd46693f9ec63443e07b0b6",
+            "comment": "Improve renderer discovery performance for adjacent elements while preserving rendered HTML and hydration markers."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Fri, 09 Oct 2026 21:33:43 GMT",
+      "version": "0.12.0",
+      "tag": "@microsoft/fast-build_v0.12.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "4c20475a4d2284175ba30c8aec74b66ddc181444",
+            "comment": "Add fast convert --syntax=webui-framework-prerelease, which converts FAST's declarative syntax into the Microsoft WebUI Framework's own declarative runtime syntax: it transfers Shadow/Light DOM attributes from the outer <f-template> onto the inner <template>, requires a braced f-ref (converted to w-ref), and rewrites FAST's $e event argument to e. Unsupported f-slotted/f-children directives are stripped from the output with a printed warning instead of being preserved verbatim, and $c event context errors. convert_template/convert_template_with_options (Rust, WASM, and the fast convert CLI) now also report these warnings alongside the converted output. The existing webui-prerelease and fast-v3-ts targets are unchanged."
+          },
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-build",
+            "commit": "c31cde075f64a8b108d426a11e0b54f2ebb3a82d",
+            "comment": "Add a markers_v2 option for emitting FAST Element 2.x indexed hydration markers."
+          }
+        ]
+      }
+    },
+    {
       "date": "Thu, 01 Oct 2026 05:10:34 GMT",
       "version": "0.11.0",
       "tag": "@microsoft/fast-build_v0.11.0",

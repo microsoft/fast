@@ -1,542 +1,445 @@
-# Design — microsoft-fast-build
-
-This document explains how the crate works internally: the data flow, the key data structures, and the design decisions behind each module.
-
----
-
-## High-level overview
-
-The crate takes a **FAST declarative HTML template** (a string) and an optional **JSON state object** and produces static HTML or precomputed HTML stream chunks. Public no-state entry points treat omitted state exactly like an empty object (`{}`). Rendering happens in a single recursive pass — no AST is built, no DOM is constructed. The template string is scanned byte-by-byte, literal regions are copied verbatim, and directives / bindings are resolved and replaced.
-
-```
-render_template(template, state_str)
-        │
-        ▼
-   json::parse(state_str)          ← hand-rolled JSON parser → JsonValue
-        │
-        ▼
-  renderer::render(template, root) ─────────────────────────────────────┐
-        │                                                                │
-        ▼                                                                │
-  node::render_node(template, root, loop_vars, locator, hydration?)     │
-        │                                                                │
-        ├─ [hydration mode] scan HTML opening tags for attr bindings     │
-        │        └─ inject data-fe="N" attribute markers                 │
-        │                                                                │
-        ├─ scan forward: next_directive()                                │
-        │        │                                                       │
-        │        ├─ TripleBrace  → content::render_triple_brace()       │
-        │        ├─ DoubleBrace  → content::render_double_brace()       │
-        │        ├─ When         → directive::render_when()  ───────────┘ (recurse)
-        │        ├─ Repeat       → directive::render_repeat() ──────────┘ (recurse per item)
-        │        └─ CustomElement→ directive::render_custom_element() ──┘ (recurse with fresh HydrationScope)
-        │
-        └─ Append literal prefix + resolved chunk → output string
-```
-
----
-
-## Module map
-
-| Module | Role |
-|--------|------|
-| `lib.rs` | Public API surface — render functions, stream render functions, `pub use` re-exports, and config types |
-| `renderer.rs` | Thin entry points converting the public API into `render_node` or `stream_node` calls. All entry points preprocess the top-level `template` string through `escape_code_sample_elements` before either path so `{`/`}` characters (and the angle brackets of FAST directive tags such as `<f-when>` / `<f-repeat>`) inside any `<code>` element are entity-escaped before binding/directive scanning |
-| `node.rs` | The main rendering loop — scans for directives, handles attribute bindings in hydration mode |
-| `streaming.rs` | Simulated streaming loop — mirrors `node.rs` and returns non-empty HTML chunks |
-| `directive.rs` | `Directive` enum, `next_directive` scanner, and all directive renderers |
-| `content.rs` | `{{expr}}` and `{{{expr}}}` binding renderers, `html_escape` |
-| `attribute.rs` | Low-level HTML/attribute string parsing utilities + hydration attribute helpers; `strip_client_only_attrs` (shadow-DOM tags and nested element opening tags) |
-| `attribute_lookup.rs` | Static lookup tables mapping ARIA and HTML attribute names to their DOM property names |
-| `config.rs` | `RenderConfig` struct and `AttributeNameStrategy` enum — rendering configuration options |
-| `context.rs` | State value resolution: dot-path access, loop-variable scoping |
-| `expression.rs` | Boolean expression evaluator for `<f-when value="{{…}}">` |
-| `hydration.rs` | `HydrationScope` — binding index tracking and data-free marker generation per template scope |
-| `json.rs` | Hand-rolled JSON parser producing `JsonValue` |
-| `locator.rs` | `Locator` struct — maps element names to template strings; glob scanner; `<f-template>` parser. Stored template bodies are first run through `escape_code_sample_elements` so `{`/`}` characters and the angle brackets of FAST directive tags (`<f-when>`, `<f-repeat>`) inside `<code>` elements are entity-escaped and therefore not interpreted as binding delimiters or directives. Also captures the inner `<template>` element's attributes as **host attributes** for propagation onto the rendered host element opening tag. |
-| `code_escape.rs` | `escape_code_sample_elements` — auto-escape preprocessor used by both `renderer.rs` and `locator.rs`. Walks the HTML and, inside every `<code>` element (including nested ones and attribute values of descendants), replaces `{` → `&#123;` and `}` → `&#125;` so that binding-like syntax in code samples renders literally. Additionally rewrites the `<` / `>` of every FAST directive tag (`<f-when>`, `</f-when>`, `<f-repeat>`, `</f-repeat>`) it finds inside `<code>` as `&lt;` / `&gt;`, so authors can write directives literally without manual entity escaping; tag-name matching is case-insensitive. Real HTML elements (`<button>`) and custom elements (`<my-widget>`) inside `<code>` keep their angle brackets and continue to render as live DOM elements. The brace half of the escape mirrors the JavaScript-side `escapeBracesInCodeElements` in `@microsoft/fast-html`; the directive-tag angle escape is server-only because the DOM serializer re-encodes `<`/`>` in text content so the client never sees a raw directive tag inside `<code>`. Modeled on Microsoft WebUI's `webui-press` markdown renderer, which auto-escapes the same characters inside code spans and code fences |
-| `error.rs` | `RenderError` enum with `Display` impl and helpers |
-| `f_template.rs` | `compose_f_template_styles` — in-memory insertion of a `<style>` element into an `<f-template>` definition's inner `<template>`, with no filesystem requirement |
-| `wasm.rs` | WASM bindings (`#[cfg(target_arch = "wasm32")]`) — exposes `render`, `render_with_templates`, `render_entry_with_templates`, `parse_f_templates`, `compose_f_template_styles`, and `escape_code_samples` (a stand-alone wrapper around `escape_code_sample_elements` for build-time tooling that injects raw author HTML — for example `<f-template>` definitions — into a rendered page outside the normal `render_*` pipeline) to JavaScript |
-
----
-
-## The rendering loop — `node.rs`
-
-`render_node` is the core of the crate. It is called recursively for nested directives and custom element templates. Its signature:
-
-```
-fn render_node(template, root, loop_vars, locator, hydration: Option<&mut HydrationScope>, is_entry: bool, config: &RenderConfig) → Result<String>
-```
-
-The `is_entry` flag distinguishes two rendering contexts for **opening-tag attribute handling**:
-
-- **`is_entry: true`** — the template is the top-level entry HTML. Custom elements found at this level (root custom elements) have their opening-tag `{{binding}}` attributes resolved to primitive values (stripping non-primitives). No `data-fe` marker is added.
-- **`is_entry: false`** — the template is a shadow template, a directive body, or a repeat item. Custom elements found here have their `{{binding}}` attributes resolved and a `data-fe` marker injected when inside a parent hydration scope.
-
-**Child state** is built the same way regardless of `is_entry`: the current root state is always used as a base, with per-element attributes overlaid on top. This ensures all unbound state keys propagate through to every descendant custom element automatically.
-
-`renderer::render_entry_with_locator` sets `is_entry: true`; `renderer::render_with_locator` sets `is_entry: false`. All recursive calls from `render_when`, `render_repeat_items`, and `render_custom_element` (for shadow templates) always use `is_entry: false`.
-
-The loop works like a cursor:
-
-1. **Hydration tag scan** (when `hydration` is `Some`): before each directive, scan for any plain HTML opening tags in the literal region that precede the directive position. For each such tag, detect `{{expr}}` and `{expr}` attribute bindings, allocate binding indices, resolve `{{expr}}` values, and inject a `data-fe="N"` attribute. This step advances `pos` past each processed tag so those tags' `{{expr}}` bindings are not re-encountered as content directives.
-2. Call `next_directive(template, pos, locator)` to find the earliest interesting position ahead.
-3. If nothing is found, append `template[pos..]` to output and break.
-4. Otherwise, append the literal text from `pos` up to the directive's start.
-5. Dispatch the directive to the appropriate handler (returns `(chunk, next_pos)`). In hydration mode, content bindings (`{{expr}}`, `{{{expr}}}`) are wrapped in `<!--fe:b-->VALUE<!--fe:/b-->` markers.
-6. Append `chunk` and advance `pos` to `next_pos`.
-7. Repeat.
-
-All handlers return `Result<(String, usize), RenderError>`. The `usize` is the byte position in the original template that the handler consumed up to — the cursor's next position.
-
----
-
-## Simulated streaming — `streaming.rs`
-
-`stream_node` mirrors the recursive rendering loop in `node.rs`, but returns
-`Vec<String>` instead of a single `String`. Streaming is simulated: every chunk
-is prepared in memory before the API returns. The invariant is that
-`chunks.join("")` matches the equivalent non-streamed render, including the
-same top-level `escape_code_sample_elements` preprocessing performed by
-`renderer.rs`.
-
-The streaming loop flushes literal HTML before each content binding or custom
-element, omits empty chunks, and resolves attribute bindings while the complete
-opening tag is still in the current chunk. This prevents streamed consumers from
-receiving a partial tag.
-
-Custom elements are split conservatively:
-
-1. The opening tag is rendered with any attribute bindings resolved.
-2. The full Declarative Shadow DOM `<template>` is rendered into the same
-   opening chunk.
-3. Light DOM children are streamed recursively.
-4. The custom element closing tag is appended to the final light DOM chunk, or
-   to the opening chunk when the element has no children.
-
-The shadow template itself is not streamed independently. Keeping it with the
-opening tag ensures custom element constructors can discover Declarative Shadow
-DOM as soon as the element is parsed.
-
-Streaming custom-element rendering uses the same directive helpers as the
-non-streamed path: child state is built from root state plus author attributes,
-the host opening tag is produced by `build_element_open_tag`, and inner
-`<template>` host attributes are merged with `merge_template_host_attrs`.
-Author attributes still win, client-only host attributes are skipped, and
-template-host bindings resolve against the child state.
-
----
-
-## Finding the next directive — `directive::next_directive`
-
-`next_directive` finds the **earliest** of five possible directives starting from a given position:
-
-- `{{{` — triple-brace unescaped binding
-- `{{` — double-brace escaped binding (shadowed if `{{{` starts at the same position)
-- `<f-when` — conditional directive
-- `<f-repeat` — repeat directive
-- a custom element tag known to the `Locator`
-
-It returns a `Directive` enum value carrying the byte position, or `None` if nothing is found.
-
-### Single-brace passthrough
-
-FAST uses single-brace expressions (`{handler()}`) for client-side-only bindings (event handlers, attribute directives). In most rendering contexts these pass through the server renderer **unchanged** — `next_directive` skips over them so their `}` characters do not accidentally close a `{{binding}}`.
-
-The problem is that a single-brace expression may contain `}}` inside it (e.g. `{handler({key: val})}`) which would be misread as the closing delimiter of a `{{binding}}`.
-
-`next_directive` handles this with a loop:
-
-1. Find the earliest single `{` that is **not** the start of `{{` or `{{{`.
-2. Find the earliest binding/directive position.
-3. If the single `{` comes before any binding, skip past the entire single-brace expression (respecting nesting and quoted strings) and repeat.
-4. Only return a directive when there is no single `{` preceding it.
-
-The skip logic lives in `attribute::find_single_brace` and `attribute::skip_single_brace_expr`. `skip_single_brace_expr` tracks brace depth and skips quoted strings so inner `}` characters are not mistakenly treated as closing braces.
-
-### Attribute directive stripping in Declarative Shadow DOM
-
-Attribute directives — `f-ref="{expr}"`, `f-slotted="{expr}"`, `f-children="{expr}"` — use single-brace syntax and are **client-side only**. When rendering a custom element's shadow DOM template (where hydration is always active), `attribute::strip_client_only_attrs` removes these attributes from the output HTML, exactly as it removes `@event` and `:property` bindings. The `data-fe` binding count still includes them so the FAST runtime allocates the correct binding slots.
-
----
-
-## Content bindings — `content.rs`
-
-Both binders share the same structure: find the opening delimiter, find the closing delimiter, trim and validate the expression, resolve it from state, and return the rendered value plus the new cursor position.
-
-### `render_double_brace` (`{{expr}}`)
-- Resolves the expression via `context::resolve_value`.
-- Passes the result through `html_escape` before appending.
-- HTML escapes: `&`, `<`, `>`, `"`, `'`.
-
-### `render_triple_brace` (`{{{expr}}}`)
-- Same resolution, but skips HTML escaping — used for injecting raw HTML.
-
-Both return `RenderError::EmptyBinding` for blank expressions and `RenderError::UnclosedBinding`/`UnclosedUnescapedBinding` if no closing delimiter is found. If the expression does not resolve in state, the content binding renders an empty string.
-
----
-
-## State resolution — `context.rs`
-
-`resolve_value(expr, root, loop_vars)` resolves an expression string to an `Option<JsonValue>`.
-
-**Resolution order:**
-1. Scan `loop_vars` in reverse (innermost scope first). If the expression matches a variable name exactly, return its value.
-2. If the expression is `varname.prop.path`, and `varname` matches a loop variable, apply `get_nested_property` to the loop variable's value with the remaining path.
-3. Fall back to `get_nested_property(root, expr)`.
-
-`get_nested_property` walks a dot-separated path through `JsonValue::Object` and `JsonValue::Array` nodes. Numeric path segments (e.g. `list.0`) are used as array indices. The implementation traverses the tree via references and only clones the final leaf value — no intermediate sub-trees are cloned. The one exception is the synthesised `length` value for arrays, which is returned early as an owned `JsonValue::Number` only when `length` is the final segment (for example, `items.length`). Additional segments after `length` do not resolve and return `None` (for example, `items.length.foo`).
-
-Callers decide how to handle unresolved values:
-- Content bindings (`{{expr}}` / `{{{expr}}}`) render an empty string.
-- HTML attribute bindings omit the entire attribute.
-- `<f-repeat>` treats a missing list binding as an empty array and renders zero iterations; present non-array values return `RenderError::NotAnArray`.
-- `<f-when>` evaluates a missing binding as falsy.
-
-### Loop variable scoping
-
-`loop_vars` is a `Vec<(String, JsonValue)>`. Each `<f-repeat>` iteration pushes one entry. Because `resolve_value` scans in reverse, the innermost repeat's variable shadows outer ones. Root state is always accessible for any key that is not shadowed.
-
----
-
-## Conditional rendering — `<f-when>`
-
-`render_when` in `directive.rs`:
-
-1. Calls `attribute::extract_directive_content` to find the inner HTML and the position after `</f-when>`.
-2. Calls `attribute::extract_directive_expr` to extract the expression from `value="{{…}}"`.
-3. Calls `expression::evaluate(expr, root, loop_vars)`.
-4. If true: recursively calls `render_node` on the inner HTML.
-5. If false: returns an empty string.
-
----
-
-## Expression evaluation — `expression.rs`
-
-`evaluate(expr, root, loop_vars) → bool` uses a recursive descent strategy without building a parse tree.
-
-**Precedence (lowest to highest):**
-1. `||` — found first, splits into left/right and short-circuits.
-2. `&&` — found second, splits into left/right and short-circuits.
-3. Comparison: `>=`, `<=`, `==`, `!=`, `>`, `<` — matched in that order to avoid `>` matching `>=`.
-4. Unary `!` — prefix negation.
-5. Bare identifier — truthy check via `JsonValue::is_truthy`.
-
-Because `||` is sought before `&&`, the recursive split on `||` runs first. Each sub-expression is then re-evaluated, where `&&` is split next. This means `&&` binds tighter than `||` — matching standard operator precedence. Chaining (`a && b && c`, `a || b || c`) works naturally through the same recursion.
-
-**`find_binary_op`** does a simple left-to-right byte scan — the first occurrence of `||` or `&&` is the split point. This gives left-associativity.
-
-**`find_comparison_op`** adds one guard: when matching single-char `<` or `>`, it checks that the next character is not `=` so it does not match the first character of `<=` / `>=`.
-
----
-
-## Array iteration — `<f-repeat>`
-
-`render_repeat` in `directive.rs`:
-
-1. Extracts inner HTML and end position (same as `render_when`).
-2. Parses `value="{{item in items}}"` with `parse_repeat_expr` — expects exactly three whitespace-separated tokens where the middle is `"in"`.
-3. Resolves the list expression. Missing values are treated as an empty array. Present non-array values return `RenderError::NotAnArray`.
-4. For each item in the array, pushes `(var_name, item)` onto a new `loop_vars` vec and calls `render_node` on the inner template.
-5. Uses `Iterator::collect::<Result<String, _>>()` to short-circuit on the first error in any iteration.
-
----
-
-## Nested directives — `attribute::extract_directive_content`
-
-To correctly find the closing `</f-when>` or `</f-repeat>` for a directive, `extract_directive_content` tracks nesting depth:
-
-- Start at depth 1 (for the outer opening tag).
-- Scan forward for the next opening tag of the same name **or** the next closing tag.
-- An opening tag increments depth; a closing tag decrements it.
-- Return when depth reaches 0.
-
-This handles arbitrarily deep nesting of the same directive type.
-
----
-
-## Custom elements — `directive.rs` + `attribute.rs`
-
-A custom element is any opening tag whose name contains a hyphen, excluding `f-when` and `f-repeat` (`attribute::is_custom_element`). The renderer only acts on custom elements that have a matching template in the `Locator`.
-
-### `render_custom_element`
-
-1. **Locate the tag boundary** — `find_tag_end` finds the `>` that closes the opening tag, respecting quoted attribute values.
-2. **Detect self-closing** — if the character before `>` (ignoring whitespace) is `/`, the element is self-closing. The output always uses non-self-closing form.
-3. **Parse attributes** — `parse_element_attributes` walks the opening tag string and extracts `(name, Option<value>)` pairs.
-4. **Build child state** — the child state always starts with the **current root state** as a base, then per-element HTML attributes are resolved and overlaid on top (attribute-derived values take precedence). This ensures all unbound state keys propagate through to every descendant custom element automatically — a child element can reference any state key from its ancestors without requiring explicit attribute bindings. As an optimisation, when the element has no state-relevant attributes (only `@event`, `?bool`, or directive attributes), the root state is passed through by reference without cloning.
-   - Attributes starting with `@` (event handlers) or named `f-ref`, `f-slotted`, `f-children` (attribute directives) are **skipped** — all are resolved entirely by the FAST client runtime and have no meaning in server-side rendering state.
-   - Attributes starting with `:` (property bindings) are **stripped from rendered HTML** but their resolved value **is added to the child state** under the lowercased property name (without the `:` prefix). This lets structured data (arrays, objects) be passed to the SSR template without appearing as a visible HTML attribute.
-   - **HTML attribute keys are lowercased** — HTML attribute names are case-insensitive and browsers always store them lowercase. `isEnabled` becomes `isenabled`; hyphens are preserved: `selected-user-id` stays `selected-user-id`. When the `attribute-name-strategy` is set to `"camelCase"`, dashed attribute names that are not handled by specialized lookup tables are converted to camelCase instead: `selected-user-id` becomes `selectedUserId`.
-   - `data-*` attributes (e.g. `data-date-of-birth`) are **grouped under a nested `"dataset"` key** using the `attribute::data_attr_to_dataset_key` helper, which returns the full dot-notation path (`data-date-of-birth` → `"dataset.dateOfBirth"`). The caller splits on `.` and inserts into the nested map. This means `{{dataset.dateOfBirth}}` in the shadow template resolves via ordinary dot-notation.
-   - `aria-*` attributes (e.g. `aria-disabled`) are **converted to their camelCase ARIA property name** using the `attribute_lookup::aria_attr_to_property_key` lookup table (`aria-disabled` → `ariaDisabled`, `aria-valuenow` → `ariaValueNow`). This follows the [ARIA reflection](https://developer.mozilla.org/en-US/docs/Web/API/Element#instance_properties_included_from_aria) convention on `Element`. A static lookup table is used instead of algorithmic conversion because ARIA attribute names do not place dashes at word boundaries (e.g. `aria-valuenow`, not `aria-value-now`). Templates reference the camelCase form: `{{ariaDisabled}}`.
-   - HTML attributes whose property name differs from the attribute name (e.g. `tabindex` → `tabIndex`, `readonly` → `readOnly`) are **converted to their camelCase DOM property name** using the `attribute_lookup::html_attr_to_property_key` lookup table. Attributes whose names already match (e.g. `disabled`, `title`) are not in the table and pass through as-is.
-   - No value (boolean attribute) → `Bool(true)`
-   - `"{{binding}}"` → resolve from parent state (can be any `JsonValue` type, including arrays and objects); if the binding is missing, the child-state value becomes `JsonValue::Null`, which displays as empty content
-   - Value starting with `[` or `{` → parsed as a JSON array or object literal (e.g. `items='["a","b","c"]'` or `config='{"key":"val"}'`). If parsing fails the value falls back to `String`.
-   - Anything else → `String` (plain literal values like `count="42"` are strings; use `count="{{count}}"` to resolve from parent state as a number)
-5. **Render the shadow template** by calling `render_node` recursively with the child state as root and a **fresh `HydrationScope`** (always active). The `Locator` is threaded through so nested custom elements are expanded too.
-6. **Extract light DOM children** via `extract_directive_content` (reuses the same nesting-aware scanner as directives).
-7. **Build the outer opening tag** via `build_element_open_tag`, which handles attribute resolution and optionally injects hydration markers. The behaviour differs by context:
-   - **Root custom elements** (`is_entry: true`): handled by `build_entry_element_open_tag`. `{{binding}}` attribute values are resolved from the root state:
-     - **Primitives** (`String`, `Number`, `Bool`) — rendered with the resolved value (HTML-escaped). e.g. `text="{{message}}"` → `text="Hello world"`.
-     - **Non-primitives** (`Array`, `Object`, `Null`) and missing values — stripped. Arrays and objects cannot be meaningfully represented as HTML attribute values; the state is available directly in the element's template via state propagation. Because of this, same-name non-primitive bindings like `list="{{list}}"` are redundant in entry HTML and can be omitted — state propagation provides the value automatically.
-     - **Static attributes** (no binding syntax, e.g. `id="main"`) — passed through unchanged.
-     - **Client-only attrs** (`@event`, `:prop`, attribute directives) — stripped as usual.
-     - No `data-fe` marker is added — root elements at entry level have no parent hydration scope.
-   - **Nested custom elements** (`is_entry: false`): `strip_client_only_attrs` removes client-only attrs after binding resolution. If the element carries `{{expr}}` or `{expr}` attribute bindings and is inside a parent hydration scope, those bindings are counted and `data-fe="N"` is injected.
-8. **Template host attribute propagation.** Attributes declared on the inner `<template>` element of the source `<f-template>` are merged onto the rendered host opening tag built in step 7. `merge_template_host_attrs` (in `directive.rs`) splices the surviving attributes in just before the closing `>`, resolving any bindings against `child_root` — the same child state used to render the shadow template (the root state with the host element's HTML attributes overlaid).
-   - **Client-only attrs are skipped**: any template host attr whose name starts with `@` (event) or `:` (property binding), or whose lowercased name is `f-ref`, `f-slotted`, or `f-children`, is dropped — none of these have any meaning on a server-rendered host element.
-   - **Author attributes win.** Attributes already present on the host element opening tag (the author markup) are preserved verbatim. Template host attrs whose lowercased name matches an existing author attribute are skipped. For `?name="{{expr}}"` template attrs, the dedupe key is the bare `name` (without the leading `?`).
-   - **Static `name="value"`** → emitted verbatim with the value HTML-escaped. **Static boolean `name`** (no `=`) → emitted bare.
-   - **`name="{{expr}}"`** → resolved against `child_root`. `String` / `Number` / `Bool` values are emitted as `name="value"` (HTML-escaped); `Array` / `Object` / `Null` and missing values are stripped.
-   - **`?name="{{expr}}"`** → evaluated as a boolean against `child_root`; the bare `name` (without the leading `?`) is emitted when truthy and skipped when falsy.
-   - Applies to **both** root entry-level custom elements (`is_entry: true`) and nested custom elements (`is_entry: false`).
-   - **No `data-fe` hydration marker is allocated** for propagated template host attrs — they are static or initial-render-only attributes on the host element, not client-side bindings.
-
-   *Worked example.* Given the template
-   ```html
-   <f-template name="my-el">
-       <template tabindex="0" ?disabled="{{isDisabled}}">…</template>
-   </f-template>
-   ```
-   the author markup `<my-el disabled></my-el>` and state `{"isDisabled": false}` render as
-   ```html
-   <my-el disabled tabindex="0">…</my-el>
-   ```
-   — the author's `disabled` is preserved verbatim, the template's `?disabled` is dropped by the dedupe rule, and `tabindex="0"` is appended.
-9. **Strip client-only binding attributes** (`@attr` event bindings, `:attr` property bindings, and `f-ref`/`f-slotted`/`f-children` attribute directives) from all tags inside the rendered shadow template. `:attr` bindings contribute to child state in step 4 but are still removed from the rendered HTML — they are resolved by the FAST client runtime. The `data-fe` binding count is preserved — these bindings are still counted so the FAST client runtime allocates the correct number of binding slots.
-10. **Emit Declarative Shadow DOM** with hydration attributes:
-   ```html
-   <my-button label="Hi">
-     <template shadowrootmode="open" shadowroot="open">[shadow DOM]</template>
-     [light DOM children]
-   </my-button>
-   ```
-   The `<template>` receives any `shadowroot*` attributes declared on the source `<f-template>`. The renderer normalizes `shadowrootmode` and legacy `shadowroot` for compatibility: when neither has a non-empty value, it emits `shadowrootmode="open" shadowroot="open"`; when exactly one has a non-empty value, that value is mirrored to the other; when both have explicit non-empty values, both are preserved as authored, even if they conflict.
-
-   When a nested element has attribute bindings (`{{expr}}` or `{expr}` values) and is being rendered inside another element's shadow (i.e., `parent_hydration` is `Some`), those bindings are counted, `data-fe="N"` is added to the element's opening tag, and the binding indices are allocated from the parent scope.
-
-Note: `is_entry` controls only opening-tag attribute handling. Child state is always built using the current root state as a base with per-element attributes overlaid on top, regardless of the `is_entry` flag.
-
-If a custom element has no matching template, it is left in place by `next_directive` (which only returns `CustomElement` for tags in the locator).
-
----
-
-## Configuration — `config.rs`
-
-The `RenderConfig` struct holds configuration options that affect rendering behaviour. It is threaded through the rendering pipeline from the public API entry points down to `render_node` and the directive renderers.
-
-### `attribute-name-strategy`
-
-Controls how HTML attribute names are mapped to state property names when building child state for custom elements. Two strategies are available:
-
-| Strategy | Behaviour | Example |
-|----------|-----------|---------|
-| `"camelCase"` (default) | Dashed attribute names are converted to camelCase. | `foo-bar` → `fooBar` → `{{fooBar}}` |
-| `"none"` | Attribute names are lowercased as-is. Dashes are preserved. | `foo-bar` → `foo-bar` → `{{foo-bar}}` |
-
-The `camelCase` strategy only applies to attributes that are **not** already handled by a specialized conversion:
-
-- `data-*` attributes always use the `dataset.*` grouping with camelCase (MDN convention), regardless of the strategy.
-- `aria-*` attributes always use the ARIA reflection lookup table (e.g. `aria-valuenow` → `ariaValueNow`), regardless of the strategy.
-- HTML global attributes with known property name differences (e.g. `tabindex` → `tabIndex`) always use the lookup table, regardless of the strategy.
-- `:prop` property bindings are always lowercased, regardless of the strategy.
-
-This means the strategy only affects "plain" custom element attributes like `selected-user-id`, `show-details`, or `foo-bar`.
-
-### API
-
-All render functions accept `config: Option<&RenderConfig>` as their last parameter. Pass `None` for defaults, or `Some(&config)` for custom configuration:
-
-- `render(template, state, config)`
-- `render_without_state(template, config)`
-- `render_template(template, state_str, config)`
-- `render_template_without_state(template, config)`
-- `render_template_stream(template, state_str, config)`
-- `render_template_stream_without_state(template, config)`
-- `render_stream(template, state, config)`
-- `render_stream_without_state(template, config)`
-- `render_with_locator(template, state, locator, config)`
-- `render_with_locator_without_state(template, locator, config)`
-- `render_stream_with_locator(template, state, locator, config)`
-- `render_stream_with_locator_without_state(template, locator, config)`
-- `render_template_with_locator(template, state_str, locator, config)`
-- `render_template_with_locator_without_state(template, locator, config)`
-- `render_template_stream_with_locator(template, state_str, locator, config)`
-- `render_template_stream_with_locator_without_state(template, locator, config)`
-- `render_entry_with_locator(template, state, locator, config)`
-- `render_entry_with_locator_without_state(template, locator, config)`
-- `render_entry_stream_with_locator(template, state, locator, config)`
-- `render_entry_stream_with_locator_without_state(template, locator, config)`
-- `render_entry_template_with_locator(template, state_str, locator, config)`
-- `render_entry_template_with_locator_without_state(template, locator, config)`
-- `render_entry_template_stream_with_locator(template, state_str, locator, config)`
-- `render_entry_template_stream_with_locator_without_state(template, locator, config)`
-
-The streaming APIs return `Result<Vec<String>, RenderError>` and otherwise use the same configuration and state semantics as their non-streaming equivalents. The `*_without_state` APIs render with an empty object root state. In WASM, the state parameter is optional for `render`, `render_with_templates`, and `render_entry_with_templates`; omitted state also uses an empty object. The template-rendering WASM exports accept an `attribute_name_strategy` string parameter (`""`, `"none"`, or `"camelCase"`), and `render_entry_with_templates` accepts an optional fifth `stream` boolean:
-
-- `render_with_templates(entry, templates_json, state?, attribute_name_strategy?)`
-- `render_entry_with_templates(entry, templates_json, state?, attribute_name_strategy?, stream?)`
-
----
-
-## Hydration markers — `hydration.rs`
-
-When rendering a custom element's shadow DOM, the renderer tracks **binding indices** and emits **data-free markers** so the FAST client runtime can efficiently locate and patch DOM nodes during hydration.
-
-### Scopes
-
-A **template scope** is a `HydrationScope` that carries a single field:
-- `binding_idx: usize` — the next binding index to allocate (increments for each binding in this scope)
-
-Scope boundaries are:
-| Context | Scope |
+# Design - microsoft-fast-build
+
+## Compilation pipeline
+
+Node tools locate authored files with the
+[shared component-source contract](../../packages/fast-build/docs/component-sources/DESIGN.md).
+Filesystem discovery and output paths stay outside this crate's string/locator APIs.
+
+Trusted authored HTML and a finite named `Locator` registry are build inputs.
+`server_ir::lower` preprocesses code samples, scans structural instructions and
+eagerly lowers every body. `compile_server_artifact` serializes UTF-8 JSON
+`fast-server-native` semantic schema 3 and validates it through the native loader.
+The wire representation is separate from private lowering and execution.
+One compiler and one Rust executor serve native Rust and Node hosts.
+
+`node.rs` is the synchronous Buffer-only JSON Node-API transport, enabled by
+`node-host` on non-WASM targets. It delegates to fresh JSON methods without
+re-converting state or duplicating execution. Programs own fixed constructor
+policy; optional per-call style values remain request-local. Counters reset per
+request and napi-rs owns output Buffer finalization.
+Rust-only/WASM builds do not enable the feature. The npm repository build also
+builds the local Node addon. The npm facade resolves exact-version optional
+platform packages by default, with explicit addon paths for custom provisioning.
+Distribution and source-build details live in the
+[Node hosting guide](../../packages/fast-build/docs/native-node-host.md).
+
+## Modules
+
+| Module | Responsibility |
 |---|---|
-| Custom element shadow template | Fresh `HydrationScope` (binding_idx = 0) |
-| `f-when` truthy body | Fresh `HydrationScope` (binding_idx reset to 0) |
-| `f-repeat` item template | Fresh `HydrationScope` per item (binding_idx reset to 0) |
+| `server_ir.rs` | Shared lowering: executable bodies, resolved attributes, paths, condition opcodes and symbolic component references |
+| `server_ir/styles.rs` | Isolated style-tag nonce lowering and literal-context exclusion |
+| `server_plan.rs` | Stable tagged wire encoding |
+| `native.rs` | Validated immutable artifact loading, native request execution, typed options and errors |
+| `native/plan.rs` | Validated wire-to-execution decoding, numeric reference resolution and typed native operations |
+| `native/context.rs` | Explicit execution-context traversal and parent-source data lookup |
+| `plan.rs` | Structural cursor, source ranges, parsed tags/conditions/repeats |
+| `directive.rs` | Forward event scanner, repeat grammar, static DSD serialization |
+| `expression.rs` | Operator scanning for compile-time condition lowering |
+| `attribute.rs` | HTML attribute parsing, stripping, binding counts and naming |
+| `attribute_lookup.rs` | ARIA/global attribute-to-property mapping tables |
+| `content.rs` | Compile-time HTML escaping |
+| `locator.rs` | Authored/escaped definitions, metadata and glob scanning |
+| `json.rs` | Build-time template metadata and static JSON literal parsing |
+| `code_escape.rs` | Literal code-sample preprocessing and source rebasing |
+| `binding_metadata.rs` | Descriptive bindings, scopes and UTF-16 source spans |
+| `f_template.rs` | In-memory stylesheet composition and provenance |
+| `template_input.rs` | Whole-publisher selection, explicit identity/placeholder edits, UTF-16 provenance |
+| `template_slots.rs` | Authored slot discovery |
+| `error.rs` | Structured compiler/tooling diagnostics |
+| `wasm.rs` | Compiler, parsing, composition, escaping and slot tooling exports |
 
-Scopes carry no numeric ID. Markers are data-free and paired by balanced depth counting.
+`prepare_template_input` uses the existing HTML tokenizer and code-sample masking
+to select a complete publisher without interpreting attributes, comments, raw
+text, or code samples as stylesheet placeholders. It validates source identity
+before applying only an explicit outer-name mapping and optional unique standalone
+text-binding deletion. Unselected bindings and descendant names remain literal.
+`PreparedTemplateInput::map_location` uses the selected source offset, original
+UTF-16 edit ranges, and shared locator content offset to rebase conversion and
+registry-content diagnostics inside Rust. It shares coordinate validation with
+stylesheet composition. The WASM mapping function repeats pure preparation only
+on the error path, avoiding a retained WASM handle or a separate JS mapping engine.
+Filesystem/package resolution and stylesheet delivery remain outside the crate.
 
-### Content binding markers
+## Lowering and emission
 
-When `hydration` is `Some`, `render_node` wraps each `{{expr}}` / `{{{expr}}}` result:
+Definitions and all nested bodies compile eagerly, including unused definitions
+and skipped branches. Errors retain authored UTF-16 locations and definition
+names through nested lowering and code-sample preprocessing.
+Structural nesting is limited to 128. Symbolic registry references permit finite
+conditional cycles without recursive code expansion. Shared lowered bodies are
+interned and encoded once with opaque deterministic names.
+Lowering consumes structural cursor instructions directly. The locator owns its
+private definitions directly and caches each definition's DSD markup in place.
 
-```
-<!--fe:b-->VALUE<!--fe:/b-->
-```
+The wire contains literal writes, segmented paths, typed values, conditions,
+repeats and template/component references. Literal markup is output data, never
+reparsed; repeat expression text is diagnostic-only.
+Adjacent invariant tags/literals coalesce only when hydrated output is identical.
+Dynamic attributes, whitespace differences, host semantics and marker counts
+retain executable operations.
 
-The markers are data-free and paired by balanced depth counting. The sequential
-factory pointer on the client derives factory-to-node mappings from DFS traversal
-order.
+The style-specific lowering hook lives in `server_ir/styles.rs`, separate from
+ordinary attribute lowering, component host/default resolution and DSD generation.
+It consumes ordinary tag recipes and source context, never component resolution.
+Build-time composition in `f_template.rs` injects CSS before compilation or
+conversion; it does not supply request nonces. Converter output and DSD metadata
+need no nonce-specific resolution path. The per-render style context explicitly
+opts into nonce emission without adding a separate compiler configuration.
+The style hook excludes comments, code samples, raw-text and RCDATA content,
+including `iframe`, `xmp`, `noembed` and `noframes`. `plaintext` excludes the entire
+remaining source, including apparent closing tags. These exclusions affect only
+nonce lowering, not the shared scanner's existing binding behavior.
 
-### Attribute binding markers
+Style elements lower to schema-3 request-attribute
+operations. Style tags retain optional nonce emission rather than coalescing into
+invariant literal writes. A supplied request nonce fills missing nonce attributes;
+existing emitted nonces remain unchanged, including bound values. Omitted bound
+nonce attributes can use the request fallback. Without a request nonce, existing
+serialization stays unchanged. Nonce operations do not add hydration bindings.
+Execution resolves `NativeRenderOptions.style.nonce` separately from component
+state, escaping values through bounded writes. Invalid used values fail with
+`invalid-options`; no request values enter immutable artifact storage.
+Dynamic authored nonce recipes remain at their original attribute positions,
+wrapped in `style-nonce` operations. The attribute-list executor records whether
+they emitted bytes, then skips the trailing request nonce operation if so.
+Recipes run once; this neither parses serialized attributes nor rewrites output.
+Nonce values are nonempty without controls.
+Trusted nonce generation, CSP headers and browser style attachment/handoff remain
+application responsibilities. Composed inline SSR fallback styles follow the same
+nonce path as authored styles across the component tree.
+The loader supports schemas 1, 2 and 3, with request attributes restricted to 3.
 
-Plain HTML opening tags in the literal regions are scanned by `attribute::find_next_plain_html_tag` **before** `next_directive` processes them. For each tag that has `{{expr}}` (double-brace) or `{expr}` (single-brace) attribute values:
+Components reference a complete DSD template with optional ordered host-default
+metadata. The native loader derives host wrappers and resolves symbolic names
+into private indices. Metadata expansion is bounded to 64 MiB.
+The shared DSD serializer uses nonempty authored `shadowrootmode`, defaulting
+to `"open"`; other attributes retain their original serialization.
+Only semantic wire changes require a schema revision, not compiler builds or
+private execution-layout changes.
 
-1. `count_tag_attribute_bindings` counts both types.
-2. The scope's `binding_idx` is advanced by the total count.
-3. `resolve_attribute_bindings_in_tag` resolves each attribute binding:
-   - `?attr="{{expr}}"` — **boolean binding**: `expr` is evaluated as a boolean. If truthy, the bare attribute name (without `?`) is emitted; if falsy, the attribute is omitted entirely. The `extract_bool_attr_prefix` helper detects this pattern by checking whether the output accumulated so far ends with `?name="`.
-   - `attr="{{expr}}"` — **value binding**: `expr` is resolved to a string and HTML-escaped. If `expr` is missing, the entire attribute is omitted, though the hydration binding count still includes it.
-   - `attr="{expr}"` — **single-brace binding**: left unchanged (client-side only).
-4. `inject_count_marker` inserts `data-fe="N"` before the closing `>` of the tag.
+### Native artifact execution
 
-This atomic tag processing ensures that the `{{expr}}` attribute values are never seen as content directives by the main loop — `pos` advances past the entire tag before the directive scanner runs again.
+`CompiledArtifact::load` parses the artifact envelope, not authored HTML. It
+requires a supported format/schema,
+then decodes semantic wire fields directly into typed execution operations while
+validating every opcode, operand shape, static value, component reference and
+body index, including unreachable bodies. It does not reconstruct an intermediate
+JSON IR or traverse that graph in a separate validation pass. Unknown fields/opcodes
+and invalid references fail. JSON nesting is bounded by the deserializer; semantic
+decoding also bounds condition/static-value nesting, derived bodies/operations and
+metadata expansion. The compiler checks emitted native artifacts through this
+loader before returning them.
 
-### Dataset bindings — `attribute::data_attr_to_dataset_key`
+After complete eager decoding and validation, `native/plan.rs` walks typed body
+references iteratively from the entry and every publicly selectable component
+host/shadow root. It retains only reachable bodies and compacts their numeric
+indices. Calls, conditional/repeat bodies and element light DOM retain their
+references regardless of request state or DSD selection. Complete component DSD
+templates are retained only when executable references reach them; otherwise the
+derived shadow interiors suffice. Malformed unreachable data still fails full
+validation before pruning.
 
-FAST elements follow the [MDN `HTMLElement.dataset`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/dataset) convention: a camelCase property (e.g. `dateOfBirth`) corresponds to a kebab-case `data-*` HTML attribute (e.g. `data-date-of-birth`).
+Prepared operations, attributes, conditions and operands use immutable enums.
+Tag plain/hydrated attributes and host entry/ordinary attributes retain one decoded
+list when their wire values are identical. The primary is fully validated before
+comparison; differing alternatives are decoded independently. An absent alternate
+borrows the primary slice during execution, including synthesized public hosts.
+This sharing is local to each pair, without interning or reference-counted lists.
+Body references remain numeric;
+symbolic element references resolve once to component vector indices. Public
+named-host/shadow calls use a lookup map whose names share `Arc<str>` storage with
+the component table. Paths retain their exact object keys plus predecoded optional
+array indices; repeat aliases remain prepared string prefixes for the existing
+request-local loop machinery. Request-time dispatch does not inspect JSON fields
+or decode static values. Large enum variants are boxed to avoid inflating literal
+and body records. Elements reuse their resolved component's DSD opening and
+canonical closing tags rather than formatting a closing tag per rendered host.
 
-When building child state for a custom element (step 4 of `render_custom_element`), any attribute whose name starts with `data-` is routed into a nested `"dataset"` object rather than a top-level key:
+The parsed JSON graph is dropped after preparation. Decoded static `JsonValue`
+operands borrow immutable artifact storage during evaluation. Loaded native
+artifacts are execution-only.
+Native plans retain no emission-only static numeric spellings.
+Load peak memory includes transient wire JSON and typed bodies before pruning. Retained
+memory includes vectors/boxes, prepared paths, static values and the component-name
+lookup, not raw-plus-typed instruction graphs. These tradeoffs require measurement;
+no dispatch speedup or memory saving is assumed. Supported `fast-server-native`
+semantic schemas 1 and 2 load with no compiler-build key. Schema 2 contains
+canonical authored `inputs` plus a compiled `program`. Loading validates the build
+metadata shape, discards it before program decoding and retains only execution data.
+Build metadata increases artifact/read/parse size and peak loading memory, not
+request-time dispatch. Schema 1 uses the same program decoder.
 
-```
-data-date-of-birth="1990-01-01"  →  state["dataset"]["dateOfBirth"] = "1990-01-01"
-```
+Artifacts are immutable owned `Arc` storage (`Send + Sync`), independent of input
+bytes and compiler/locator lifetime. Request-local native frames, repeat aliases,
+DSD selection and hydration counters never enter the artifact. Typed `JsonValue`
+input is validated/normalized and copied per ordinary request; this is not a zero-copy
+memory claim. Parent overlays retain own-property masking, nulls and dataset
+siblings. Comparison, decimal number display and hydration-marker semantics preserve frozen output contracts.
+All four APIs return owned complete strings or recoverable `NativeRenderError`.
+No JavaScript engine or HTML/expression parsing is involved in loading/rendering.
 
-`attribute::data_attr_to_dataset_key` returns the full dot-notation path: `"data-date-of-birth"` → `"dataset.dateOfBirth"`. The caller in `render_custom_element` splits on the first `.` (`"dataset"` / `"dateOfBirth"`) and inserts the value into the nested `"dataset"` map. Shadow templates can then use `{{dataset.dateOfBirth}}` which resolves via ordinary dot-notation (`state["dataset"]["dateOfBirth"]`).
+`PreparedState::new` uses that same normalizer once; `from_json` reuses the bounded
+JSON parser. Private `Arc<JsonValue>` storage owns the immutable result and is
+`Send + Sync`, cloneable and artifact-independent. Four `render_*_prepared`
+methods borrow its root through the existing executor. Normal calls still
+normalize/copy before execution. State depth/node checks happen during
+preparation; body depth, step and output budgets reset and apply on every render.
+Dropping the last snapshot clone frees it; no serialization or cross-version
+handle interchange is provided.
 
-The `dataset.` portion of the binding expression is nothing special to `resolve_value` — it is plain two-level dot-notation that traverses the nested `"dataset"` object built by the attribute mapper.
+Native lookups return `Cow<JsonValue>`: existing values borrow request storage;
+synthetic array lengths need owned values, while static operands borrow artifact storage.
+Object-root lookup probes the first key once, then traverses its value. A present
+root key masks parent fallback even when a descendant is missing or null;
+only absent root keys continue to enclosing frames.
+`$c.parent` selects the immediate enclosing repeat source; `parentContext` walks
+execution contexts rather than JSON keys. Host parent-data paths preserve own
+overrides and null masking without materializing host objects. Context paths bypass
+ordinary JSON-prefix reuse. Positioning fields match the default non-positioning
+declarative repeat contexts; event objects and whole execution contexts remain
+client-only.
+Compilation validates FAST directive casing before source scanning/lowering,
+including registered template bodies. Validation preserves ordinary HTML/SVG
+names and skips comments, raw-text and RCDATA bodies; it reports authored
+locations instead of normalizing spelling.
+String display borrows strings. Repeats borrow collections/items and link
+stack-local alias/index frames to their enclosing frame, reusing the artifact's
+alias path without copying names or outer loop payloads. Recursive scopes are
+bounded by the existing body-depth limit; no reference escapes execution.
+Component frames borrow their parent base and direct property operands. Up to four
+property overrides use fixed inline storage; larger scopes use a lazily allocated
+request-local map. Repeated names replace earlier values in either representation.
+Validated elements prepare distinct property-root counts independently for both
+name strategies, using bounded stack storage. Counts saturate at 16. Grouped
+dataset fields and colliding names count once, so up to four roots remain inline
+regardless of the number of authored properties. Larger scopes reserve the bounded
+count only on first insertion; further distinct roots grow the map normally.
+Own-null properties, including missing bound operands, mask parent fallback.
+Client-only single-brace property paths are omitted during lowering, rather than
+becoming literal child-state overrides. Double-brace property operands and
+existing static JSON operands retain their server-state behavior.
+Composite property values have a separate validated interpolation recipe. They
+resolve against the incoming frame and loop aliases before child scopes reset;
+the resulting string is escaped only when its child sink renders. Missing/null
+segments mask the property, and intermediate allocation obeys the output budget.
+Elements also prepare a byte-sized common-prefix length for their path operands;
+static operands do not participate. Execution resolves a reusable prefix once
+against the incoming frame and uses its borrowed value for each property suffix.
+All enclosing loop aliases are checked: longer overlapping aliases and prefixes
+outside the byte range retain independent full-path resolution. Any owned
+synthetic prefix value lives through the child frame's shadow/default rendering.
+Property step charges and own-null overrides remain unchanged.
+Override names borrow immutable artifact metadata rather than copying per host.
+Dataset transformations use copy-on-write for the merged object only; they never
+mutate borrowed request values. Shadows/defaults reset loop scope; caller light
+DOM keeps its original scope. Artifact storage is not changed by this mechanism.
 
-### ARIA attribute bindings — `attribute_lookup::aria_attr_to_property_key`
+Logical conditions short-circuit pure operand evaluation. Complete state/artifact
+validation still precedes execution, and skipped condition operands do not alter
+execution-step accounting or body evaluation/error ordering.
 
-ARIA attributes follow the [Element ARIA reflection](https://developer.mozilla.org/en-US/docs/Web/API/Element#instance_properties_included_from_aria) convention: a camelCase property (e.g. `ariaDisabled`) corresponds to an `aria-*` HTML attribute (e.g. `aria-disabled`).
+Four `render_*_json` methods parse fresh owned request state and pass it directly
+to that same executor. A serde visitor builds `JsonValue` directly, normalizing
+finite binary64 numbers with exact round trips and normalizing negative zero, without an intermediate `serde_json::Value`,
+map conversion, normalized clone or `Arc` snapshot. Active visitors accumulate
+fixed-size depth/value metadata, saturating just beyond the state limits.
+Unique-key requests check that aggregate only after complete parsing, avoiding a
+second tree traversal. Any decoded duplicate key, including in a nested object,
+uses the nonallocating final-tree validator instead. Replacement is detected from
+the existing map insertion result without another key probe. This preserves
+retained-tree budgets for overwritten subtrees and parse-error precedence,
+including invalid unused/overwritten Unicode and numbers. Shape metadata is not
+retained in request values or snapshots. Typed-input copying and prepared snapshot
+ownership remain unchanged. JSON input and results/errors are independently
+owned; no request-key hashing/cache, unsafe code or retained scope arena is used.
 
-When building child state for a custom element (step 4 of `render_custom_element`), any attribute whose name matches a known ARIA attribute is converted to its camelCase property name and stored as a top-level state key:
+Escaping shares a fallible UTF-8 span writer with the infallible string helpers.
+For inputs of at least 64 bytes, a portable eight-byte filter skips an initial
+escape-free prefix. Possible matches, including harmless `#` false positives,
+return to scalar matching for the remaining input. Only actual ASCII matches
+split UTF-8 spans; sink call order and failure boundaries remain unchanged.
+Text and attribute bindings append unchanged spans and exact entity spellings
+directly to the executor's bounded output string, without display/escaped strings.
+Finite numbers format through its fallible `fmt::Write` implementation; boolean,
+null and container display values use fixed strings. Composite attributes resolve
+their binding values first so a later missing/null value suppresses the entire
+attribute before any output-budget check. Up to four resolved operands stay in
+fixed stack storage for the output pass.
+Further operands are resolved again without cloning payloads. Cached values borrow
+immutable request storage or own small synthetic array lengths; none persist after
+the attribute call.
+Loading derives a byte-sized common-prefix length after validating every quoted
+part. Execution resolves that prefix once and borrows its value for the segment
+lookups in the current attribute. Longer overlapping loop aliases disable prefix
+reuse because they can select different data for individual paths. Prefixes that
+exceed the metadata's byte range retain independent resolution.
+Authored composite literals only replace
+quotes, preserving their existing entities; dynamic parts use full HTML escaping.
+Loading distinguishes literals that contain quotes from quote-free literals.
+Execution appends quote-free literals directly instead of rescanning them on every
+request. Quote-containing literals retain the existing fallible span sequence;
+no expanded literal copy or additional retained scratch is stored.
+Each span uses the existing output-byte check; escaping adds no execution steps.
+Errors discard the private partial buffer rather than exposing truncated HTML.
+Hydration markers append literal spans and stack-formatted integer fields directly
+to bounded output without allocating a temporary string for each marker.
+Checked whole-marker length preflight precedes its spans, preserving the existing
+output-limit boundary and error order. The output buffer reserves the checked
+total before span emission so its capacity growth matches one bulk append.
+After that checked reservation, marker spans append directly without repeating
+the output-budget check for each span. Ordinary output writes remain checked.
+Numeric scratch has a fixed stack bound
+independent of marker count and is never retained between requests.
+Component shadows render before host attributes to preserve first-error order.
+Shadows of at most 4 KiB retain the split/append path, bounding its temporary copy
+while avoiding reordering overhead for short components. Larger shadows stay in
+the output String, with the host/DSD opening appended after them.
+A request-local physical ceiling temporarily excludes the pending shadow
+from host-opening budget charges; the combined length is checked at the original
+shadow-append point and the ordinary ceiling is restored before later output.
+Safe String operations reorder the two spans by moving the smaller side.
+Moves of at most 256 bytes use fixed stack scratch; larger moves copy only the
+smaller span to temporary owned storage. Empty shadows require no move.
+The output remains a UTF-8 String throughout, without a whole-output conversion.
+No output buffer, capacity hint or request-sized scratch storage is retained
+between calls.
 
-```
-aria-disabled="true"    →  state["ariaDisabled"] = "true"
-aria-valuenow="50"      →  state["ariaValueNow"] = "50"
-```
+State is limited to 64 nesting levels and one million values. Execution has a
+hard 128-body-call depth bound, with configurable default one-million-step and
+64 MiB output limits. Finite conditional component cycles are supported through
+resolved numeric references; unbounded request expansion returns `render-limit`, not
+stack overflow or truncated success. Failed requests cannot mutate later calls.
+See the [deployment/error contract](../../packages/fast-build/docs/server-modules.md#native-rust-artifact-target).
+Artifacts are trusted build/deployment inputs, not executable-source sandboxes.
+Compiler build identity does not invalidate supported artifacts. Loading uses
+explicitly supported schema decoders; unsupported formats fail rather than being
+reinterpreted.
 
-`attribute_lookup::aria_attr_to_property_key` uses a static lookup table (a `match` block) rather than algorithmic conversion. This is necessary because ARIA attribute names do not use dashes at word boundaries — for example, `aria-valuenow` (not `aria-value-now`) maps to `ariaValueNow`. The lookup table covers all ARIA attributes defined in the [WAI-ARIA specification](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Attributes). Unrecognised `aria-*` attributes fall through to the default lowercased-key path.
+Native API contracts include borrowed request inputs, independently owned complete
+output/errors, artifact `Send + Sync`, request isolation and rendering semantics.
+Limits and state normalization/rejection are also public contracts. Load replacements before application-owned activation and
+retain old handles/workers for in-flight requests rather than reinterpreting
+artifacts from another compiler/library build.
 
-### HTML attribute-to-property mappings — `attribute_lookup::html_attr_to_property_key`
+Native Rust is supported now. A stable C ABI, .NET bindings, cross-language memory
+ownership and C# hosting are deferred; this change supplies none of those APIs.
+There is no independent C# implementation of rendering semantics.
 
-Some HTML attributes have DOM property names that differ from their attribute names (e.g. `tabindex` → `tabIndex`, `readonly` → `readOnly`, `contenteditable` → `contentEditable`).
+## Plugin integration boundaries
 
-When building child state for a custom element (step 4 of `render_custom_element`), any attribute whose lowercased name matches the lookup table is stored under its camelCase property name instead:
+Rust `render_shadow_json` and Node `renderShadowJson` render just the DSD
+template for resolved component state. Host/light-DOM ownership stays with callers.
+All contexts share native operations and request-local hydration scopes.
 
-```
-tabindex="0"             →  state["tabIndex"] = "0"
-readonly="true"          →  state["readOnly"] = "true"
-contenteditable="true"   →  state["contentEditable"] = "true"
-```
+`binding_metadata.rs` reuses render-event discovery, tag attributes, directive
+body extraction, repeat parsing, and code escaping to describe bindings.
+Metadata retains expressions and lexical repeat frames rather than inventing
+root paths or state declarations. `name` is absent for compound expressions;
+`paths` are lexical references, not a JavaScript type checker. `optional` is
+unknown, and types are unknown except for repeat collections' array requirement.
+The permissive template parser remains descriptive, not full syntax validation.
 
-`attribute_lookup::html_attr_to_property_key` uses the same static lookup table approach as the ARIA table. Only attributes where the property name differs from the attribute name are included — attributes like `disabled`, `title`, and `hidden` whose names match exactly are not in the table and pass through as-is.
+Each binding carries a half-open `SourceSpan` over its trimmed expression in the
+complete original `parse_f_templates` input. Source positions use zero-based
+UTF-16 offsets and one-based lines/UTF-16 columns; CRLF is a single line break,
+as are lone CR and LF. Tabs count as one column and non-BMP characters as two.
+Repeat spans cover only the iterable, matching existing expression metadata.
+Attribute values remain raw rather than entity-decoded.
 
-### `f-when` markers
+Extraction retains byte ranges before trimming. Attribute parsing records value
+starts, and directive extraction exposes shared expression/body range helpers.
+Metadata recursion borrows source windows instead of copying directive bodies.
+Code-sample discovery shares the renderer's existing traversal but masks code
+bodies with equal-byte-length spaces for metadata; it does not scan an expanded,
+entity-escaped string. Thus bindings after code samples retain their authored
+byte positions, while code-sample bindings remain excluded.
 
-```
-<!--fe:b-->
-[inner content in child scope, or empty if falsy]
-<!--fe:/b-->
-```
+A single forward source cursor converts these internal byte positions to public
+UTF-16 coordinates across all templates in one input. It advances in binding
+source order, avoiding per-binding rescans of the document prefix or a per-byte
+position map. This does not claim all existing metadata discovery is linear.
+UTF-16 coordinate tracking runs only during metadata parsing, not rendering or
+the FAST Element client runtime.
+Bindings and directives inside HTML comments remain unsupported.
 
-The binding index is allocated from the outer (parent) scope's `binding_idx`. The markers are data-free and paired by balanced depth counting.
+Public `FTemplate` records carry `TEMPLATE_FORMAT_VERSION` and binding metadata.
+`Locator::from_metadata` validates native versions/names/duplicates; WASM compiler
+exports validate explicit per-definition `formatVersion` before constructing
+the locator. Unversioned string/metadata maps remain compatible. The CLI retains
+metadata fields when mapping parsed definitions, and WASM custom declarations
+describe the JSON interfaces without adding a runtime serialization dependency.
+The new spans are additive under format version 1; rendering does not require or
+validate them, so older version-1 records remain renderable.
 
-### `f-repeat` markers
+### Authored slot analysis
 
-```
-<!--fe:b-->
-<!--fe:r-->
-  [item 0 rendered with fresh binding_idx = 0]
-<!--fe:/r-->
-<!--fe:r-->
-  [item 1 rendered with fresh binding_idx = 0]
-<!--fe:/r-->
-<!--fe:/b-->
-```
+`extract_template_slots` is additive and separate from `parse_f_templates`.
+Only this analysis path constructs a DOM: `html5gum` tokenizes with byte-position
+tracking, `html5ever` supplies HTML tree construction and tokenizer-state/namespace
+feedback, and `markup5ever_rcdom` stores the result. This avoids a second
+hand-written HTML parser and handles comments, raw text, RCDATA, decoded
+attributes, and SVG/MathML integration points without running a browser.
 
-The outer `<!--fe:b-->` / `<!--fe:/b-->` markers wrap the entire repeat directive. Each item is wrapped in `<!--fe:r-->` / `<!--fe:/r-->` markers. All markers are data-free; pairing uses balanced depth counting. Each item gets its own fresh `HydrationScope`, so per-item content bindings restart at index 0.
+`LocatedEmitter` forwards the tokenizer interface while retaining each opening
+tag's byte offset. `LocatedDom` delegates tree operations to RcDom and associates
+authored HTML definition/template/slot nodes with that offset. Declarative shadow
+attachment is disabled so marked templates remain inspectable authored scope
+boundaries. Scripting is enabled only as a parsing mode (`noscript` is raw text);
+scripts are never executed. HTML parse-error recovery is allowed, not reported
+as a separate document-validation API.
 
-### `$index` in `f-repeat`
+Selection matches decoded names case-sensitively, rejects empty/missing/duplicate
+matches, and requires one direct inner HTML template. Iterative traversal includes
+ordinary nested templates and conditional/repeated bodies once, but stops at
+nested component definitions or templates marked `shadowrootmode`.
+Only HTML slot elements count. The result is sorted by original byte position,
+not DOM order, because HTML recovery can reparent nodes (for example, foster
+parenting around tables).
 
-Each iteration pushes `("$index", JsonValue::Number(i as f64))` into `loop_vars`, making `{{$index}}` available in repeat templates in both hydration and non-hydration modes.
+The shared `SourceLocations` cursor converts sorted offsets in one forward pass
+to one-based lines/UTF-16 columns at the opening `<`. Duplicate names retain
+individual locations. Input is never trimmed, composed, or code-escaped. Callers
+must supply original authored HTML before transformations; the API cannot map an
+arbitrary transformed string back to its original source. Selection errors reuse
+`RenderError` codes and authored opening-tag context; a valid no-slot component
+alone returns an empty collection. Neither rendering nor existing binding
+metadata is routed through the standards parser.
 
----
-
-## The Locator — `locator.rs`
-
-`Locator` is a `HashMap<String, String>` mapping element names to their template HTML strings.
-
-### `from_patterns`
-
-For each glob pattern:
-1. Find the **static prefix directory** — the longest directory path before any wildcard character (`*`, `?`). This avoids walking the entire filesystem.
-2. Recursively walk that directory collecting all `.html` files (`walk_html_files`). The walk is bounded to a maximum depth of 50 directories (`MAX_DIR_DEPTH`) and skips symlinks to prevent infinite loops from symlink cycles.
-3. Normalise path separators to `/` and strip a leading `./`, then test each file path against the glob pattern.
-4. For each matching file, read its content and call `parse_f_templates` to extract all `<f-template>` elements.
-5. The **element name** is the `name` attribute of each `<f-template>` element (e.g. `name="my-button"`). A single file may declare multiple templates.
-6. `<f-template>` elements missing a `name` attribute emit a warning to stderr and are ignored.
-7. If two `<f-template>` elements across different files share the same name → `RenderError::DuplicateTemplate`.
-
-### `<f-template>` parsing (`parse_f_templates`, `parse_element_attributes`, `extract_template_content`)
-
-`parse_f_templates(html)` scans for real `<f-template>` start tags using browser tag-name boundaries. For each match:
-- Verifies the character after `<f-template` is ASCII whitespace, `/`, or `>` to avoid matching non-`f-template` tags such as `<f-template-x>`.
-- Extracts the attribute string between `<f-template` and `>`, allowing ASCII whitespace before the closing `>`.
-- Uses `parse_element_attributes` to get the `name` attribute value (supports both `"` and `'` quoting).
-- Collects all unique `shadowroot`-prefixed attributes from the `<f-template>` opening tag, preserving boolean attributes as `None` and lowercasing attribute names.
-- Extracts the inner HTML between `>` and a matching `</f-template>` end tag, allowing ASCII whitespace before the closing `>`.
-- Calls `extract_template_content` on the inner HTML to get the content **and the attributes** declared on the inner `<template>` element. The returned attribute list is preserved as the template's **host attributes**, available later via `Locator::get_host_attributes` and merged onto the rendered host opening tag by `merge_template_host_attrs` (see the **Custom elements** section above).
-
-Returns a `Vec<FTemplate>` containing the optional name, template content, the collected shadowroot attributes, and the inner `<template>` element's host attributes. The locator stores the shadowroot attributes with the template definition so custom-element rendering can apply them to the emitted Declarative Shadow DOM `<template>`, and stores the host attributes so they can be merged onto the rendered host element opening tag.
-
-### Glob matching
-
-Hand-rolled in `glob_match` → `match_segments` → `match_segment` → `match_chars`:
-
-- Paths and patterns are split on `/` into segments.
-- `**` is handled at the segment level: it can consume **zero or more** path segments by trying both "consume none" (advance pattern, keep path) and "consume one" (keep pattern, advance path) via backtracking.
-- `*` is handled at the character level within a single segment: it tries matching 0 through N characters by iterating over all possible split points.
-- `?` matches exactly one character.
-
----
 
 ## In-memory `<f-template>` CSS composition — `f_template.rs`
+
+`compose_f_template_styles_with_options` shares the existing selection checks and
+insertion path, accepting `Stylesheet::Inline { css, style_id }` or
+`Stylesheet::External { href }`. The string-only API is a convenience over the
+same implementation, not a second composer. URLs/identities are static,
+attribute-escaped values; control characters and braces are rejected to prevent
+binding interpretation. An inline identity adds `data-fast-ssr-style`, with no
+CSP nonce or runtime lifecycle semantics.
+
+`ComposedTemplate` retains the original HTML, optional original CSS, composed
+HTML, and insertion/CSS/content byte offsets. Its mapping helpers validate public
+UTF-16 ranges, translate unchanged regions or CSS back to their original input,
+and reuse `SourceLocations` for line/column conversion. Generated wrapper and
+attribute text maps explicitly to `Generated` without an authored span. Ranges
+crossing source boundaries error rather than synthesizing a location. Mapping
+is opt-in: binding spans and converter/document errors use complete-document
+coordinates; locator errors for this definition use trimmed-content coordinates.
+Maps are not attached to the renderer metadata or serialized into HTML.
+
+The WASM result owns a native composition and exposes `.html`, versioned
+`.source_map` JSON, and JSON-returning mapping methods. Options are a typed
+JavaScript discriminated union serialized at the boundary and validated in Rust.
+No JavaScript parser or coordinate arithmetic duplicates native logic.
+
+CSS bodies are skipped as raw text by shared plain-tag handling and metadata
+discovery, wrapper tag lookup, directive-body matching, and code-sample
+preprocessing. This prevents stylesheet strings from creating bindings, fake
+definitions, or altered hydration counts. Converter scanners similarly retain
+raw style elements; the TypeScript target escapes their literal representation,
+including CR, without interpreting CSS as FAST syntax. CSS validation failures
+now retain their separate CSS coordinates rather than claiming HTML positions.
 
 `compose_f_template_styles(template_html, css)` inserts `<style>{css}</style>` as the first child of the inner `<template>` element of a single `<f-template>` definition, entirely in memory — no filesystem access, no `Locator` construction.
 
@@ -550,129 +453,50 @@ Hand-rolled in `glob_match` → `match_segments` → `match_segment` → `match_
 
 Once validated, the function locates the byte offset of the inner `<template>` tag's closing `>` (via `attribute::find_tag_end`) and builds the output by string concatenation: `template_html[..inner_tag_end]` + `"<style>"` + `css` + `"</style>"` + `template_html[inner_tag_end..]`. No re-serialization occurs, so the outer wrapper's attributes, the inner `<template>`'s attributes, any existing inner content, and any surrounding document content are preserved byte-for-byte.
 
-The resulting string is valid `<f-template>` source: it can be written to a file and discovered by `Locator::from_patterns`, or fed directly to `locator::parse_f_templates`, and rendered through the normal `render_*_with_locator` pipeline like any other template definition.
+The resulting string is valid `<f-template>` source: it can be written to a file and discovered by `Locator::from_patterns`, or fed directly to `locator::parse_f_templates`, and compiled through the shared lowering like any other template definition.
 
 ---
 
-## WASM bindings — `wasm.rs`
 
-`wasm.rs` is compiled only for the `wasm32-unknown-unknown` target (`#[cfg(target_arch = "wasm32")]`). It exposes five functions to JavaScript via `wasm-bindgen`:
+## Coverage and performance
 
-| Export | Signature | Description |
-|--------|-----------|-------------|
-| `render` | `(entry: &str, state?: string) → String` | Render a template with no custom elements; omitted state is `{}` |
-| `render_with_templates` | `(entry: &str, templates_json: &str, state?: string, attribute_name_strategy?: string) → String` | Render a template with a pre-built `{name: content}` templates map using non-entry semantics; omitted state is `{}` |
-| `render_entry_with_templates` | `(entry: &str, templates_json: &str, state?: string, attribute_name_strategy?: string, stream?: bool) → String` | Render top-level entry HTML with a pre-built `{name: content}` templates map; omitted state is `{}`. When `stream` is `true`, returns a JSON array string of stream chunks instead of HTML. |
-| `parse_f_templates` | `(html: &str) → String` | Parse `<f-template>` elements and return a JSON array |
-| `compose_f_template_styles` | `(template_html: &str, css: &str) → String` (throws on error) | Insert `<style>{css}</style>` as the first child of the inner `<template>` of a single `<f-template>` definition; throws a JS error (the `RenderError` display message) on any validation failure |
+Existing Rust rendering assertions compare typed, prepared and fresh-JSON
+native requests, requiring byte-identical results before checking the
+original literal assertions. Dedicated `native_artifacts.rs` tests qualify all
+render targets, both marker formats, DSD selection, state/ownership/errors,
+recursive graphs and malformed artifacts. These adapters are test-only.
+Node tests enforce compiled output contracts and the shared performance corpus
+baseline. Loaders reject unsupported schemas.
+Browser fixtures hydrate native output. `bench:server` measures the Node native host;
+its unique-host workload varies indexes, dataset values and inline styles to
+exercise component plans rather than only byte-identical hosts.
+Its CPU, memory and size measurement boundaries are documented in the package's
+server-modules.md.
 
-### `parse_f_templates`
+The separate Node [lifecycle workflow](../../packages/fast-build/docs/native-profiling.md#measure-reusable-handle-lifecycles)
+measures artifact loading, first use and changing fresh-JSON requests against one
+immutable handle, independently for Buffer and string delivery. It is measurement
+coverage, not a new native API or demonstrated renderer speedup.
 
-Calls `locator::parse_f_templates` (the same function used by `Locator::from_patterns`) and serialises the result to a JSON string:
-
-```json
-[
-  {
-    "name": "my-button",
-    "content": "<button>{{label}}</button>",
-    "shadowrootAttributes": [{"name": "shadowrootmode", "value": "closed"}]
-  },
-  {
-    "name": null,
-    "content": "<span>unnamed</span>",
-    "shadowrootAttributes": []
-  }
-]
-```
-
-`name` is `null` when the `<f-template>` element has no `name` attribute. The `shadowrootAttributes` array preserves forwarded `shadowroot*` attributes as `{name, value}` metadata, using `null` for boolean attributes. The `@microsoft/fast-build` CLI uses this export to parse HTML files without reimplementing the parsing logic in JavaScript.
-
-### `render_with_templates`
-
-Accepts `templates_json` as a JSON object string mapping element names to raw template strings (the inner content already extracted from `<template>`). Constructs a `Locator::from_templates` map and calls `render_template_with_locator` when state is provided, or the no-state equivalent when it is omitted. This preserves the original non-entry semantics for existing JS consumers.
-
-### `render_entry_with_templates`
-
-Accepts the same arguments as `render_with_templates`, plus an optional fifth
-`stream` boolean. With `stream` omitted or `false`, it calls
-`render_entry_template_with_locator` when state is provided, or the no-state
-equivalent when it is omitted. Root-level custom elements therefore receive
-entry opening-tag handling, matching CLI entry rendering. With `stream` set to
-`true`, it calls the entry streaming APIs and serializes the resulting
-`Vec<String>` as a JSON array string. JavaScript callers parse the array before
-writing the raw chunks.
-
----
-
-## JSON parsing — `json.rs`
-
-A hand-rolled recursive-descent parser. No external crates.
-
-`parse(input)` calls `parse_value` which dispatches on the first character:
-
-| First char | Parser |
-|---|---|
-| `{` | `parse_object` |
-| `[` | `parse_array` |
-| `"` | `parse_string` |
-| `t` / `f` | `true` / `false` literals |
-| `n` | `null` |
-| `-` / digit | `parse_number` |
-
-`parse_string` handles `\"`, `\\`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, and `\uXXXX` Unicode escapes. Non-ASCII literal characters (e.g. emoji, accented letters) are decoded as multi-byte UTF-8 sequences — the full byte sequence for each code point is consumed before advancing, avoiding the corruption that would result from casting individual bytes to `char`.
-
-`parse_number` handles integer and decimal forms. All numbers are stored as `f64`. This matches JavaScript `number` semantics but means integers larger than 2^53 lose precision. For typical template state (IDs, counts, display values) this is not a concern; very large integers should be passed as strings.
-
-`JsonValue::to_display_string` converts a value to its display form: integers are formatted without a decimal point (via `as i64`), arrays display as `[Array]`, objects as `[Object]`.
-
-`JsonValue::is_truthy` mirrors JavaScript's truthiness rules:
-
-| Value | Truthy? | Notes |
-|---|---|---|
-| `null` | ✗ | |
-| `false` | ✗ | |
-| `0` (number) | ✗ | |
-| `NaN` (number) | ✗ | `NaN` is falsy in JavaScript |
-| `""` (empty string) | ✗ | |
-| `true` | ✓ | |
-| Non-zero number | ✓ | |
-| Non-empty string | ✓ | |
-| Array (any) | ✓ | `[]` is truthy in JavaScript, even when empty |
-| Object (any) | ✓ | `{}` is truthy in JavaScript, even when empty |
-
----
-
-## Error handling — `error.rs`
-
-`RenderError` is a non-exhaustive enum with 16 variants. Every variant carries at least one descriptive field. Every error message includes a **template context snippet** — a ±20-character window around the error site — to help developers pinpoint the problem.
-
-`template_context(template, at)` takes care to:
-- Walk backwards up to 20 bytes (to a UTF-8 character boundary) for pre-error context.
-- Walk forwards up to 60 bytes for post-error context.
-- Add `…` ellipsis markers when the snippet is not at the string boundaries.
-
-`truncate(s, max)` truncates an expression to `max` characters with a trailing `…` to keep error messages readable.
-
----
-
-## Design decisions
-
-**No external dependencies.** The JSON parser, glob matcher, HTML scanner, and expression evaluator are all hand-rolled. This keeps the build fast, the compile graph shallow, and avoids supply-chain risk in a build tooling context.
-
-**No intermediate representation.** The renderer operates directly on the source template string using byte indices. This avoids the memory allocation and complexity of building an AST or DOM tree.
-
-**Recursive rendering via `render_node`.** Instead of special-casing nesting, `render_when`, `render_repeat`, and `render_custom_element` all call `render_node` recursively on their inner content. This means the full template feature set is available inside any directive or custom element at any depth.
-
-**Automatic state propagation.** Every custom element — whether at the entry level or deeply nested — receives the current root state as a base for its child state. Per-element HTML attributes are overlaid on top, overriding any matching keys. This means unbound state keys automatically propagate through the entire element tree without requiring explicit attribute bindings on every intermediate element. For example, a `{{text}}` binding in a grandchild element resolves from the same state as the root element, unless an ancestor explicitly overrides `text` via an attribute.
-
-**`Option<&Locator>` threading.** The locator is an optional parameter on all internal functions. Passing `None` disables custom element expansion entirely, preserving backward compatibility for callers that use `render` / `render_template`.
-
-**`Option<&mut HydrationScope>` threading.** The hydration context is an optional mutable parameter on `render_node` and all directive renderers. Passing `None` disables all hydration marker emission and keeps non-custom-element rendering identical to the pre-hydration behaviour. The public API always passes `None` at the top level; hydration is only activated inside `render_custom_element`.
-
-**Data-free hydration markers.** Comment markers carry only a type indicator and start/end flag (`<!--fe:b-->`, `<!--fe:/b-->`, `<!--fe:r-->`, `<!--fe:/r-->`). The FAST client pairs them by balanced depth counting and derives factory-to-node mappings from DFS traversal order. `HydrationScope` only tracks `binding_idx` for attribute binding counts; it does not carry marker names or scope IDs.
-
-**Atomic tag processing for attribute bindings.** When a plain HTML opening tag in the literal region contains `{{expr}}` attribute values, those values are resolved and `data-fe` is injected into the tag as a whole before `next_directive` ever sees them. This prevents the `{{expr}}` inside attributes from being mistaken for content bindings. The cost is that `next_directive` is called once extra per tag iteration, but tags are short and rare enough that this has no meaningful performance impact.
-
-**`Result` throughout.** All render functions return `Result<_, RenderError>`. Errors propagate via `?` for malformed templates, invalid JSON, invalid repeat expressions, and invalid directive state. Missing optional values are handled by binding context: content bindings render empty output, attribute bindings omit the attribute, `<f-when>` treats the value as falsy, and `<f-repeat>` treats a missing list binding as an empty array while still erroring when a present value is not an array.
-
-**Left-to-right, first-match scanning.** Directives are found by searching for their literal opening strings. The earliest position wins. This is O(n×d) where n is the template length and d is the number of directive types — acceptable for the template sizes this crate targets.
+The `native-shadow-benchmark` example separately measures complete owned Rust
+results through fresh-JSON and prepared-state boundaries. Its PowerShell runners
+compare isolated source snapshots, alternate execution order and keep allocation
+diagnostics separate from latency samples. Allocation requests are not copied-byte
+or process-RSS measurements.
+Its `load` pass separately times independent artifact construction from resident
+bytes, excluding verification rendering and artifact destruction. Authored-host,
+public-registry and reusable-repeat fixtures separate retained-plan size from
+rendered output size.
+Component-repeat workloads vary row count, property count and inline-style size.
+Composite-style workloads exercise nested paths with one, four and five bindings,
+including the fixed operand-reuse boundary.
+Row-scoped and overlapping-alias variants qualify prefix reuse and its fallback.
+Property-prefix workloads exercise four and twelve forwarded properties from
+global or row-local palettes, overlapping aliases and 10,000-component scaling.
+Optional-binding workloads distinguish absent root keys, missing descendants,
+null roots and present values.
+State-validation workloads render a small header while qualifying full parsing
+of nested, wide and scalar payloads, with a decoded duplicate-key fallback.
+The `-markers-v2` workload suffix selects the second hydration marker format.
+Process-loop CPU includes verification and output destruction; render-call wall
+time excludes them.

@@ -116,6 +116,7 @@ test.describe("buildViewBindingTargets", () => {
             const originalComparePoint = Range.prototype.comparePoint;
             let comparePointCalls = 0;
             let targets: Record<string, Node>;
+            let content: Node;
 
             try {
                 Range.prototype.comparePoint = function (
@@ -125,23 +126,27 @@ test.describe("buildViewBindingTargets", () => {
                     comparePointCalls++;
                     return originalComparePoint.call(this, node, offset);
                 };
-                ({ targets } = buildViewBindingTargets(
+                const result = buildViewBindingTargets(
                     root.firstChild!,
                     root.lastChild!,
                     [{ targetNodeId: "content" }],
-                ));
+                );
+                targets = result.targets;
+                content = result.boundaries.content.first;
             } finally {
                 Range.prototype.comparePoint = originalComparePoint;
             }
 
             return {
-                target: targets!.content.textContent,
+                content: content!.textContent,
+                targetsEndMarker: targets!.content === root.lastChild,
                 comparePointCalls,
             };
         });
 
         expect(result).toEqual({
-            target: "content",
+            content: "content",
+            targetsEndMarker: true,
             comparePointCalls: 0,
         });
     });
@@ -1588,10 +1593,9 @@ test.describe("buildViewBindingTargets", () => {
         expect(result.empty).toEqual({
             childNodes: [
                 { type: 8, text: "" },
-                { type: 3, text: "" },
                 { type: 8, text: "" },
             ],
-            targetType: 3,
+            targetType: 8,
             targetText: "",
             boundary: null,
         });
@@ -1601,19 +1605,18 @@ test.describe("buildViewBindingTargets", () => {
                 { type: 3, text: "single" },
                 { type: 8, text: "" },
             ],
-            targetType: 3,
-            targetText: "single",
-            boundary: null,
+            targetType: 8,
+            targetText: "",
+            boundary: ["single", "single"],
         });
         expect(result.multi).toEqual({
             childNodes: [
                 { type: 8, text: "" },
                 { type: 1, text: "first" },
                 { type: 1, text: "last" },
-                { type: 3, text: "" },
                 { type: 8, text: "" },
             ],
-            targetType: 3,
+            targetType: 8,
             targetText: "",
             boundary: ["first", "last"],
         });
@@ -1657,7 +1660,7 @@ test.describe("buildViewBindingTargets", () => {
 
         expect(result).toEqual({
             after: "after",
-            outerType: 3,
+            outerType: 8,
             boundary: ["first", "last"],
             nestedMarkers: ["fe:b", "fe:b", "fe:/b", "fe:/b"],
         });
@@ -1704,7 +1707,7 @@ test.describe("buildViewBindingTargets", () => {
         });
     });
 
-    test("preserves current and representative legacy marker targeting", async ({
+    test("does not resolve legacy markers with the default v3-only reader", async ({
         page,
     }) => {
         const result = await page.evaluate(async () => {
@@ -1723,7 +1726,7 @@ test.describe("buildViewBindingTargets", () => {
             const { targets } = buildViewBindingTargets(
                 root.firstChild!,
                 root.lastChild!,
-                ["current", "legacyOne", "legacyTwo", "content"].map(targetNodeId => ({
+                ["current"].map(targetNodeId => ({
                     targetNodeId,
                 })),
             );
@@ -1748,12 +1751,48 @@ test.describe("buildViewBindingTargets", () => {
         expect(result).toEqual({
             targets: {
                 current: "current",
-                legacyOne: "legacy",
-                legacyTwo: "legacy",
-                content: "legacy content",
             },
             currentMarker: null,
-            legacyMarkers: [],
+            legacyMarkers: ["data-fe-c-1-2"],
+        });
+    });
+
+    test("resolves legacy markers directly via the opt-in markers_v2 strategy", async ({
+        page,
+    }) => {
+        const result = await page.evaluate(async () => {
+            const {
+                markers_v2,
+                // @ts-expect-error: Client module.
+            } = await import("/main.js");
+
+            const legacy = document.createElement("div");
+            legacy.setAttribute("data-fe-c-0-2", "");
+
+            const attributeResolution = markers_v2.resolveAttributeBindings(legacy, 0, 0);
+            const contentResolution = markers_v2.resolveContentBinding(
+                "fe-b$$start$$2$$content$$fe-b",
+                0,
+                0,
+            );
+
+            return {
+                attributeFactoryIndices: attributeResolution?.factoryIndices ?? null,
+                contentFactoryIndices: contentResolution?.factoryIndices ?? null,
+                isContentStartMarker: markers_v2.isContentBindingStartMarker(
+                    "fe-b$$start$$2$$content$$fe-b",
+                ),
+                isContentEndMarker: markers_v2.isContentBindingEndMarker(
+                    "fe-b$$end$$2$$content$$fe-b",
+                ),
+            };
+        });
+
+        expect(result).toEqual({
+            attributeFactoryIndices: [0, 1],
+            contentFactoryIndices: [2],
+            isContentStartMarker: true,
+            isContentEndMarker: true,
         });
     });
 });

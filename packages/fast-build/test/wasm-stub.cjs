@@ -5,59 +5,15 @@ const fs = require("node:fs");
 const Module = require("node:module");
 const path = require("node:path");
 
-const wasmPath = process.env.FAST_BUILD_WASM_STUB_MODULE;
 const convertWasmPath = process.env.FAST_CONVERT_WASM_STUB_MODULE;
 const recordPath = process.env.FAST_BUILD_WASM_STUB_RECORD;
 
-if ((!wasmPath && !convertWasmPath) || !recordPath) {
+if (!convertWasmPath || !recordPath) {
     throw new Error("WASM stub requires module and record paths.");
 }
 
 const calls = [];
-
-const stub = {
-    parse_f_templates(html) {
-        calls.push({ name: "parse_f_templates", html });
-        return JSON.stringify([
-            {
-                name: "my-el",
-                content: "<span>{{text}}</span>",
-                shadowrootAttributes: [{ name: "shadowrootmode", value: "open" }],
-            },
-        ]);
-    },
-    render(entry, state) {
-        calls.push({ name: "render", entry, state });
-        return "<h1>Non-stream</h1>";
-    },
-    render_entry_with_templates(
-        entry,
-        templatesJson,
-        state,
-        attributeNameStrategy,
-        stream,
-    ) {
-        calls.push({
-            name: "render_entry_with_templates",
-            entry,
-            templatesJson,
-            state,
-            attributeNameStrategy,
-            stream,
-        });
-        if (!stream) {
-            return "<my-el>Non-stream</my-el>";
-        }
-        let title = "";
-        try {
-            title = JSON.parse(state || "{}").title || "";
-        } catch {}
-        if (entry.includes("my-el")) {
-            return JSON.stringify(["<my-el>", title, "</my-el>"]);
-        }
-        return JSON.stringify(["<h1>", title, "</h1>"]);
-    },
-};
+globalThis[Symbol.for("fast-build-test-calls")] = calls;
 
 const convertStub = {
     convert_syntax_metadata() {
@@ -76,7 +32,7 @@ const convertStub = {
     },
     convert_template(template, syntax) {
         calls.push({ name: "convert_template", template, syntax });
-        return `converted:${syntax}:${template}`;
+        return { output: `converted:${syntax}:${template}`, warnings: [] };
     },
     convert_template_with_options(template, syntax, typeSource, typeSourceImport) {
         calls.push({
@@ -103,7 +59,8 @@ const convertStub = {
         if (typeSourceImport) {
             suffix += `:type-source-import=${typeSourceImport}`;
         }
-        return `converted:${syntax}:${template}${suffix}`;
+        const warnings = [];
+        return { output: `converted:${syntax}:${template}${suffix}`, warnings };
     },
 };
 
@@ -115,18 +72,12 @@ const originalLoad = Module._load;
 Module._load = function (request, parent, isMain) {
     if (path.isAbsolute(request)) {
         const resolvedRequest = path.resolve(request);
-        if (wasmPath && resolvedRequest === wasmPath) {
-            return stub;
-        }
         if (convertWasmPath && resolvedRequest === convertWasmPath) {
             return convertStub;
         }
     }
 
     const resolved = Module._resolveFilename(request, parent, isMain);
-    if (wasmPath && resolved === wasmPath) {
-        return stub;
-    }
     if (convertWasmPath && resolved === convertWasmPath) {
         return convertStub;
     }

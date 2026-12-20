@@ -11,6 +11,58 @@ All CI workflows that run against pull requests are configured to skip draft PRs
 - **GitHub Actions** (`ci-validate-pr.yml`, `ci-validate-platforms.yml`, `ci-validate-rust.yml`): The `pull_request` trigger includes `ready_for_review` in its event types, and each job has a condition that skips execution when the PR is a draft. When a draft PR is marked as ready for review, the workflows will automatically trigger.
 - **Azure Pipelines** (`azure-pipelines-bench.yml`, `azure-pipelines-ci.yml`): The `pr` trigger uses `drafts: false` to prevent pipeline runs on draft PRs.
 
+## Rust formatting
+
+`ci-validate-rust.yml` and `azure-pipelines-ci.yml` install `rustfmt` and check both
+Rust crates before building or testing. CI fails when formatting changes are
+needed; the checks do not modify files.
+
+Run the same checks locally from the repository root:
+
+```bash
+cargo fmt --manifest-path crates/microsoft-fast-build/Cargo.toml -- --check
+cargo fmt --manifest-path crates/microsoft-fast-convert/Cargo.toml -- --check
+```
+
+To apply formatting, run these commands without `-- --check` and commit the
+resulting changes. Existing draft-PR exclusions remain unchanged.
+
+## Cross-platform browser shards
+
+`ci-validate-platforms.yml` runs four independent shards on each of Ubuntu,
+Windows and macOS:
+
+| Shard | Coverage |
+| --- | --- |
+| `core-chromium` | FAST Element core tests in Chromium |
+| `core-firefox` | FAST Element core tests in Firefox |
+| `core-webkit` | FAST Element core tests in WebKit |
+| `integration` | Affected Node suites, FAST Element declarative tests and other workspaces' browser suites |
+
+Integration browser suites still use all three browsers. Node suites run once
+per OS, not once per browser. Worker counts, retries, test isolation and local
+package scripts are unchanged. Each shard builds its own workspace outputs;
+core shards install only their selected browser.
+
+The planner reads `lage info test:node test:playwright` with the PR base as
+`--since`, preserving Lage's affected-task and dependency selection. Empty shards
+skip Rust tool installation, builds and browser installation. Pushes, scheduled
+runs and manual dispatches use the full graph. Changes to this workflow or its
+planner/tests also force the full graph so CI infrastructure changes exercise
+their own browser paths rather than being ignored by Lage's `.github/**` rule.
+
+The three existing `cross-platform_cross-browser (<os>)` check names are retained
+as aggregate gates. They require every shard to succeed, including on failure or
+cancellation; a successful integration shard cannot hide a failed core browser.
+Test output streams directly instead of waiting for a whole package's combined
+browser suites to finish.
+
+Planner regression tests run in the workflow and can be run locally:
+
+```bash
+node --test .github/scripts/platform-test-shards.test.mjs
+```
+
 ## Continuous Deployment
 
 Nightly publishing is coordinated across GitHub Actions and Azure Pipelines so that npm credentials never leave the Azure environment. GitHub Releases are the source of truth, and `deployed/<tag>` git marker tags track which releases have already been published.
@@ -24,7 +76,68 @@ Nightly publishing is coordinated across GitHub Actions and Azure Pipelines so t
 
 Both scripts are thin Node.js wrappers around existing CLI tools and repository metadata — no extra npm dependencies and no custom GitHub API client. Idempotency is enforced entirely through git tags (`${name}_v${version}` on the GitHub side, `deployed/${name}_v${version}` on the Azure side), so neither side needs to talk to npm.org or crates.io to decide whether work is required.
 
+`MarkDeployed` requires the `Deploy` job's exact `Succeeded` result. Azure's
+`succeeded()` also accepts `SucceededWithIssues`, so it is insufficient on its own:
+publication failures must not produce deployment markers, even if a shared template
+allows a task to continue on error. The shared release template must propagate npm
+and Rust publishing failures and wait for release completion.
+
+If a failed publish was incorrectly marked deployed, first fix the publishing failure
+and verify the affected package versions in their registries. A maintainer can then
+remove only the erroneous `deployed/<tag>` marker and rerun CD, preserving the release
+tag and GitHub release. Check every artifact in a bundled release before retrying;
+one registry may already have accepted its artifact. Do not remove markers for
+successfully published releases.
+
 ### Adding a publishable package
+
+#### FAST Build native bundle
+
+`native-packages.yml` builds six native packages from the same checkout as
+the parent release: macOS arm64/x64, Windows arm64/x64 MSVC and Linux arm64/x64
+glibc. Linux binaries use an Ubuntu 22.04 build baseline, with an explicit
+glibc 2.35 symbol-version ceiling. ARM64 Linux tarballs are qualified on an
+ARM64 runner rather than tested through an x64 process.
+Every exact tarball and binary is qualified on Node 22.18.0, Node 24 and Node 26, including
+an isolated packed-package consumer. The release job additionally runs the packed
+test with freshly built compiler WASM, exercising compilation and the CLI.
+
+Platform manifests live under `packages/fast-build/native/`. They are deliberately
+not npm workspaces: npm rejects unsupported-platform workspaces even when reached
+through optional dependencies. Root optional `file:` dependencies permit clean
+local installs without querying unpublished native package versions. The published
+parent uses exact-version optional dependencies; each native manifest specifies
+`os`, `cpu`, and, on Linux, `libc`. The Beachball parent postbump hook synchronizes
+all native versions and exact pins in manifests and the npm lockfile.
+
+`build-native-host.mjs --package <target> --target <rust-triple>` stages the binary
+and generated identity metadata, then packs the native package and records the
+tarball checksum, source revision, target, version and
+Cargo-derived Node-API requirement. Nothing downloads or compiles at install time.
+Binary outputs, generated metadata and tarballs are ignored by git.
+
+`cd-github-releases.yml` downloads only its own run's qualified native artifacts.
+The release helper verifies their checksums and revision before attaching all six
+actual tarballs to the parent `@microsoft/fast-build_v<version>` release, alongside
+the parent tarball and paired crates. Native packages have no separate release
+tags or deployment markers.
+
+Azure still downloads assets through the `fast` service connection and preserves
+1ES SDL and governed release inputs. `PrepareReleaseInputs` separates native
+tarballs into `fast-native-release-inputs`, requiring all six for a FAST Build
+release. `NativeDeploy` invokes the existing approved
+`FAST.Release.PipelineTemplate.yml@fastPipelines` with that artifact. Only its exact
+`Succeeded` result permits `Deploy` to publish the parent and other packages using
+the same template; `Skipped` is accepted only when no FAST Build release is due.
+No npm credentials are added to GitHub. Deployment markers remain conditional on
+the final publish job's exact `Succeeded` result. If parent publication fails after
+native publication, retry must tolerate native versions already present in npm,
+as with any partially published bundled release.
+
+After publishing, run the [parent-only installation smoke check](../../packages/fast-build/docs/native-node-host.md#post-release-installation-smoke-check)
+on supported deployment targets. Packed qualification tests deliberately install
+the selected native tarball directly; this additional check verifies npm's normal
+optional-dependency acquisition from the published parent without a fixture registry.
 
 `cd-github-releases.yml` discovers publishable workspaces automatically from the root `package.json` `workspaces` list, but `azure-pipelines-cd.yml` must be updated because Azure Pipelines cannot create `DownloadGitHubRelease@0` tasks dynamically from the runtime detection output.
 

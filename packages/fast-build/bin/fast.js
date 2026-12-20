@@ -4,6 +4,10 @@
 
 const fs = require("fs");
 const path = require("path");
+const { randomUUID } = require("node:crypto");
+const { prepareComponentTemplate, resolveAssetSources, resolveComponentSources } = require("../component-sources.js");
+const { deriveMetadata } = require("../cem.js");
+const { processStylesheet } = require("../css-assets.js");
 
 const BUILD_WASM_MODULE = path.join(__dirname, "../wasm/microsoft_fast_build.js");
 const CONVERT_WASM_MODULE = path.join(
@@ -12,33 +16,44 @@ const CONVERT_WASM_MODULE = path.join(
 );
 const BUILD_DEFAULT_CONFIG_FILENAME = "fast-build.config.json";
 const CONVERT_DEFAULT_CONFIG_FILENAME = "fast-convert.config.json";
-const VALUELESS_CLI_FLAGS = new Set(["stream", "overwrite"]);
+const VALUELESS_CLI_FLAGS = new Set(["markers_v2", "overwrite", "typed"]);
 const BUILD_ALLOWED_CONFIG_KEYS = new Set([
+    "components",
     "entry",
     "state",
     "output",
+    "server-artifact",
+    "native-addon",
     "templates",
     "attribute-name-strategy",
-    "stream",
+    "markers_v2",
 ]);
-const BUILD_BOOLEAN_CONFIG_KEYS = new Set(["stream"]);
+const BUILD_BOOLEAN_CONFIG_KEYS = new Set(["markers_v2"]);
 const CONVERT_ALLOWED_CONFIG_KEYS = new Set([
+    "css",
+    "assets",
+    "components",
+    "typed",
     "syntax",
     "templates",
     "output",
     "overwrite",
     "type-source",
     "type-source-import",
+    "cem",
 ]);
-const CONVERT_BOOLEAN_CONFIG_KEYS = new Set(["overwrite"]);
-const CONFIG_PATH_KEYS = new Set(["entry", "state", "output", "templates"]);
+const CONVERT_BOOLEAN_CONFIG_KEYS = new Set(["overwrite", "typed"]);
+const CONFIG_PATH_KEYS = new Set(["entry", "state", "output", "templates", "server-artifact", "native-addon", "cem"]);
 
-/** @typedef {Record<string, string | boolean>} FastConfig */
+/** @typedef {import("../component-sources.js").ComponentSource} ComponentSource */
+/** @typedef {import("../component-sources.js").ResolvedComponentSource} ResolvedComponentSource */
+/** @typedef {Record<string, string | boolean | string[] | ComponentSource[] | { inlineImports?: boolean }>} FastConfig */
+/** @typedef {import("../wasm/microsoft_fast_build.js").FTemplateMetadata} FTemplateMetadata */
 /** @typedef {{ syntax: string, extension: string, suffix: string }} ConvertSyntaxMetadata */
 
 /**
  * Parse CLI arguments of the form --key="value", --key=value, or supported
- * valueless flags like --stream.
+ * valueless flags like --markers_v2.
  * @param {string[]} argv
  * @returns {Record<string, string>}
  */
@@ -52,8 +67,8 @@ function parseArgs(argv) {
         }
 
         const flag = arg.match(/^--([^=]+)$/s);
-        if (flag && VALUELESS_CLI_FLAGS.has(flag[1])) {
-            args[flag[1]] = "true";
+        if (flag) {
+            args[flag[1]] = VALUELESS_CLI_FLAGS.has(flag[1]) ? "true" : "";
         }
     }
     return args;
@@ -177,6 +192,30 @@ function loadConfig(
                 `Error: Unknown key "${key}" in config file "${resolvedPath}". Allowed keys: ${[...allowedKeys].join(", ")}.\n`
             );
             process.exit(1);
+        }
+        if (key === "css") {
+            const css = raw.css;
+            if (!css || typeof css !== "object" || Array.isArray(css)) {
+                throw new Error("css must be an object.");
+            }
+            for (const name of Object.keys(css)) {
+                if (name !== "inlineImports") {
+                    throw new Error(`Unknown css option "${name}". Allowed keys: inlineImports.`);
+                }
+            }
+            if (css.inlineImports !== undefined && typeof css.inlineImports !== "boolean") {
+                throw new Error("css.inlineImports must be a boolean.");
+            }
+            continue;
+        }
+        if (key === "components" || key === "assets") {
+            if (!Array.isArray(raw[key])) {
+                throw new Error(`Value for "${key}" in config file "${resolvedPath}" must be an array.`);
+            }
+            if (key === "assets" && raw[key].some(value => typeof value !== "string" || !value)) {
+                throw new Error(`Value for "assets" in config file "${resolvedPath}" must contain nonempty file paths.`);
+            }
+            continue;
         }
         if (booleanKeys.has(key)) {
             if (typeof raw[key] !== "boolean") {
@@ -322,21 +361,22 @@ function staticPrefixDir(pattern) {
  * @param {string} html
  * @param {string} filePath - used in warning messages
  * @param {object} wasm - the loaded WASM module
- * @returns {{ name: string, content: string, shadowrootAttributes: { name: string, value: string | null }[], hostAttributes: { name: string, value: string | null }[] }[]}
+ * @returns {(FTemplateMetadata & { name: string })[]}
  */
 function parseFTemplates(html, filePath, wasm) {
-    /** @type {{ name: string | null, content: string, shadowrootAttributes?: { name: string, value: string | null }[], hostAttributes?: { name: string, value: string | null }[] }[]} */
+    /** @type {FTemplateMetadata[]} */
     const parsed = JSON.parse(wasm.parse_f_templates(html));
     const results = [];
-    for (const { name, content, shadowrootAttributes, hostAttributes } of parsed) {
+    for (const template of parsed) {
+        const { name, content, shadowrootAttributes, hostAttributes } = template;
         if (name === null) {
             process.stderr.write(
                 `Warning: <f-template> without a 'name' attribute in '${filePath}': ${content.trim()}\n`
             );
         } else {
             results.push({
+                ...template,
                 name,
-                content,
                 shadowrootAttributes: shadowrootAttributes || [],
                 hostAttributes: hostAttributes || [],
             });
@@ -346,40 +386,7 @@ function parseFTemplates(html, filePath, wasm) {
 }
 
 /**
- * Resolve all HTML files matching a glob pattern.
- * Parses `<f-template name="...">` elements from each matched file and
- * returns one entry per template. A single file may yield multiple entries.
- * Warns (but does not error) if the base directory does not exist.
- * @param {string} pattern
- * @param {object} wasm - the loaded WASM module
- * @returns {{ name: string, content: string, shadowrootAttributes: { name: string, value: string | null }[], hostAttributes: { name: string, value: string | null }[] }[]}
- */
-function resolvePattern(pattern, wasm) {
-    const baseDir = staticPrefixDir(pattern);
-    if (!fs.existsSync(baseDir)) {
-        return [];
-    }
-    const allFiles = [];
-    walkHtmlFiles(baseDir, allFiles);
-    const results = [];
-    for (const file of allFiles) {
-        if (globMatch(pattern, file)) {
-            const html = fs.readFileSync(file, "utf8");
-            const templates = parseFTemplates(html, file, wasm);
-            for (const { name, content, shadowrootAttributes, hostAttributes } of templates) {
-                results.push({ name, content, shadowrootAttributes, hostAttributes });
-            }
-        }
-    }
-    return results;
-}
-
-/**
- * Resolve all `.html` files matching a glob pattern, with no `<f-template>`
- * parsing — used by `fast convert --templates` to find whole files to
- * convert (as opposed to `fast build --templates`, which extracts individual
- * `<f-template>` elements from each matched file).
- * Warns (but does not error) if the base directory does not exist.
+ * Resolve all `.html` files matching a glob pattern without loading a parser.
  * @param {string} pattern
  * @returns {string[]}
  */
@@ -552,7 +559,9 @@ function validateConvertOutput(output, syntax, overwrite, syntaxMetadata) {
  * @param {Record<string, ConvertSyntaxMetadata>} syntaxMetadata
  * @param {string | undefined} typeSource
  * @param {string | undefined} typeSourceImport
+ * @param {boolean} typed
  */
+/** @deprecated Use explicit components and convertComponents. */
 function runConvertBatch(
     templatesArg,
     syntax,
@@ -562,6 +571,8 @@ function runConvertBatch(
     syntaxMetadata,
     typeSource,
     typeSourceImport,
+    typed,
+    metadataOptions,
 ) {
     const patterns = templatesArg.split(",").map((p) => p.trim());
     const seen = new Set();
@@ -585,13 +596,20 @@ function runConvertBatch(
     for (const file of files) {
         const output = resolveConvertOutput(file, syntax, outputArg, syntaxMetadata);
         validateConvertOutput(output, syntax, overwrite, syntaxMetadata);
-        const converted = wasm.convert_template_with_options(
+        protectComponentInputs([output], metadataOptions.inputs);
+        const result = wasm.convert_template_with_options(
             fs.readFileSync(file, "utf8"),
             syntax,
             typeSource,
             typeSourceImport,
+            typed || undefined,
+            metadataOptions.contracts,
+            metadataOptions.trust || undefined,
         );
-        fs.writeFileSync(output, converted, "utf8");
+        for (const warning of result.warnings) {
+            process.stderr.write(`Warning: ${warning}\n`);
+        }
+        fs.writeFileSync(output, result.output, "utf8");
         process.stdout.write(`Converted: ${output}\n`);
         convertedCount++;
     }
@@ -604,7 +622,25 @@ function runConvertBatch(
     process.stdout.write(`Converted ${convertedCount} template(s).\n`);
 }
 
+function readCemTypeContracts(cemPath) {
+    if (cemPath === undefined) return undefined;
+    const metadata = deriveMetadata(JSON.parse(fs.readFileSync(cemPath, "utf8")));
+    return JSON.stringify({
+        version: 1,
+        components: Object.fromEntries(
+            Object.values(metadata).map(component => [
+                component.tagName, component.typeContract,
+            ]),
+        ),
+    });
+}
+
 async function runConvert(args) {
+    for (const name of Object.keys(args)) {
+        if (name !== "config" && !CONVERT_ALLOWED_CONFIG_KEYS.has(name)) {
+            throw new Error(`Unknown convert option --${name}.`);
+        }
+    }
     const { config, configDir } = loadConfig(
         Object.prototype.hasOwnProperty.call(args, "config") ? args["config"] : undefined,
         CONVERT_DEFAULT_CONFIG_FILENAME,
@@ -618,6 +654,109 @@ async function runConvert(args) {
     const overwrite = resolvePresenceBooleanOption(args, config, "overwrite");
     const typeSource = resolveOption(args, config, configDir, "type-source");
     const typeSourceImport = resolveOption(args, config, configDir, "type-source-import");
+    const typed = resolveBooleanOption(args, config, "typed");
+    const cemPath = resolveOption(args, config, configDir, "cem");
+    if (cemPath !== undefined && syntax !== "fast-v3-ts") {
+        throw new Error("Component metadata is only supported for syntax 'fast-v3-ts'.");
+    }
+    const metadataOptions = {
+        contracts: readCemTypeContracts(cemPath),
+        trust: cemPath !== undefined,
+        inputs: cemPath === undefined ? [] : [path.resolve(cemPath), fs.realpathSync(cemPath)],
+    };
+    const components = componentConfig(args, config);
+    if (Object.hasOwn(args, "assets")) {
+        throw new Error("Configure the assets array in a JSON config file.");
+    }
+    if (Object.hasOwn(args, "css")) {
+        throw new Error("Configure css options in a JSON config file.");
+    }
+    const assets = /** @type {string[] | undefined} */ (config.assets);
+    const css = /** @type {{ inlineImports?: boolean } | undefined} */ (config.css);
+    if (css?.inlineImports && assets === undefined) {
+        throw new Error("css.inlineImports requires an explicit assets array.");
+    }
+    if (assets !== undefined && (components === undefined || syntax !== "fast-v3-ts")) {
+        throw new Error("assets requires components and syntax 'fast-v3-ts'. Use css-assets.js for programmatic SSR composition.");
+    }
+    if (components !== undefined && syntax === "server-native") {
+        if (typed) {
+            throw new Error("server-native emits artifact data; TypeScript conversion options do not apply.");
+        }
+        const resolved = await resolveComponentSources(components, {
+            baseDir: configDir || process.cwd(), operation: "ssr",
+        });
+        if (resolved.components.length === 0) {
+            throw new Error("server-native requires at least one configured component.");
+        }
+        const templates = Object.create(null);
+        const preparedTemplates = new Map();
+        for (const component of resolved.components) {
+            const prepared = readComponentTemplate(component);
+            preparedTemplates.set(component.tagName, prepared);
+            templates[component.tagName] = prepared.definition;
+        }
+        const output = outputArg || "server.artifact.json";
+        if (path.extname(output) !== ".json") {
+            throw new Error("server-native output must use the .json extension.");
+        }
+        if (output.includes("*")) {
+            throw new Error("server-native requires one output artifact for the complete template registry.");
+        }
+        protectComponentInputs([output, `${output}.lock`], resolved.inputFiles);
+        const { writeServerArtifact } = require("../server.js");
+        try {
+            writeServerArtifact(output, { entry: "", templates }, { overwrite });
+        } catch (error) {
+            throw preparedTemplates.get(error.templateName)?.mapError(error, true) ?? error;
+        }
+        process.stdout.write(`Converted server registry: ${output}\n`);
+        return;
+    }
+    if (syntax === "server-native") {
+        if (!templatesArg) {
+            throw new Error("Missing required --templates.");
+        }
+        if (typed || typeSource || typeSourceImport) {
+            throw new Error("server-native emits artifact data; TypeScript conversion options do not apply.");
+        }
+        const output = outputArg || "server.artifact.json";
+        const metadata = { "server-native": { extension: ".json" } };
+        if (output.includes("*")) {
+            throw new Error("server-native requires one output artifact for the complete template registry.");
+        }
+        validateConvertOutput(output, syntax, overwrite, metadata);
+        const sources = [];
+        const filenames = [];
+        for (const pattern of templatesArg.split(",").map(value => value.trim())) {
+            for (const filename of resolveTemplateFiles(pattern)) {
+                sources.push(fs.readFileSync(filename, "utf8"));
+                filenames.push(filename);
+            }
+        }
+        const { writeServerArtifact } = require("../server.js");
+        try {
+            writeServerArtifact(
+                output,
+                { entry: "", templateSources: sources },
+                {
+                    overwrite,
+                    onWarning({ sourceIndex, content }) {
+                        process.stderr.write(
+                            `Warning: <f-template> without a 'name' attribute in '${filenames[sourceIndex]}': ${content.trim()}\n`,
+                        );
+                    },
+                },
+            );
+        } catch (error) {
+            if (error.code === "missing-template-sources") {
+                throw new Error("server-native requires at least one named template.");
+            }
+            throw error;
+        }
+        process.stdout.write(`Converted server registry: ${output}\n`);
+        return;
+    }
     const wasm = loadConvertWasm();
     const syntaxMetadata = loadConvertSyntaxMetadata(wasm);
     const syntaxList = convertSyntaxList(syntaxMetadata);
@@ -635,6 +774,14 @@ async function runConvert(args) {
         );
         process.exit(1);
     }
+    if (components !== undefined) {
+        if (outputArg !== undefined) {
+            throw new Error("Component conversion uses each component's generated directory, not output.");
+        }
+        await convertComponents(components, configDir || process.cwd(), syntax,
+            overwrite, wasm, syntaxMetadata[syntax], metadataOptions, assets, css);
+        return;
+    }
 
     if (!templatesArg) {
         process.stderr.write("Error: Missing required --templates.\n");
@@ -650,26 +797,53 @@ async function runConvert(args) {
         syntaxMetadata,
         typeSource,
         typeSourceImport,
+        typed,
+        metadataOptions,
     );
 }
 
 async function runBuild(args) {
+    for (const name of Object.keys(args)) {
+        if (name !== "config" && !BUILD_ALLOWED_CONFIG_KEYS.has(name)) {
+            throw new Error(`Unknown build option --${name}.`);
+        }
+    }
     const { config, configDir } = loadConfig(
         Object.prototype.hasOwnProperty.call(args, "config") ? args["config"] : undefined,
         BUILD_DEFAULT_CONFIG_FILENAME,
         BUILD_ALLOWED_CONFIG_KEYS,
         BUILD_BOOLEAN_CONFIG_KEYS,
     );
+    const components = componentConfig(args, config);
 
     const templatesArg = resolveOption(args, config, configDir, "templates");
-    const output = resolveOption(args, config, configDir, "output", "output.html");
+    if (templatesArg !== undefined && templatesArg.trim() === "") {
+        throw new Error("--templates requires at least one named template.");
+    }
+    const output = resolveOption(args, config, configDir, "output", "output.html") ?? "output.html";
+    const serverArtifact = resolveOption(args, config, configDir, "server-artifact");
+    if (serverArtifact !== undefined && serverArtifact === "") {
+        throw new Error("--server-artifact requires a nonempty output path.");
+    }
+    const managedPaths = serverArtifact === undefined
+        ? []
+        : [serverArtifact, `${serverArtifact}.lock`]
+            .map(filename => path.resolve(filename));
+    if (serverArtifact !== undefined) {
+        if (!managedPaths[0].endsWith(".json")) {
+            throw new Error("--server-artifact requires a .json output path.");
+        }
+        if (managedPaths.includes(path.resolve(output))) {
+            throw new Error("HTML output must not replace the persistent server artifact or its lock.");
+        }
+    }
     const entry = resolveOption(args, config, configDir, "entry", "index.html");
     const stateFile = resolveOption(args, config, configDir, "state");
     const stateWasProvided =
         Object.prototype.hasOwnProperty.call(args, "state") ||
         Object.prototype.hasOwnProperty.call(config, "state");
     const attributeNameStrategy = resolveOption(args, config, configDir, "attribute-name-strategy");
-    const stream = resolveBooleanOption(args, config, "stream");
+    const markersV2 = resolveBooleanOption(args, config, "markers_v2");
 
     if (attributeNameStrategy && attributeNameStrategy !== "none" && attributeNameStrategy !== "camelCase") {
         process.stderr.write(
@@ -678,34 +852,60 @@ async function runBuild(args) {
         process.exit(1);
     }
 
-    // Load WASM module first — needed for both template parsing and rendering.
-    const wasm = require(BUILD_WASM_MODULE);
-
     // Resolve template files
-    const templatesMap = {};
-    if (!templatesArg) {
-        if (!stream) {
-            process.stderr.write(
-                "Warning: --templates was not provided. No custom element templates will be loaded.\n"
-            );
+    const templatesMap = Object.create(null);
+    const preparedTemplates = new Map();
+    let componentInputs = [];
+    /** @type {string[]} */
+    const sources = [];
+    /** @type {string[]} */
+    const filenames = [];
+    if (components !== undefined) {
+        const resolved = await resolveComponentSources(components, {
+            baseDir: configDir || process.cwd(), operation: "ssr",
+        });
+        componentInputs = resolved.inputFiles;
+        for (const component of resolved.components) {
+            const prepared = readComponentTemplate(component);
+            preparedTemplates.set(component.tagName, prepared);
+            templatesMap[component.tagName] = prepared.definition;
         }
+    } else if (templatesArg === undefined) {
+        process.stderr.write(
+            "Warning: --templates was not provided. No custom element templates will be loaded.\n"
+        );
     } else {
-        const patterns = templatesArg.split(",").map((p) => p.trim());
+        const patterns = templatesArg.split(",").map((p) => p.trim()).filter(Boolean);
         for (const pattern of patterns) {
-            const matches = resolvePattern(pattern, wasm);
-            if (matches.length === 0) {
+            const wasm = serverArtifact === undefined ? require(BUILD_WASM_MODULE) : null;
+            const matches = resolveTemplateFiles(pattern);
+            const definitions = [];
+            for (const filename of matches) {
+                const source = fs.readFileSync(filename, "utf8");
+                if (serverArtifact !== undefined) {
+                    sources.push(source);
+                    filenames.push(filename);
+                } else {
+                    definitions.push(...parseFTemplates(source, filename, wasm));
+                }
+            }
+            if ((serverArtifact === undefined ? definitions : matches).length === 0) {
                 process.stderr.write(
                     `Warning: No template files found for pattern "${pattern}".\n`
                 );
             }
-            for (const { name, content, shadowrootAttributes, hostAttributes } of matches) {
-                if (name in templatesMap) {
-                    process.stderr.write(
-                        `Warning: Duplicate template name "${name}" — later file overwrites earlier.\n`
-                    );
+            for (const { name, ...definition } of definitions) {
+                if (Object.hasOwn(templatesMap, name)) {
+                    throw new Error(`Duplicate template name "${name}".`);
                 }
-                templatesMap[name] = { content, shadowrootAttributes, hostAttributes };
+                templatesMap[name] = definition;
             }
+        }
+        if (
+            templatesArg !== undefined &&
+            (serverArtifact === undefined ? Object.keys(templatesMap).length : sources.length) === 0
+        ) {
+            throw new Error("--templates requires at least one named template.");
         }
     }
 
@@ -716,8 +916,8 @@ async function runBuild(args) {
     }
     const entryContent = fs.readFileSync(entry, "utf8");
 
-    // Read state only when explicitly provided; omitted state is handled by WASM as `{}`.
-    let stateContent;
+    // Keep the original bytes so native validation sees every supplied JSON value.
+    let stateContent = Buffer.from("{}");
     if (stateWasProvided) {
         if (stateFile === undefined || stateFile === "" || !fs.existsSync(stateFile)) {
             const stateFileLabel =
@@ -727,68 +927,189 @@ async function runBuild(args) {
             process.stderr.write(`Error: State file ${stateFileLabel} not found.\n`);
             process.exit(1);
         }
-        stateContent = fs.readFileSync(stateFile, "utf8");
+        stateContent = fs.readFileSync(stateFile);
+    }
+    if (serverArtifact !== undefined) {
+        if ([entry, stateFile, ...filenames].some(
+            filename => filename !== undefined && managedPaths.includes(path.resolve(filename)),
+        )) {
+            throw new Error("Persistent server artifact paths must not replace authored input files.");
+        }
     }
 
-    // Render
-    if (stream) {
-        if (typeof wasm.render_entry_with_templates !== "function") {
-            process.stderr.write(
-                "Error: Streaming requires render_entry_with_templates to be exported by the WASM module.\n"
-            );
-            process.exit(1);
-        }
-
-        const renderedChunks = wasm.render_entry_with_templates(
-            entryContent,
-            JSON.stringify(templatesMap),
-            stateContent,
-            attributeNameStrategy || "",
-            true,
-        );
-
-        /** @type {unknown} */
-        let chunks;
-        try {
-            chunks = JSON.parse(renderedChunks);
-        } catch (e) {
-            process.stderr.write(
-                `Error: Streaming renderer returned invalid JSON: ${e.message}\n`
-            );
-            process.exit(1);
-        }
-
-        if (
-            !Array.isArray(chunks) ||
-            chunks.some((chunk) => typeof chunk !== "string")
-        ) {
-            process.stderr.write(
-                "Error: Streaming renderer must return a JSON array of strings.\n"
-            );
-            process.exit(1);
-        }
-
-        for (const chunk of chunks) {
-            process.stdout.write(chunk);
-        }
-        return;
+    if (components !== undefined) {
+        const authored = [...componentInputs, entry, stateFile].filter(Boolean)
+            .flatMap(filename => [path.resolve(filename), fs.realpathSync(filename)]);
+        protectComponentInputs([output, ...managedPaths], authored);
     }
-
-    let rendered;
-    if (Object.keys(templatesMap).length > 0) {
-        rendered = wasm.render_entry_with_templates(
-            entryContent,
-            JSON.stringify(templatesMap),
-            stateContent,
-            attributeNameStrategy || "",
-        );
-    } else {
-        rendered = wasm.render(entryContent, stateContent);
+    const addonPath = resolveOption(args, config, configDir, "native-addon") || process.env.FAST_NATIVE_ADDON;
+    const { loadNativeHost } = require("../native-host.mjs");
+    const Program = loadNativeHost(addonPath);
+    const { compileServerArtifact, writeServerArtifact } = require("../server.js");
+    let artifact;
+    try {
+        if (serverArtifact === undefined) {
+            artifact = Buffer.from(compileServerArtifact(entryContent, templatesMap));
+        } else {
+            const result = writeServerArtifact(
+                serverArtifact,
+                components !== undefined || templatesArg === undefined
+                    ? { entry: entryContent, templates: templatesMap }
+                    : { entry: entryContent, templateSources: sources },
+                {
+                    overwrite: true,
+                    includeBytes: true,
+                    onWarning({ sourceIndex, content }) {
+                        process.stderr.write(
+                            `Warning: <f-template> without a 'name' attribute in '${filenames[sourceIndex]}': ${content.trim()}\n`,
+                        );
+                    },
+                },
+            );
+            artifact = Buffer.from(/** @type {Uint8Array} */ (result.bytes));
+        }
+    } catch (error) {
+        throw preparedTemplates.get(error.templateName)?.mapError(error, true) ?? error;
     }
+    const server = new Program(
+        artifact,
+        { attributeNameStrategy: attributeNameStrategy || undefined, markersV2 },
+    );
+    const rendered = server.renderEntryJson(stateContent);
 
     // Write output
-    fs.writeFileSync(output, rendered, "utf8");
+    if (components !== undefined) {
+        fs.mkdirSync(path.dirname(output), { recursive: true });
+        writeComponentOutput(output, rendered);
+    } else {
+        fs.writeFileSync(output, rendered, "utf8");
+    }
     process.stdout.write(`Built: ${output}\n`);
+}
+
+/** @returns {ComponentSource[] | undefined} */
+function componentConfig(args, config) {
+    if (Object.hasOwn(args, "components")) {
+        throw new Error("Configure the components array in a JSON config file.");
+    }
+    const legacy = ["templates", "type-source", "type-source-import", "typed"]
+        .filter(key => Object.hasOwn(args, key) || Object.hasOwn(config, key));
+    if (config.components !== undefined) {
+        if (legacy.length) {
+            throw new Error("Do not combine components with deprecated template selectors or global type-source options.");
+        }
+        return /** @type {ComponentSource[]} */ (config.components);
+    }
+    if (legacy.length) {
+        process.stderr.write(`Deprecated: ${legacy.join(", ")} source configuration; use a components array instead.\n`);
+    }
+    return undefined;
+}
+
+/** @param {ResolvedComponentSource} component */
+function readComponentTemplate(component) {
+    return prepareComponentTemplate(component);
+}
+
+function protectComponentInputs(outputs, inputs) {
+    // Match fs.promises.realpath, including Windows short-name expansion.
+    const authored = new Set(inputs.flatMap(input => [input, fs.realpathSync.native(input)]));
+    for (const output of outputs) {
+        if (authored.has(path.resolve(output)) ||
+            (fs.existsSync(output) && authored.has(fs.realpathSync.native(output)))) {
+            throw new Error(`Output paths must not replace authored component inputs: ${output}`);
+        }
+    }
+}
+
+function checkComponentOutput(output, overwrite) {
+    const info = fs.lstatSync(output, { throwIfNoEntry: false });
+    if (info && !info.isFile()) {
+        throw new Error(`Refusing to overwrite non-regular generated output: ${output}`);
+    }
+    if (info && !overwrite) {
+        throw new Error(`Output file "${output}" already exists. Use --overwrite to replace it.`);
+    }
+}
+
+function writeComponentOutput(output, content) {
+    const temporary = `${output}.${randomUUID()}.tmp`;
+    try {
+        fs.writeFileSync(temporary, content, { flag: "wx" });
+        fs.renameSync(temporary, output);
+    } finally {
+        try {
+            fs.unlinkSync(temporary);
+        } catch (error) {
+            if (error.code !== "ENOENT") throw error;
+        }
+    }
+}
+
+async function convertComponents(components, baseDir, syntax, overwrite, wasm, metadata, metadataOptions, assets, css) {
+    if (components.length === 0) {
+        throw new Error("Conversion requires at least one configured component.");
+    }
+    const typescript = metadata.extension === ".ts";
+    const options = {
+        baseDir,
+        operation: typescript ? "typescript" : "html",
+        ...(typescript ? {} : { templateSuffix: metadata.suffix }),
+    };
+    let resolved = await resolveComponentSources(components, options);
+    for (const component of resolved.components) {
+        fs.mkdirSync(component.generated, { recursive: true });
+    }
+    resolved = await resolveComponentSources(components, options);
+    const assetOptions = { assets, css, baseDir, generatedDirectories: resolved.generatedDirectories };
+    const outputs = new Map();
+    const warnings = [];
+    for (const component of resolved.components) {
+        const prepared = readComponentTemplate(component);
+        const { source } = prepared;
+        try {
+            const result = wasm.convert_template_with_options(
+                source, syntax, typescript ? component.className : undefined,
+                typescript ? component.typeSourceImport : undefined,
+                typescript || undefined,
+                metadataOptions.contracts, metadataOptions.trust || undefined,
+            );
+            try {
+                outputs.set(component.templateOutput, result.output);
+                warnings.push(...result.warnings.map(warning => `${component.template}: ${warning}`));
+            } finally {
+                result.free();
+            }
+        } catch (error) {
+            throw prepared.mapError(error);
+        }
+        if (component.stylesheetOutput) {
+            try {
+                const processed = assets === undefined ? undefined : await processStylesheet(component.stylesheet, assetOptions);
+                warnings.push(...(processed?.warnings ?? []).map(warning =>
+                    `${warning.filename}:${warning.line}:${warning.column}: ${warning.message}`));
+                outputs.set(component.stylesheetOutput, wasm.convert_stylesheet(
+                    processed?.css ?? fs.readFileSync(component.stylesheet, "utf8"), syntax, "styles", true,
+                ));
+            } catch (error) {
+                throw new Error(`${component.stylesheet}: ${error.message}`, { cause: error });
+            }
+        }
+    }
+    const assetInputs = assets === undefined ? [] : (await resolveAssetSources(assets, assetOptions)).inputFiles;
+    protectComponentInputs([...outputs.keys()], [...metadataOptions.inputs, ...assetInputs]);
+    for (const output of outputs.keys()) {
+        checkComponentOutput(output, overwrite);
+    }
+    for (const warning of warnings) {
+        process.stderr.write(`Warning: ${warning}\n`);
+    }
+    for (const [output, content] of outputs) {
+        checkComponentOutput(output, overwrite);
+        writeComponentOutput(output, content);
+        process.stdout.write(`Converted: ${output}\n`);
+    }
+    process.stdout.write(`Converted ${resolved.components.length} component(s).\n`);
 }
 
 function writeGeneralUsage() {
@@ -804,18 +1125,22 @@ function writeGeneralUsage() {
 function writeBuildUsage() {
     process.stdout.write(
         "Usage: fast build [options]\n\n" +
+        "Component sources are configured as a components array in JSON:\n" +
+        '  { "components": [{ "tagName": "my-card", "template": "./src/card.html" }] }\n\n' +
         "Options:\n" +
-        '  --templates="<glob>"   Glob pattern(s) for custom element template HTML files.\n' +
-        "                         Separate multiple patterns with commas.\n" +
         '  --output="output.html" Output file path (default: output.html)\n' +
         '  --entry="index.html"   Entry HTML template file (default: index.html)\n' +
+        '  --server-artifact="<path.json>"\n' +
+        "                         Persist authored inputs and compiled plans together;\n" +
+        "                         reuse compiled plans on later builds.\n" +
+        '  --native-addon="<path.node>" Override the installed native host; alternatively set FAST_NATIVE_ADDON.\n' +
         '  --state="state.json"   State JSON file. If omitted, rendering uses\n' +
         "                         an empty state object.\n" +
-        "  --stream[=true|false]  Write rendered HTML chunks to stdout instead\n" +
-        "                         of writing an output file.\n" +
         '  --attribute-name-strategy="camelCase"\n' +
         "                         Strategy for mapping attribute names to property names.\n" +
         '                         "camelCase" (default) or "none".\n' +
+        "  --markers_v2[=true|false]\n" +
+        "                         Emit FAST Element 2.x indexed hydration markers.\n" +
         '  --config="<path>"      Path to a fast-build config JSON file.\n' +
         '                         Defaults to "fast-build.config.json" in the\n' +
         "                         current directory if it exists. File paths in\n" +
@@ -826,35 +1151,28 @@ function writeBuildUsage() {
 }
 
 function writeConvertUsage() {
-    const syntaxMetadata = loadConvertSyntaxMetadata(loadConvertWasm());
+    const serverTarget = JSON.parse(require(BUILD_WASM_MODULE).server_syntax_metadata());
+    const syntaxMetadata = {
+        ...loadConvertSyntaxMetadata(loadConvertWasm()),
+        [serverTarget.syntax]: serverTarget,
+    };
     const syntaxList = convertSyntaxList(syntaxMetadata);
-    const defaultOutputs = Object.values(syntaxMetadata)
-        .map(metadata => `"*${metadata.suffix}" for ${metadata.syntax}`)
-        .join(" or\n                         ");
-
     process.stdout.write(
         "Usage: fast convert [options]\n\n" +
+        "Configure a components array in fast-convert.config.json:\n" +
+        '  { "syntax": "fast-v3-ts", "components": [{ "tagName": "my-card",\n' +
+        '    "template": "./src/card.html", "stylesheet": "./src/card.css",\n' +
+        '    "clientModule": "./src/card.ts", "className": "MyCard",\n' +
+        '    "generated": "./src/generated/" }] }\n\n' +
         "Options:\n" +
         `  --syntax="${syntaxList}"\n` +
         "                         Required target syntax.\n" +
-        '  --templates="<glob>"   Required. Glob pattern(s) for FAST declarative\n' +
-        "                         .html files to convert in one pass. Separate\n" +
-        "                         multiple patterns with commas. Loads the\n" +
-        "                         converter WASM module once for the whole\n" +
-        "                         batch. A single exact path is also accepted.\n" +
-        '  --output="<path>"      Output file path. Defaults next to each source\n' +
-        `                         file as ${defaultOutputs}. Any "*" is\n` +
-        "                         replaced by the source file's basename. The\n" +
-        "                         output directory is created if missing.\n" +
+        "                         server-native compiles the complete registry into\n" +
+        "                         one server.artifact.json (or --output), without\n" +
+        "                         importing browser classes at request time.\n" +
+        '  --output="<path.json>" server-native artifact path (default: server.artifact.json).\n' +
         "  --overwrite           Replace an existing output file.\n" +
-        '  --type-source="<Name>" TSource type emitted as "html<Name>" in\n' +
-        "                         fast-v3-ts output. Only valid with\n" +
-        '                         --syntax="fast-v3-ts". Must be a dotted\n' +
-        '                         identifier (e.g. "MyElement" or\n' +
-        '                         "Namespace.MyElement").\n' +
-        '  --type-source-import="<module>"\n' +
-        "                         Module specifier for an `import type` statement\n" +
-        "                         for --type-source. Requires --type-source.\n" +
+        '  --cem="<path.json>"    Trusted component metadata from a Custom Elements Manifest.\n' +
         '  --config="<path>"      Path to a fast-convert config JSON file.\n' +
         '                         Defaults to "fast-convert.config.json" in the\n' +
         "                         current directory if it exists. File paths in\n" +

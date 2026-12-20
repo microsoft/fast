@@ -2,6 +2,181 @@
   "name": "@microsoft/fast-test-harness",
   "entries": [
     {
+      "date": "Mon, 14 Dec 2026 18:07:46 GMT",
+      "version": "0.8.3",
+      "tag": "@microsoft/fast-test-harness_v0.8.3",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "not available",
+            "comment": "Support FAST Build 0.25 while retaining compatibility with 0.24."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Mon, 14 Dec 2026 18:02:21 GMT",
+      "version": "0.8.2",
+      "tag": "@microsoft/fast-test-harness_v0.8.2",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "1480c003f55a8035d4f06c6e47252b7ca3318107",
+            "comment": "Synchronize FAST Build compatibility metadata."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Sun, 13 Dec 2026 03:28:09 GMT",
+      "version": "0.8.2",
+      "tag": "@microsoft/fast-test-harness_v0.8.2",
+      "comments": {
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "ec342177754496f625bc8a4ceffec8978ab18a1e",
+            "comment": "Prepare FAST Test Harness 0.8.2 release metadata."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Tue, 08 Dec 2026 23:44:02 GMT",
+      "version": "0.8.2",
+      "tag": "@microsoft/fast-test-harness_v0.8.2",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "not available",
+            "comment": "Update FAST Build compatibility to version 0.24.0 for SSR fixtures and authored-source generation."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Mon, 30 Nov 2026 21:44:27 GMT",
+      "version": "0.8.1",
+      "tag": "@microsoft/fast-test-harness_v0.8.1",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "cb256f47b337940eee6bad3bdd1d0354bec47b24",
+            "comment": "Use automatic discovery of the installed FAST Build native addon for SSR fixtures without path configuration."
+          },
+          {
+            "author": "beachball",
+            "package": "@microsoft/fast-test-harness",
+            "comment": "Bump @microsoft/fast-build to v0.23.1",
+            "commit": "not available"
+          }
+        ],
+        "none": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "544a7306c5a5c93527a3c9398776ffb8aa654a73",
+            "comment": "Prepare release metadata and current-publish migration documentation."
+          }
+        ]
+      }
+    },
+    {
+      "date": "Wed, 25 Nov 2026 06:23:44 GMT",
+      "version": "0.8.0",
+      "tag": "@microsoft/fast-test-harness_v0.8.0",
+      "comments": {
+        "patch": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "3656d25651f91f7148315115310659f626bb0ef9",
+            "comment": "Reuse shared component-source resolution and document authored component configuration exclusively."
+          }
+        ],
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "710a1d5ba49a5d654a9bfaea0f5ef563a0e92830",
+            "comment": "Add opt-in automatic HTML/CSS-to-TypeScript generation from explicit components with per-component generated directories and class-based binding types, and deprecate compiled-template extraction without changing the default workflow."
+          },
+          {
+            "author": "beachball",
+            "package": "@microsoft/fast-test-harness",
+            "comment": "Bump @microsoft/fast-build to v0.23.0",
+            "commit": "not available"
+          }
+        ]
+      }
+    },
+    {
+      "date": "Wed, 18 Nov 2026 06:21:31 GMT",
+      "version": "0.7.0",
+      "tag": "@microsoft/fast-test-harness_v0.7.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "057f002cabdfcbdb30ac1c0b9326fc659f1bf892",
+            "comment": "Require an explicitly configured source-built native addon for SSR fixtures and propagate compilation and rendering failures."
+          },
+          {
+            "author": "beachball",
+            "package": "@microsoft/fast-test-harness",
+            "comment": "Bump @microsoft/fast-build to v0.21.0",
+            "commit": "not available"
+          }
+        ]
+      }
+    },
+    {
+      "date": "Thu, 12 Nov 2026 07:56:25 GMT",
+      "version": "0.6.0",
+      "tag": "@microsoft/fast-test-harness_v0.6.0",
+      "comments": {
+        "minor": [
+          {
+            "author": "7559015+janechu@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "ff8b082aa66298ee66aac391d87ca21c40b334a4",
+            "comment": "Introduce an API-breaking prerelease migration to AOT fixture generation: `render()` now returns `Promise<RenderResult>`, so direct callers must await it."
+          },
+          {
+            "author": "beachball",
+            "package": "@microsoft/fast-test-harness",
+            "comment": "Bump @microsoft/fast-build to v0.17.0",
+            "commit": "not available"
+          }
+        ]
+      }
+    },
+    {
+      "date": "Fri, 09 Oct 2026 21:33:43 GMT",
+      "version": "0.5.1",
+      "tag": "@microsoft/fast-test-harness_v0.5.1",
+      "comments": {
+        "none": [
+          {
+            "author": "13071055+chrisdholt@users.noreply.github.com",
+            "package": "@microsoft/fast-test-harness",
+            "commit": "28d1e78c6819d85758e8723dc5d9249df5a4582d",
+            "comment": "chore: upadate to typescript 6 and use typescript 7 for compilation"
+          }
+        ]
+      }
+    },
+    {
       "date": "Thu, 01 Oct 2026 05:10:35 GMT",
       "version": "0.5.1",
       "tag": "@microsoft/fast-test-harness_v0.5.1",

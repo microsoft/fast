@@ -102,7 +102,7 @@ For additional details on branch management, read the [branch guide](./BRANCH_GU
 
 #### Change Files
 
-Any pull request which includes changes within the `packages/*` directory requires a corresponding change file. Before pushing your changes to create a pull request, be sure you have included the necessary change file(s). To generate a change file, run `npm run change` in the root of the repository. The generated file will be checked into the repo automatically for you as part of the process.
+Any pull request which includes changes within the `packages/*` directory requires a corresponding change file, except changes limited to the ignored paths in `beachball.config.js`. These include `DESIGN.md` files and declarative test fixtures. README and source changes still require change files. Before pushing your changes to create a pull request, be sure you have included the necessary change file(s). To generate a change file, run `npm run change` in the root of the repository. The generated file will be checked into the repo automatically for you as part of the process.
 
 :::note
 When working across feature branches, you'll need to target the branch using the following command: `npm run change --branch origin/{branch-name}`.
@@ -139,6 +139,11 @@ If you are merging a pull request, be sure to use the pull request title as the 
 ### Documenting breaking changes
 
 Make sure to document the migration strategy in a migration document in the package(s) that has breaking changes, eg. `packages/fast-element/docs/migration/fast-element-3.md`.
+List each guide in the affected package/crate's stable `docs/migration.md` index.
+Root documents such as README.md and other durable documentation may link to that
+index rather than individual guides. Related npm packages and Rust crates may share
+an index. DESIGN.md describes only current APIs and internals; do not put migration
+instructions, removed-API history or migration links there.
 
 Example of how to format a migration document:
 
@@ -154,6 +159,13 @@ Example of how to format a migration document:
 ### Publishing
 
 Releases are produced from a dedicated **bump pull request** authored by a maintainer (not by CI). Once the bump PR lands on `main`, the [`cd-github-releases.yml`](.github/workflows/cd-github-releases.yml) workflow attaches the freshly-packed tarballs to a GitHub release per package, and the nightly Azure pipeline ([`azure-pipelines-cd.yml`](azure-pipelines-cd.yml)) downloads those assets and publishes them to npm and crates.io. The detailed CD design is documented in [`.github/workflows/README.md`](.github/workflows/README.md).
+
+FAST Build bundles its six qualified native platform tarballs on the parent
+release. Beachball synchronizes their versions and the parent's exact optional
+dependency pins. Azure publishes native packages first through the same governed
+release template, then publishes the parent and its paired crates; no publishing
+credentials are used by GitHub Actions. See the workflow documentation's
+[native bundle details](.github/workflows/README.md#fast-build-native-bundle).
 
 This section covers the maintainer workflow for opening the bump PR.
 
@@ -187,6 +199,13 @@ This single command:
 No commit, push, npm publish, or git tag is made by `npm run bump`.
 
 #### 4. Review the result
+
+Review migration guidance for each publishing package. Guides are per-publish, not
+a permanent archive: delete guides from previous publishes and remove their
+entries from `docs/migration.md`, while retaining guidance for the publish being
+prepared. Keep the stable index even if no guides remain, with a no-migrations
+message, so root-document links remain valid. This cleanup is a release-preparation
+step; `npm run bump` and the publish pipelines do not perform it automatically.
 
 ```bash
 git status

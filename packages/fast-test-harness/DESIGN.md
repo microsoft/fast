@@ -2,6 +2,24 @@
 
 This document describes the internal architecture of the `@microsoft/fast-test-harness` package — a Playwright testing harness for FAST Element web components with CSR and SSR support.
 
+Authored-source configuration follows the
+[canonical component-source contract](../fast-build/docs/component-sources/DESIGN.md).
+The opt-in plugin uses FAST Build's synchronous validator and asynchronous resolver;
+default configurations do not load the optional peer or compiler.
+
+Optional top-level `assets` and nested `css.inlineImports` are consumed before Vite
+config merging; other `css` settings remain available to Vite. The source plugin
+delegates CSS analysis/loading to FAST Build's shared
+processor, caches successful component CSS per generation, and serves the same
+bytes from its pre-load hook for CSS and raw CSS modules. Existing SSR links
+remain links. The generation queue publishes CSS/cache/dependency updates only
+after batch validation and owned output replacement.
+
+Explicit manifest aliases are watched before processing so missing-file failures
+retain recovery paths. Successful generations refresh used dependency aliases
+and stylesheet caches; source events invalidate module graphs and SSR fixture
+caches before reloading. The plugin does not unwatch paths owned by Vite.
+
 ---
 
 ## Table of Contents
@@ -52,7 +70,7 @@ flowchart TD
     E --> F["waitForStability()"]
     B -- SSR --> G["POST /generate-fixture"]
     G --> H["Server: vite.ssrLoadModule('entry-server.js')"]
-    H --> I["Server: render(queryObj)"]
+    H --> I["Server: await render(queryObj)"]
     I --> J["Server: assemble ssr.html, cache in memory"]
     J --> K["page.goto('/ssr-testId.html')"]
     K --> F
@@ -70,15 +88,13 @@ flowchart TD
 | `src/fixtures/ssr-fixture.ts` | `SSRFixture` class — server-side rendering fixture (extends `CSRFixture`) |
 | `src/fixtures/assertions.ts` | Custom Playwright assertion `toHaveCustomState` |
 | `src/build/dom-shim.ts` | Minimal DOM shim for running FAST Element's `css` and `html` tagged templates in Node.js |
-| `src/build/generate-stylesheets.ts` | Extracts compiled FAST `ElementStyles` JS modules into plain `.css` files |
-| `src/build/generate-templates.ts` | Converts compiled FAST `ViewTemplate` JS modules into declarative `<f-template>` HTML files. Exports `definitionAsyncResolver`, `shadowOptionsToAttributes`, and the `ShadowOptionsResolver` type for resolving per-component shadow DOM options. Static wrapper stripping and style-marker injection recognize browser-valid `<template>` tags with ASCII whitespace before `>` in opening and closing tags. |
-| `src/build/generate-webui-templates.ts` | Converts compiled FAST `ViewTemplate` JS modules into WebUI-compatible declarative shadow DOM `<template>` HTML files. Shares the shadow-options resolution pipeline with `generate-templates.ts`. |
-| `src/ssr/render.ts` | `createSSRRenderer` factory — scans for component build artifacts and uses the `@microsoft/fast-build` WASM module to produce SSR output |
+| `src/ssr/render.ts` | `createSSRRenderer` factory — scans component artifacts, compiles native fixture artifacts with build-time WASM and executes them through FAST Build's native Node addon loader |
 | `src/ssr/entry-client.ts` | SSR client entrypoint that enables FAST Element hydration |
 | `server.mjs` | Node.js HTTP server with Vite middleware — serves CSR pages and handles SSR fixture generation |
-| `start.mjs` | CLI entry point (`fast-test-harness` bin) — supports subcommands (`serve`, `generate-templates`, `generate-stylesheets`, `generate-webui-templates`) and flags via `node:util` `parseArgs` |
+| `start.mjs` | CLI entry point (`fast-test-harness` bin), with Vite serving flags via `node:util` `parseArgs` |
 | `playwright.config.mjs` | Shared Playwright configuration (browsers, web server, test matching) |
 | `vite.config.mjs` | Shared Vite configuration (port, resolve conditions, build settings) |
+| `source-generation.mjs` | Opt-in Vite plugin that converts authored HTML/CSS to owned TypeScript modules and synchronizes source changes with page/module/fixture invalidation |
 | `public/styles.css` | Base CSS reset served as a Vite public asset |
 
 ---
@@ -179,7 +195,7 @@ The harness does **not** contain the SSR entry files itself — they live in the
 | ------ | ------- | --------- |
 | `test/index.html` | Consumer | CSR entry page — loads the component registration script |
 | `test/ssr.html` | Consumer | SSR template with comment placeholders (`<!--fixture-->`, `<!--templates-->`, etc.) |
-| `test/src/entry-server.ts` | Consumer | Exports a `render(queryObj)` function that returns `{ template, fixture, preloadLinks }` |
+| `test/src/entry-server.ts` | Consumer | Exports `render(queryObj)`, returning `{ template, fixture, preloadLinks }` or a promise of that result; the server awaits either |
 | `test/src/entry-client.ts` | Consumer | Registers components for DSD hydration in the browser |
 | `test/vite.config.ts` | Consumer | Vite configuration (can import the shared one from this package) |
 
@@ -230,7 +246,7 @@ sequenceDiagram
     S->>S: Read ssr.html template
     S->>V: ssrLoadModule("&lt;base&gt;/src/entry-server.js")
     V-->>S: entry-server module
-    S->>E: render(body)
+    S->>E: await render(body)
     E-->>S: { template, fixture, preloadLinks }
     S->>S: Replace placeholders in ssr.html
     S->>V: transformIndexHtml(url, assembled)
@@ -255,11 +271,11 @@ When `debug` is enabled, the server also writes fixtures to `temp/ssr-<testId>.h
 
 ## SSR Rendering
 
-The `src/ssr/render.ts` module exports `createSSRRenderer`, a factory that scans for component build artifacts (f-templates, stylesheets) and returns a `{ render }` object compatible with the server's `entry-server.ts` contract. It uses the `@microsoft/fast-build` WASM module to render f-templates into declarative shadow DOM on each request, with full expression evaluation and nested component support.
+The `src/ssr/render.ts` module exports `createSSRRenderer`, a factory that scans for component build artifacts (f-templates, stylesheets) and returns `{ render }` compatible with the server's `entry-server.ts` contract. The asynchronous render function compiles native fixture artifacts with build-time WASM and executes them through FAST Build's native Node addon loader. This supports dynamically authored development fixtures; production servers compile during their build.
 
 ### createSSRRenderer
 
-`createSSRRenderer(options: SSRRendererOptions)` returns `{ render(queryObj) => RenderResult }`.
+`createSSRRenderer(options: SSRRendererOptions)` returns `{ render(queryObj) => Promise<RenderResult> }`.
 
 **Options:**
 
@@ -282,17 +298,27 @@ The `src/ssr/render.ts` module exports `createSSRRenderer`, a factory that scans
 2. Loads the `@microsoft/fast-build` WASM module (throws if not installed).
 3. Collects f-template and stylesheet artifacts for all components.
 4. Injects stylesheet `<link>` tags into f-templates (replaces `{{styles}}` placeholder or strips the marker when styles URL is empty).
-5. Parses f-templates into the WASM templates map (`tagName → inner template content`), including wrappers with ASCII whitespace before `>` in opening and closing tags.
-6. Loads CEM default state per-package, keyed by tag name.
+5. Parses f-templates into the compiler's templates map (`tagName → inner template content`), including wrappers with ASCII whitespace before `>` in opening and closing tags.
+6. Resolves the native artifact compiler and calls FAST Build's `loadNativeHost()` to discover the installed platform addon.
 7. Concatenates all styled f-templates for client hydration.
+8. Builds theme/component stylesheet preload links.
 
 **Per-request `render(queryObj)` flow:**
 
 1. Builds entry HTML from `queryObj` — either raw HTML (`queryObj.html`) or a constructed element (`queryObj.tagName`, `queryObj.attributes`, `queryObj.innerHTML`). Attributes with `false`, `null`, or `undefined` values are omitted; other values are HTML-escaped.
-2. Builds state JSON from attributes (including hyphen-stripped variants for camelCase bindings).
-3. Calls the WASM `render_entry_with_templates()` to produce full HTML with declarative shadow DOM.
+2. Builds JSON-shaped state from attributes (including hyphen-stripped variants for camelCase bindings).
+3. Compiles the fixture with `compileServerArtifact`, constructs a native program, and calls `renderEntryJson` with UTF-8 JSON state bytes; the owned result is decoded to HTML.
 4. Extracts `<body>` content from the rendered document.
 5. Returns `{ template, fixture, preloadLinks }`.
+
+Initialization requires the compiler package and a compatible native addon.
+FAST Build discovers the installed platform addon. The loader does not download
+or build binaries. Native loading and compilation/rendering failures propagate;
+raw entry HTML is not a backend fallback.
+
+Repository tests expose the source-built addon and its package identity through
+test-only Node module hooks in `test/native-addon.mjs`, without modifying installed
+platform packages.
 
 **Shadow root attributes:** When parsing f-templates, the WASM `parse_f_templates` output may include `shadowrootAttributes` (e.g. `shadowrootdelegatesfocus`) sourced from the template generation step. If any non-default attributes are present beyond `shadowrootmode`, the `templatesMap` entry for that tag uses the object form `{ content, shadowrootAttributes }` so the renderer can propagate them onto the emitted `<template shadowroot...>` element. Tags with only the default `shadowrootmode` use the bare string form.
 
@@ -329,16 +355,97 @@ The `src/ssr/render.ts` module exports `createSSRRenderer`, a factory that scans
 | `build.minify` | `false` |
 | `build.sourcemap` | `true` |
 
+The named `createHarnessConfig(options)` export merges ordinary Vite settings with
+these defaults. Its optional `components` setting accepts only an array.
+Each component supplies `tagName`,
+an exact `template` path, an optional `stylesheet` path, `clientModule`, and
+`className`, and a `generated` output directory. Paths resolve
+from the config file's directory, or Vite's root for inline configurations.
+There is no input glob expansion or class discovery. The plugin derives a relative
+type-only import from each generated template to its component's client module,
+rewriting TypeScript extensions to emitted JavaScript extensions. `className`
+provides the template source generic for normal TypeScript binding checks.
+`tagName` names the generated modules; output filenames must be unique within
+each generated directory.
+Generation does not evaluate client modules, register elements, or replace SSR
+renderer configuration. Unadapted filesystem inputs retain authored HTML
+identities. Package inputs and explicit `sourceTagName`/`stylePlaceholder` options
+use FAST Build's shared `prepareComponentTemplate` before conversion. Publisher
+adaptation changes only the outer name; standalone style-placeholder deletion
+requires explicit opt-in and a stylesheet. Package loading uses the consuming
+config directory and Node require-export conditions, independently of Vite
+conditions. No dependency component module is loaded to obtain HTML.
+Omission or an empty array keeps source generation disabled without installing
+the source-generation plugin. Non-array values are rejected.
+
+The source-generation plugin lazily loads FAST Build's conversion WASM and emits
+typed `fast-v3-ts` template and stylesheet modules before Vite resolves imports.
+All components share one plugin, converter, generation queue, and readiness gate.
+Components sharing a canonical generated directory are grouped internally, including
+symlink aliases; nested output directories and duplicate output files are rejected.
+No output may contain any configured input file. Outputs alongside sources are
+excluded from conversion and source-change handling.
+The plugin emits `<tagName>.template.ts` and optional `<tagName>.styles.ts`
+files and writes only files bearing the output directory's
+ownership header. Conversions and ownership checks across all components complete
+before output replacement; individual files are replaced through same-directory
+temporary files and rename. Cleanup only removes owned outputs with no remaining
+component within each still-configured generated directory, including across restarts.
+Unreferenced generated directories are left untouched. Missing configured inputs
+fail generation rather than silently dropping components. Removing a component or
+stylesheet from configuration removes its stale owned output. Output replacement
+refuses symbolic-link files.
+
+The Vite watcher explicitly tracks configured component files and serializes
+generation after their HTML/CSS changes and source
+TypeScript edits. Source mode defaults to write-stability watching so rapid edits
+are coalesced rather than dropped by backend change throttling; explicit Vite
+watch settings are retained. Unchanged outputs are not rewritten. Source changes
+invalidate Vite's module graph, clear cached CSR shells and SSR fixtures, and trigger a page
+reload. Requests and source module loads await the latest generation; conversion
+failures reject stale module loads while leaving Vite's reload client available
+for recovery. Error pages report their source revision over Vite's WebSocket after
+connecting, so repairs completed during navigation still trigger a reload.
+Vite transpiles source TypeScript without a separate build process.
+Explicit package files inside `node_modules` use narrowly scoped `watchFile`
+listeners because Vite ignores that directory even for explicit watcher additions.
+Listeners are owned and removed individually on shutdown. Export-map/condition
+changes require a process restart because Node caches package resolution.
+The server retains SSR fixture request inputs in this mode and regenerates an
+invalidated fixture when its URL is visited again. A source revision guards
+asynchronous shell and fixture generation against repopulating caches with an
+outdated result. Synchronization is reattached after Vite configuration restarts.
+SSR rendering continues to consume the configured renderer's authored artifacts.
+Explicit `components` registrations can resolve authored HTML/CSS package exports
+without a consumer `dist` tree; monolithic auto-discovery retains its configured
+`distDir` and filename conventions. Source-generation integration tests exercise
+native fixture rendering, DSD hydration with DOM identity preserved, and live
+HTML/CSS edits using those authored exports.
+
+`virtual:fast-component-template/<tagName>` exposes the same prepared publisher
+as a named `template` string after the generation readiness gate. Tags duplicated
+across generated directories are ambiguous for this virtual API and rejected.
+Ordinary filesystem inputs are identity-validated when this prepared-source API
+is requested. Custom SSR entry points can compose styles, compile native artifacts,
+and return the prepared publisher for hydration without independently resolving
+or renaming a dependency. The existing artifact-oriented SSR helper remains
+separate. Package-template regression coverage checks native DSD before hydration,
+DOM reuse, consumer class bindings, separate CSS, and dependency HTML updates.
+
 ---
 
 ## Exports
 
 | Specifier | Contents |
 | ----------- | ---------- |
-| `@microsoft/fast-test-harness` | `test`, `expect`, `CSRFixture`, `SSRFixture`, `createSSRRenderer`, `ComponentRegistration`, `RenderResult`, `SSRRendererOptions`, build utilities (`installDomShim`, `generateStylesheets`, `generateFTemplates`, `generateWebuiTemplates`) |
+| `@microsoft/fast-test-harness` | `test`, `expect`, `CSRFixture`, `SSRFixture`, `createSSRRenderer`, `ComponentRegistration`, `RenderResult`, `SSRRendererOptions`, `installDomShim` |
 | `@microsoft/fast-test-harness/server.mjs` | `startServer` |
 | `@microsoft/fast-test-harness/ssr/render.js` | `createSSRRenderer`, `ComponentRegistration`, `RenderResult`, `SSRRendererOptions`, `renderTemplate`, `buildEntryHtml`, `buildState`, `parseDefaultValue` |
-| `@microsoft/fast-test-harness/build/*.js` | Build utilities: `installDomShim`, `generateStylesheets`, `generateFTemplates`, `generateWebuiTemplates`, `definitionAsyncResolver`, `shadowOptionsToAttributes`, `ShadowOptionsResolver` |
+| `@microsoft/fast-test-harness/build/dom-shim.js` | `installDomShim` |
 | `@microsoft/fast-test-harness/playwright.config.mjs` | Shared Playwright configuration |
-| `@microsoft/fast-test-harness/vite.config.mjs` | Shared Vite configuration |
+| `@microsoft/fast-test-harness/vite.config.mjs` | Default shared Vite configuration; `createHarnessConfig`, `HarnessConfig`, `SourceComponent` |
 | `@microsoft/fast-test-harness/public/*` | Static assets (base CSS reset) |
+
+The SSR fixture generator returns `Promise<RenderResult>`; call `await render(queryObj)`.
+It compiles arbitrary test HTML on demand as development tooling. Production
+servers compile during the build and import generated modules or load native artifacts.
