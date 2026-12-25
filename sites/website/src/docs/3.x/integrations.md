@@ -13,6 +13,7 @@ keywords:
   - asp.net
   - aurelia 2
   - ember
+  - jest
   - react
   - rollup
   - svelte
@@ -165,6 +166,65 @@ Aurelia.register(AppTask.beforeCreate(IContainer, container => {
   });
 }))
 ```
+
+## Jest (CommonJS)
+
+Jest normally skips transforms in `node_modules`. In a CommonJS test suite,
+`@microsoft/fast-element` needs both a module transform and an exception to
+that rule: its published JavaScript is ESM. To run the examples in a CommonJS
+npm project, install FAST and the test dependencies (keep `babel-jest` and `jest-environment-jsdom` on the same
+major version as Jest):
+
+```sh
+npm install @microsoft/fast-element@3.1.4 @microsoft/fast-build@0.25.0
+npm install --save-dev jest@29 babel-jest@29 jest-environment-jsdom@29 @babel/core@7 @babel/plugin-transform-modules-commonjs@7
+```
+
+In `jest.config.cjs`, allow only FAST Element through the transform:
+
+```js
+module.exports = {
+    transform: {
+        "^.+\\.js$": [
+            "babel-jest",
+            { plugins: ["@babel/plugin-transform-modules-commonjs"] },
+        ],
+    },
+    transformIgnorePatterns: ["/node_modules/(?!@microsoft/fast-element/)"],
+};
+```
+
+Use jsdom for tests that register elements. For example, in `greeting.test.js`:
+
+```js
+/** @jest-environment jsdom */
+const { FASTElement, html } = require("@microsoft/fast-element");
+
+test("renders a FAST element", async () => {
+    class Greeting extends FASTElement {}
+    await Greeting.define({ name: "test-greeting", template: html`<span>Hello</span>` });
+    const element = document.createElement("test-greeting");
+    document.body.append(element);
+    expect(element.shadowRoot.textContent).toBe("Hello");
+});
+```
+
+For build-time tests, use Jest's default Node environment. The
+`@microsoft/fast-build/server.js` entry point and the WASM wrapper it loads
+are CommonJS; neither needs an entry in `transformIgnorePatterns`. For example,
+in `build.test.js`:
+
+```js
+const { compileServerArtifact } = require("@microsoft/fast-build/server.js");
+
+test("compiles an artifact", () => {
+    const bytes = compileServerArtifact("<p>Hello</p>");
+    expect(bytes.byteLength).toBeGreaterThan(0);
+});
+```
+
+Run both tests with `npx jest`. These examples use `@microsoft/fast-element`
+3.1.4 and `@microsoft/fast-build` 0.25.0 on Node.js 24.
 
 ## React
 
