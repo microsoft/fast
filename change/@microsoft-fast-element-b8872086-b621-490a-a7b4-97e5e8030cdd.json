@@ -1,0 +1,7 @@
+{
+  "type": "none",
+  "comment": "Exercise repeat binding cleanup across repeated list replacements and rebinds.",
+  "packageName": "@microsoft/fast-element",
+  "email": "144215777+atharvmantri@users.noreply.github.com",
+  "dependentChangeType": "none"
+}
