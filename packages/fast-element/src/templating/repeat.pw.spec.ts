@@ -1,6 +1,76 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("The repeat", () => {
+    test("keeps repeat binding work bounded across replacements and rebinds", async ({
+        page,
+    }) => {
+        await page.goto("/");
+
+        const result = await page.evaluate(async () => {
+            // @ts-expect-error: Client module.
+            const { html, Observable, repeat, Updates } = await import("/main.js");
+            function createItem() {
+                const item = { value: 0 };
+                Observable.defineProperty(item, "value");
+                return item;
+            }
+            const model: { items: { value: number }[] } = { items: [] };
+            Observable.defineProperty(model, "items");
+            model.items = [createItem(), createItem()];
+            const parent = document.createElement("div");
+            let reads = 0;
+            const row = html`<span>${(item: { value: number }) => {
+                reads++;
+                return item.value;
+            }}</span>`;
+            const view = html`${repeat((x: typeof model) => x.items, row)}`.render(
+                model,
+                parent,
+            );
+            const cycles = [];
+            for (let i = 1; i <= 25; i++) {
+                const previous = model.items;
+                model.items = [createItem(), createItem()];
+                await Updates.next();
+                view.unbind();
+                view.bind(model);
+                await Updates.next();
+
+                reads = 0;
+                previous[0].value = i;
+                previous.push(createItem());
+                await Updates.next();
+                const staleReads = reads;
+
+                model.items[0].value = i;
+                await Updates.next();
+                cycles.push({
+                    staleReads,
+                    reads,
+                    rows: parent.childElementCount,
+                    text: parent.firstElementChild?.textContent,
+                });
+            }
+
+            view.dispose();
+            reads = 0;
+            model.items[0].value++;
+            model.items.push(createItem());
+            await Updates.next();
+            return { cycles, afterDispose: reads };
+        });
+
+        expect(result.cycles).toEqual(
+            Array.from({ length: 25 }, (_, i) => ({
+                staleReads: 0,
+                reads: 1,
+                rows: 2,
+                text: String(i + 1),
+            })),
+        );
+        expect(result.afterDispose).toBe(0);
+    });
+
     for (const operation of ["reverse", "sort"]) {
         test(`preserves numeric view order and identity after ${operation} with 16 items`, async ({
             page,
