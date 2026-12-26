@@ -13,6 +13,7 @@ keywords:
   - asp.net
   - aurelia 2
   - ember
+  - jest
   - react
   - rollup
   - svelte
@@ -165,6 +166,98 @@ Aurelia.register(AppTask.beforeCreate(IContainer, container => {
   });
 }))
 ```
+
+## Jest (CommonJS)
+
+Jest normally skips transforms in `node_modules`. In a CommonJS test suite,
+`@microsoft/fast-element` needs both a module transform and an exception to
+that rule: its published JavaScript is ESM. The following setup is for a
+JavaScript CommonJS project using npm and Jest 29. Keep `babel-jest` and
+`jest-environment-jsdom` on the same major version as Jest.
+
+```sh
+npm install @microsoft/fast-element@3.1
+npm install --save-dev jest@29 babel-jest@29 jest-environment-jsdom@29 @babel/core@7 @babel/plugin-transform-modules-commonjs@7
+```
+
+In `jest.config.cjs`, allow only FAST Element from `node_modules` through the
+transform:
+
+```js
+module.exports = {
+    transform: {
+        "^.+\\.js$": [
+            "babel-jest",
+            { plugins: ["@babel/plugin-transform-modules-commonjs"] },
+        ],
+    },
+    transformIgnorePatterns: ["/node_modules/(?!@microsoft/fast-element/)"],
+};
+```
+
+FAST Element 3.1.4 has no runtime package dependencies. If your application
+also imports another ESM-only package, such as `@microsoft/fast-router`,
+you may need additional exceptions for that package and any ESM-only
+dependencies it loads. This example does not cover those packages.
+The ignore pattern assumes npm's layout; for pnpm's nested paths, see
+Jest's [`transformIgnorePatterns` documentation](https://jestjs.io/docs/29.7/configuration#transformignorepatterns-arraystring).
+
+The transform above matches only `.js` files. If your project already uses
+a transformer for TypeScript or JSX, preserve that transformer and integrate
+the FAST Element exception into your existing configuration rather than
+replacing it wholesale. See Jest's [code transformation guide](https://jestjs.io/docs/29.7/code-transformation).
+
+Use jsdom for tests that register elements. For example, in `greeting.test.js`:
+
+```js
+/** @jest-environment jsdom */
+const { FASTElement, html } = require("@microsoft/fast-element");
+
+test("renders a FAST element", async () => {
+    class Greeting extends FASTElement {}
+    await Greeting.define({ name: "test-greeting", template: html`<span>Hello</span>` });
+    const element = document.createElement("test-greeting");
+    document.body.append(element);
+    expect(element.shadowRoot.textContent).toBe("Hello");
+});
+```
+
+If your project also uses FAST Build for compilation or server-side rendering,
+install it separately. FAST Build 0.25.0 requires Node.js 22.18.0 or later.
+
+```sh
+npm install @microsoft/fast-build@0.25
+```
+
+For build-time tests, use Jest's default Node environment. The
+`@microsoft/fast-build/server.js` entry point and the WASM wrapper it loads
+are CommonJS; neither needs an exception in `transformIgnorePatterns`.
+For example, in `build.test.js`:
+
+```js
+const { compileServerArtifact } = require("@microsoft/fast-build/server.js");
+
+test("compiles an artifact", () => {
+    const bytes = compileServerArtifact("<p>Hello</p>");
+    expect(bytes.byteLength).toBeGreaterThan(0);
+});
+```
+
+Run the tests with `npx jest`. The examples were tested with Jest 29.7.0,
+FAST Element 3.1.4, and FAST Build 0.25.0 on Node.js 24.24.0.
+
+`@microsoft/fast-build/native-host.mjs` is an ESM entry point that uses
+`import.meta.url`; the CommonJS configuration above does not cover it.
+For tests that need native ESM, consult Jest's
+[ECMAScript Modules guide](https://jestjs.io/docs/29.7/ecmascript-modules).
+When consuming CommonJS WASM wrappers from Node.js ESM, prefer a default
+import and destructure the needed exports instead of relying on named-import
+inference. See Node.js's
+[CommonJS interoperability guide](https://nodejs.org/api/esm.html#interoperability-with-commonjs).
+If TypeScript emits CommonJS, consult the
+[`esModuleInterop` documentation](https://www.typescriptlang.org/tsconfig/esModuleInterop.html)
+for how it handles default imports. Native ESM, TypeScript interop, and
+Vitest configurations are not tested by these CommonJS Jest examples.
 
 ## React
 
