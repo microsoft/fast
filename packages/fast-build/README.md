@@ -42,6 +42,35 @@ persists authored `inputs` and the compiled `program` together in one artifact.
 Both are build-time JavaScript APIs backed by the Rust/WASM compiler.
 Do not import the compiler into the request dependency graph.
 
+## Module interoperability
+
+The public `@microsoft/fast-build/server.js` compiler uses CommonJS, as do
+the generated WASM wrappers. Use the public server API for normal artifact
+compilation. The `native-host.mjs` entry point is ESM; a CommonJS-only
+test transform does not cover it. See the [Jest and Vitest integration
+examples](https://github.com/microsoft/fast/blob/main/sites/website/src/docs/3.x/integrations.md)
+for test-runner configuration.
+
+When importing a CommonJS WASM wrapper in Node.js ESM, a default import
+and destructuring avoids depending on named-export inference:
+
+```js
+import wasm from "@microsoft/fast-build/wasm/microsoft_fast_build.js";
+
+const { compile_server_artifact } = wasm;
+const bytes = compile_server_artifact("<p>Hello</p>", JSON.stringify({}));
+```
+
+Named imports may work, as with the public server API; the default import
+pattern is useful when static named-export inference is unavailable. See
+[Node.js CommonJS interoperability](https://nodejs.org/api/esm.html#interoperability-with-commonjs).
+
+For TypeScript files that emit CommonJS and use this default-import
+pattern, enable [`esModuleInterop`](https://www.typescriptlang.org/tsconfig/esModuleInterop.html).
+The `allowSyntheticDefaultImports` option alone changes type checking,
+not the emitted JavaScript. Native ESM does not require CommonJS emit
+interop helpers.
+
 ## Native Node execution
 
 `loadNativeHost()` resolves the installed platform package through Node package

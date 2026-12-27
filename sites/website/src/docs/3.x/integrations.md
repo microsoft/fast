@@ -13,10 +13,12 @@ keywords:
   - asp.net
   - aurelia 2
   - ember
+  - jest
   - react
   - rollup
   - svelte
   - vite
+  - vitest
   - vue
   - webpack
   - web components
@@ -166,6 +168,115 @@ Aurelia.register(AppTask.beforeCreate(IContainer, container => {
 }))
 ```
 
+## Jest (CommonJS)
+
+Jest normally skips transforms in `node_modules`. FAST Element is published
+as ESM. For CommonJS tests using Babel, the configuration below transforms
+its JavaScript to CommonJS and makes an exception for the package. Newer
+Jest and Node versions can also load some ESM modules directly; consult
+[Jest's ESM guide](https://jestjs.io/docs/ecmascript-modules#require-of-esm)
+for the requirements.
+
+For a JavaScript CommonJS project using npm, install FAST Element and the
+Jest dependencies. Keep `babel-jest` and `jest-environment-jsdom` on the
+same major version as Jest. Babel 7 is used here for compatibility with
+Jest 29's `babel-jest` peer dependency.
+
+```sh
+npm install @microsoft/fast-element
+npm install --save-dev jest babel-jest jest-environment-jsdom @babel/core@7 @babel/plugin-transform-modules-commonjs@7
+```
+
+In `jest.config.cjs`:
+
+```js
+module.exports = {
+  testEnvironment: "node",
+  transform: {
+    "^.+\\.js$": ["babel-jest", {
+      plugins: ["@babel/plugin-transform-modules-commonjs"]
+    }]
+  },
+  transformIgnorePatterns: ["/node_modules/(?!@microsoft/fast-element/)"]
+};
+```
+
+This JavaScript-only example transforms `.js` files. Jest's default Babel
+pattern also matches `.jsx`, `.ts`, and `.tsx`, but those languages may
+need additional presets or transformers. If your project uses `ts-jest`,
+keep its TypeScript transformer and add the JavaScript Babel transform
+separately, together with the FAST Element exception. See
+[ts-jest's presets](https://kulshekhar.github.io/ts-jest/docs/getting-started/presets)
+and [Jest's code transformation guide](https://jestjs.io/docs/code-transformation).
+
+This example requires no additional FAST Element runtime package
+exceptions. Add exceptions for other ESM-only packages imported directly
+or transitively as needed. Preserve unrelated ignore patterns in your
+existing configuration. The example uses npm's layout; for pnpm or other
+layouts, see [Jest's transformIgnorePatterns documentation](https://jestjs.io/docs/configuration#transformignorepatterns-arraystring).
+
+FAST Element accesses browser DOM APIs during module initialization.
+Tests that import it (directly or indirectly) need a DOM environment
+before importing it. Use jsdom for component tests, for example in
+`greeting.test.js`:
+
+```js
+/** @jest-environment jsdom */
+const { FASTElement, html, css } = require("@microsoft/fast-element");
+
+test("renders styled FAST element", async () => {
+  class Greeting extends FASTElement {}
+  await Greeting.define({
+    name: "test-greeting",
+    template: html`<span>Hello</span>`,
+    styles: css`span { color: red; }`
+  });
+  const element = document.createElement("test-greeting");
+  try {
+    document.body.append(element);
+    expect(element.shadowRoot.querySelector("span").textContent).toBe("Hello");
+  } finally {
+    element.remove();
+  }
+});
+```
+
+Assert the intended element's text rather than the entire shadow root,
+which can include style text. jsdom is useful for DOM and component
+behavior. Use a real browser for visual rendering, layout, accessibility,
+and native Declarative Shadow DOM parsing or SSR hydration. For FAST
+component testing in a browser, see the Playwright-based
+[FAST Test Harness](https://github.com/microsoft/fast/tree/main/packages/fast-test-harness#readme).
+Register a custom element name only once per registry.
+
+If you also use FAST Build for compilation or server-side rendering,
+install it separately. See the [FAST Build README](https://github.com/microsoft/fast/tree/main/packages/fast-build#readme)
+for Node.js requirements and module interoperability.
+
+```sh
+npm install @microsoft/fast-build
+```
+
+For build-time tests, use Jest's Node environment. The public
+`@microsoft/fast-build/server.js` entry point and the WASM wrapper it
+loads are CommonJS and do not need an exception in
+`transformIgnorePatterns`. For example, in `build.test.js`:
+
+```js
+const { compileServerArtifact } = require("@microsoft/fast-build/server.js");
+
+test("compiles public server artifact", () => {
+  const bytes = compileServerArtifact("<p>Hello</p>");
+  expect(bytes.byteLength).toBeGreaterThan(0);
+});
+```
+
+Run the tests with `npx jest`.
+
+The CommonJS configuration does not cover the ESM
+`@microsoft/fast-build/native-host.mjs` entry point. For native ESM
+tests, see [Jest's ECMAScript Modules guide](https://jestjs.io/docs/ecmascript-modules).
+
 ## React
 
 See the [React documentation](https://react.dev/reference/react-dom/components#custom-html-elements) on including custom elements.
@@ -275,3 +386,65 @@ You can learn more about `tsconfig.json` options in [the official TypeScript doc
 :::note
 Do not set `useDefineForClassFields` to `true` in your `tsconfig.json` if you are using decorators (e.g. `ExperimentalDecorators`). These two features conflict at present. This will be resolved in future versions of TypeScript and FAST.
 :::
+
+## Vitest
+
+For a standalone npm project using Vitest with JavaScript ES modules,
+use jsdom for FAST Element and Vitest's default Node environment for
+FAST Build. The Jest CommonJS transform configuration above is not needed
+for these examples.
+
+```sh
+npm install @microsoft/fast-element
+npm install --save-dev vitest jsdom
+```
+
+In `greeting.test.mjs`, select jsdom with the per-file environment comment:
+
+```js
+// @vitest-environment jsdom
+import { expect, test } from "vitest";
+import { FASTElement, html, css } from "@microsoft/fast-element";
+
+test("renders styled FAST element", async () => {
+  class Greeting extends FASTElement {}
+  await Greeting.define({
+    name: "test-greeting",
+    template: html`<span>Hello</span>`,
+    styles: css`span { color: red; }`
+  });
+  const element = document.createElement("test-greeting");
+  try {
+    document.body.append(element);
+    expect(element.shadowRoot.querySelector("span").textContent).toBe("Hello");
+  } finally {
+    element.remove();
+  }
+});
+```
+
+To test FAST Build, install it separately:
+
+```sh
+npm install @microsoft/fast-build
+```
+
+In `build.test.mjs`, use the default Node environment and import the
+public server API:
+
+```js
+import { expect, test } from "vitest";
+import { compileServerArtifact } from "@microsoft/fast-build/server.js";
+
+test("compiles public server artifact", () => {
+  const bytes = compileServerArtifact("<p>Hello</p>");
+  expect(bytes.byteLength).toBeGreaterThan(0);
+});
+```
+
+Run the tests with `npx vitest run`. The `.mjs` extension makes the
+example's module format explicit. See [Vitest's test environment guide](https://vitest.dev/guide/environment)
+for more information.
+
+See the [FAST Build module interoperability guide](https://github.com/microsoft/fast/tree/main/packages/fast-build#module-interoperability)
+for the public server API and CommonJS WASM wrappers.
