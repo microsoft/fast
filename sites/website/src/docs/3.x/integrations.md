@@ -259,6 +259,99 @@ If TypeScript emits CommonJS, consult the
 for how it handles default imports. Native ESM, TypeScript interop, and
 Vitest configurations are not tested by these CommonJS Jest examples.
 
+## Vitest
+
+For a standalone npm project using Vitest 4 with JavaScript ES modules,
+the following examples use `jsdom` for FAST Element and Vitest's default
+Node environment for FAST Build. Vitest uses a different module runner
+from Jest, so do not copy the CommonJS Jest configuration above.
+
+```sh
+npm install @microsoft/fast-element@3.1
+npm install --save-dev vitest@4 jsdom@27
+```
+
+In `greeting.test.mjs`, select jsdom with a per-file environment comment:
+
+```js
+// @vitest-environment jsdom
+import { expect, test } from "vitest";
+import { FASTElement, html } from "@microsoft/fast-element";
+
+test("renders a FAST element", async () => {
+    class Greeting extends FASTElement {}
+    await Greeting.define({ name: "test-greeting", template: html`<span>Hello</span>` });
+    const element = document.createElement("test-greeting");
+    document.body.append(element);
+    expect(element.shadowRoot.textContent).toBe("Hello");
+    element.remove();
+});
+```
+
+To also test FAST Build, install `@microsoft/fast-build@0.25` (see the
+Node.js requirement above). In `build.test.mjs`, use the default Node
+environment and load the CommonJS server API using Node's `createRequire`:
+
+```js
+import { createRequire } from "node:module";
+import { expect, test } from "vitest";
+
+const require = createRequire(import.meta.url);
+const { compileServerArtifact } = require("@microsoft/fast-build/server.js");
+
+test("compiles an artifact", () => {
+    const bytes = compileServerArtifact("<p>Hello</p>");
+    expect(bytes.byteLength).toBeGreaterThan(0);
+});
+```
+
+Run the tests with `npx vitest run`. See Vitest's
+[test environment guide](https://v4.vitest.dev/guide/environment) for
+per-file environment selection and different project layouts.
+
+## FAST Build WASM wrappers
+
+The WASM wrappers in FAST Build are CommonJS modules. When using a
+native Node.js ESM file, import the CommonJS export object as the
+default import and destructure the functions you need, rather than
+assuming that Node can infer named exports. For example, in `compile.mjs`:
+
+```js
+import assert from "node:assert/strict";
+import wasm from "@microsoft/fast-build/wasm/microsoft_fast_build.js";
+
+const { compile_server_artifact } = wasm;
+const bytes = compile_server_artifact("<p>Hello</p>", JSON.stringify({}));
+assert.ok(bytes.byteLength > 0);
+```
+
+Run this example with `node compile.mjs` after installing FAST Build.
+
+For TypeScript 5.9 that emits CommonJS, set
+[`esModuleInterop`](https://www.typescriptlang.org/tsconfig/esModuleInterop.html)
+to `true` when using this default-import pattern. This enables runtime
+interop, unlike `allowSyntheticDefaultImports` alone, which changes type
+checking but not the emitted import code. For example, keep the same
+source in `compile.cts` (the extension explicitly selects CommonJS
+under Node's module mode). After installing TypeScript and Node types,
+compile and run it:
+
+```sh
+npm install --save-dev typescript@5.9 @types/node@24
+npx tsc --module Node16 --target ES2022 --esModuleInterop compile.cts
+node compile.cjs
+```
+
+The Vitest and WASM examples above were verified with Node.js 24.24.0,
+FAST Element 3.1.4, FAST Build 0.25.0, Vitest 4.0.18, jsdom 27.4.0,
+TypeScript 5.9.3, and @types/node 24.10.1. Other versions and
+project configurations are not covered by this test.
+
+These examples describe different module systems: use the public
+`@microsoft/fast-build/server.js` API for normal server artifact
+compilation; the direct WASM examples show interoperability with the
+exported wrapper.
+
 ## React
 
 See the [React documentation](https://react.dev/reference/react-dom/components#custom-html-elements) on including custom elements.
