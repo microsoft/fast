@@ -171,186 +171,159 @@ Aurelia.register(AppTask.beforeCreate(IContainer, container => {
 
 Jest normally skips transforms in `node_modules`. In a CommonJS test suite,
 `@microsoft/fast-element` needs both a module transform and an exception to
-that rule: its published JavaScript is ESM. The following setup is for a
-JavaScript CommonJS project using npm and Jest 29. Keep `babel-jest` and
-`jest-environment-jsdom` on the same major version as Jest.
+that rule because its published JavaScript is ESM.
+
+For a JavaScript CommonJS project using npm, install FAST Element and the
+Jest dependencies. Keep `babel-jest` and `jest-environment-jsdom` on the
+same major version as Jest.
 
 ```sh
-npm install @microsoft/fast-element@3.1
-npm install --save-dev jest@29 babel-jest@29 jest-environment-jsdom@29 @babel/core@7 @babel/plugin-transform-modules-commonjs@7
+npm install @microsoft/fast-element
+npm install --save-dev jest babel-jest jest-environment-jsdom @babel/core@7 @babel/plugin-transform-modules-commonjs@7
 ```
 
-In `jest.config.cjs`, allow only FAST Element from `node_modules` through the
-transform:
+In `jest.config.cjs`:
 
 ```js
 module.exports = {
-    transform: {
-        "^.+\\.js$": [
-            "babel-jest",
-            { plugins: ["@babel/plugin-transform-modules-commonjs"] },
-        ],
-    },
-    transformIgnorePatterns: ["/node_modules/(?!@microsoft/fast-element/)"],
+  testEnvironment: "node",
+  transform: {
+    "^.+\\.[jt]sx?$": ["babel-jest", {
+      plugins: ["@babel/plugin-transform-modules-commonjs"]
+    }]
+  },
+  transformIgnorePatterns: ["/node_modules/(?!@microsoft/fast-element/)"]
 };
 ```
 
-FAST Element 3.1.4 has no runtime package dependencies. If your application
-also imports another ESM-only package, such as `@microsoft/fast-router`,
-you may need additional exceptions for that package and any ESM-only
-dependencies it loads. This example does not cover those packages.
-The ignore pattern assumes npm's layout; for pnpm's nested paths, see
-Jest's [`transformIgnorePatterns` documentation](https://jestjs.io/docs/29.7/configuration#transformignorepatterns-arraystring).
+This example retains Jest's usual Babel transform file pattern for
+`.js`, `.jsx`, `.ts`, and `.tsx` files (not `.mjs` or `.cjs`).
+The pattern does not itself enable TypeScript or JSX syntax; preserve your
+project's existing transformers and presets if you use those languages.
+See [Jest's code transformation guide](https://jestjs.io/docs/code-transformation).
 
-The transform above matches only `.js` files. If your project already uses
-a transformer for TypeScript or JSX, preserve that transformer and integrate
-the FAST Element exception into your existing configuration rather than
-replacing it wholesale. See Jest's [code transformation guide](https://jestjs.io/docs/29.7/code-transformation).
+This example requires no additional FAST Element runtime package exceptions. If your application imports other ESM-only packages,
+directly or transitively, add exceptions for those packages as needed.
+The ignore pattern shown is for npm's layout; for pnpm's nested paths,
+see [Jest's transformIgnorePatterns documentation](https://jestjs.io/docs/configuration#transformignorepatterns-arraystring).
 
-Use jsdom for tests that register elements. For example, in `greeting.test.js`:
+FAST Element accesses browser DOM APIs during module initialization.
+Tests that import it (directly or indirectly) need a DOM environment
+before importing it. Use jsdom for component tests, for example in
+`greeting.test.js`:
 
 ```js
 /** @jest-environment jsdom */
-const { FASTElement, html } = require("@microsoft/fast-element");
+const { FASTElement, html, css } = require("@microsoft/fast-element");
 
-test("renders a FAST element", async () => {
-    class Greeting extends FASTElement {}
-    await Greeting.define({ name: "test-greeting", template: html`<span>Hello</span>` });
-    const element = document.createElement("test-greeting");
+test("renders styled FAST element", async () => {
+  class Greeting extends FASTElement {}
+  await Greeting.define({
+    name: "test-greeting",
+    template: html`<span>Hello</span>`,
+    styles: css`span { color: red; }`
+  });
+  const element = document.createElement("test-greeting");
+  try {
     document.body.append(element);
-    expect(element.shadowRoot.textContent).toBe("Hello");
+    expect(element.shadowRoot.querySelector("span").textContent).toBe("Hello");
+  } finally {
+    element.remove();
+  }
 });
 ```
 
-If your project also uses FAST Build for compilation or server-side rendering,
-install it separately. FAST Build 0.25.0 requires Node.js 22.18.0 or later.
+Assert the intended element's text rather than the entire shadow root,
+which can include style text. jsdom is useful for DOM and component
+behavior; use a real browser for visual rendering, layout, and
+browser accessibility checks.
+
+If you also use FAST Build for compilation or server-side rendering,
+install it separately. Check the installed package's Node.js requirements. FAST Build 0.25.0 declares Node.js 22.18.0 or later.
 
 ```sh
-npm install @microsoft/fast-build@0.25
+npm install @microsoft/fast-build
 ```
 
-For build-time tests, use Jest's default Node environment. The
-`@microsoft/fast-build/server.js` entry point and the WASM wrapper it loads
-are CommonJS; neither needs an exception in `transformIgnorePatterns`.
-For example, in `build.test.js`:
+For build-time tests, use Jest's Node environment. The public
+`@microsoft/fast-build/server.js` entry point and the WASM wrapper it
+loads are CommonJS and do not need an exception in
+`transformIgnorePatterns`. For example, in `build.test.js`:
 
 ```js
 const { compileServerArtifact } = require("@microsoft/fast-build/server.js");
 
-test("compiles an artifact", () => {
-    const bytes = compileServerArtifact("<p>Hello</p>");
-    expect(bytes.byteLength).toBeGreaterThan(0);
+test("compiles public server artifact", () => {
+  const bytes = compileServerArtifact("<p>Hello</p>");
+  expect(bytes.byteLength).toBeGreaterThan(0);
 });
 ```
 
-Run the tests with `npx jest`. The examples were tested with Jest 29.7.0,
-FAST Element 3.1.4, and FAST Build 0.25.0 on Node.js 24.24.0.
+Run the tests with `npx jest`. This configuration was tested with matching Jest 29 and 30 packages on Node 24.
 
-`@microsoft/fast-build/native-host.mjs` is an ESM entry point that uses
-`import.meta.url`; the CommonJS configuration above does not cover it.
-For tests that need native ESM, consult Jest's
-[ECMAScript Modules guide](https://jestjs.io/docs/29.7/ecmascript-modules).
-When consuming CommonJS WASM wrappers from Node.js ESM, prefer a default
-import and destructure the needed exports instead of relying on named-import
-inference. See Node.js's
-[CommonJS interoperability guide](https://nodejs.org/api/esm.html#interoperability-with-commonjs).
-If TypeScript emits CommonJS, consult the
-[`esModuleInterop` documentation](https://www.typescriptlang.org/tsconfig/esModuleInterop.html)
-for how it handles default imports. Native ESM, TypeScript interop, and
-Vitest configurations are not tested by these CommonJS Jest examples.
+The CommonJS configuration does not cover the ESM
+`@microsoft/fast-build/native-host.mjs` entry point. For native ESM
+tests, see [Jest's ECMAScript Modules guide](https://jestjs.io/docs/ecmascript-modules).
 
 ## Vitest
 
-For a standalone npm project using Vitest 4 with JavaScript ES modules,
-the following examples use `jsdom` for FAST Element and Vitest's default
-Node environment for FAST Build. Vitest uses a different module runner
-from Jest, so do not copy the CommonJS Jest configuration above.
+For a standalone npm project using Vitest with JavaScript ES modules,
+use jsdom for FAST Element and Vitest's default Node environment for
+FAST Build. The Jest CommonJS transform configuration above is not needed
+for these examples.
 
 ```sh
-npm install @microsoft/fast-element@3.1
-npm install --save-dev vitest@4 jsdom@27
+npm install @microsoft/fast-element
+npm install --save-dev vitest jsdom
 ```
 
-In `greeting.test.mjs`, select jsdom with a per-file environment comment:
+In `greeting.test.mjs`, select jsdom with the per-file environment comment:
 
 ```js
 // @vitest-environment jsdom
 import { expect, test } from "vitest";
-import { FASTElement, html } from "@microsoft/fast-element";
+import { FASTElement, html, css } from "@microsoft/fast-element";
 
-test("renders a FAST element", async () => {
-    class Greeting extends FASTElement {}
-    await Greeting.define({ name: "test-greeting", template: html`<span>Hello</span>` });
-    const element = document.createElement("test-greeting");
+test("renders styled FAST element", async () => {
+  class Greeting extends FASTElement {}
+  await Greeting.define({
+    name: "test-greeting",
+    template: html`<span>Hello</span>`,
+    styles: css`span { color: red; }`
+  });
+  const element = document.createElement("test-greeting");
+  try {
     document.body.append(element);
-    expect(element.shadowRoot.textContent).toBe("Hello");
+    expect(element.shadowRoot.querySelector("span").textContent).toBe("Hello");
+  } finally {
     element.remove();
+  }
 });
 ```
 
-To also test FAST Build, install `@microsoft/fast-build@0.25` (see the
-Node.js requirement above). In `build.test.mjs`, use the default Node
-environment and load the CommonJS server API using Node's `createRequire`:
+To test FAST Build, install it as above. In `build.test.mjs`, use the
+default Node environment and import the public server API:
 
 ```js
-import { createRequire } from "node:module";
 import { expect, test } from "vitest";
+import { compileServerArtifact } from "@microsoft/fast-build/server.js";
 
-const require = createRequire(import.meta.url);
-const { compileServerArtifact } = require("@microsoft/fast-build/server.js");
-
-test("compiles an artifact", () => {
-    const bytes = compileServerArtifact("<p>Hello</p>");
-    expect(bytes.byteLength).toBeGreaterThan(0);
+test("compiles public server artifact", () => {
+  const bytes = compileServerArtifact("<p>Hello</p>");
+  expect(bytes.byteLength).toBeGreaterThan(0);
 });
 ```
 
-Run the tests with `npx vitest run`. See Vitest's
-[test environment guide](https://v4.vitest.dev/guide/environment) for
-per-file environment selection and different project layouts.
+Run the tests with `npx vitest run`. These examples were tested with Vitest 4. See [Vitest's test environment
+guide](https://vitest.dev/guide/environment) for more information.
 
-## FAST Build WASM wrappers
-
-The WASM wrappers in FAST Build are CommonJS modules. When using a
-native Node.js ESM file, import the CommonJS export object as the
-default import and destructure the functions you need, rather than
-assuming that Node can infer named exports. For example, in `compile.mjs`:
-
-```js
-import assert from "node:assert/strict";
-import wasm from "@microsoft/fast-build/wasm/microsoft_fast_build.js";
-
-const { compile_server_artifact } = wasm;
-const bytes = compile_server_artifact("<p>Hello</p>", JSON.stringify({}));
-assert.ok(bytes.byteLength > 0);
-```
-
-Run this example with `node compile.mjs` after installing FAST Build.
-
-For TypeScript 5.9 that emits CommonJS, set
-[`esModuleInterop`](https://www.typescriptlang.org/tsconfig/esModuleInterop.html)
-to `true` when using this default-import pattern. This enables runtime
-interop, unlike `allowSyntheticDefaultImports` alone, which changes type
-checking but not the emitted import code. For example, keep the same
-source in `compile.cts` (the extension explicitly selects CommonJS
-under Node's module mode). After installing TypeScript and Node types,
-compile and run it:
-
-```sh
-npm install --save-dev typescript@5.9 @types/node@24
-npx tsc --module Node16 --target ES2022 --esModuleInterop compile.cts
-node compile.cjs
-```
-
-The Vitest and WASM examples above were verified with Node.js 24.24.0,
-FAST Element 3.1.4, FAST Build 0.25.0, Vitest 4.0.18, jsdom 27.4.0,
-TypeScript 5.9.3, and @types/node 24.10.1. Other versions and
-project configurations are not covered by this test.
-
-These examples describe different module systems: use the public
-`@microsoft/fast-build/server.js` API for normal server artifact
-compilation; the direct WASM examples show interoperability with the
-exported wrapper.
+The public server API also supports the named import shown above in the
+tested native Node.js ESM setup. For CommonJS modules in general, a
+default import followed by destructuring is the reliable fallback when
+named-export inference is unavailable. See [Node.js CommonJS
+interoperability](https://nodejs.org/api/esm.html#interoperability-with-commonjs).
+When TypeScript emits CommonJS and uses the default-import pattern,
+see [esModuleInterop](https://www.typescriptlang.org/tsconfig/esModuleInterop.html).
 
 ## React
 
