@@ -1,11 +1,12 @@
 ---
 id: declarative-server-rendering
-title: Server-Side Rendering
+title: Rendering and Hydration Reference
 layout: 3x
 eleventyNavigation:
   key: declarative-server-rendering3x
-  parent: declarative-templates3x
-  title: Server-Side Rendering
+  parent: server-side-rendering3x
+  title: Rendering and Hydration Reference
+  order: 4
 navigationOptions:
   activeKey: declarative-server-rendering3x
 description: Learn how to render declarative FAST templates on the server and hydrate them on the client.
@@ -20,9 +21,16 @@ keywords:
 
 {% raw %}
 
-# Server-Side Rendering
+# Rendering and Hydration Reference
 
 One of the core benefits of FAST's declarative HTML templates is stack-agnostic server-side rendering. Because `<f-template>` markup is standard HTML with binding expressions — not JavaScript — any server technology can render the initial page without running the FAST Element client runtime.
+
+For a runnable example, start with
+[Prerender a Page](/docs/3.x/server-side-rendering/prerendering/), then
+[convert](/docs/3.x/server-side-rendering/converting-templates/) or
+[lazy-load](/docs/3.x/server-side-rendering/lazy-loading/) the browser templates.
+Use this reference for request-time rendering, the HTML output contract, and
+hydration diagnostics.
 
 The FAST Element client runtime remains browser-only. Servers emit HTML and
 hydration markers; the browser `Window` parses Declarative Shadow DOM, defines
@@ -57,7 +65,7 @@ import { writeServerArtifact } from "@microsoft/fast-build/server.js";
 writeServerArtifact(
     "./generated/server.artifact.json",
     {
-        entry: "<my-card></my-card>",
+        entry: '<my-card title="{{title}}"></my-card>',
         templates: { "my-card": "<h2>{{title}}</h2>" },
     },
     { overwrite: true },
@@ -232,9 +240,9 @@ The end-to-end flow from server to interactive page follows these steps:
 
 1. **Server renders** — The renderer resolves `{{bindings}}` against the state, injects Declarative Shadow DOM `<template>` elements, and adds hydration markers.
 2. **Browser loads HTML** — The browser parses the page. Declarative Shadow DOM `<template>` elements are automatically expanded into shadow roots.
-3. **JavaScript loads** — Component classes are defined with `template: declarativeTemplate()`, which waits for matching `<f-template>` elements and resolves the template.
-4. **Template resolution** — `declarativeTemplate()` coordinates with the `<f-template>` elements to parse the declarative markup and supply the compiled template to each element definition.
-5. **Hydration** — If `enableHydration()` was called before FAST elements connect, FAST detects the pre-rendered shadow DOM, maps existing DOM nodes to binding slots using hydration markers, and re-establishes reactive observations. Without `enableHydration()`, the element renders client-side instead. By default, hydration no-ops after the initial hydration batch completes; set `stopHydration: StopHydration.never` for pages that stream Declarative Shadow DOM later. Await `enableHydration().whenHydrated()` when application code needs to wait for the active hydration batch. In `StopHydration.never` mode, that promise intentionally remains pending because there is no global completion point.
+3. **JavaScript loads** — The page enables hydration and loads the client-side component definitions.
+4. **Template resolution** — Each definition uses a converted TypeScript template or `declarativeTemplate()`, which waits for a matching `<f-template>` publisher and parses its markup.
+5. **Hydration** — FAST detects the prerendered shadow DOM, maps existing nodes to bindings using hydration markers, and reconnects reactive observations. Without `enableHydration()`, the element renders client-side instead. By default, hydration stops after the initial batch. For streamed Declarative Shadow DOM or [components that upgrade later](/docs/3.x/server-side-rendering/lazy-loading/), set `stopHydration: StopHydration.never` at startup. In that mode, the global `whenHydrated()` promise stays pending; use the individual element's controller promises instead.
 6. **Interactive** — The page is fully interactive. Property changes trigger targeted DOM updates.
 
 Hydration reuses the same SSR nodes. Ordinary sibling-bounded views use pointer
@@ -703,9 +711,9 @@ message string.
 ### Keep renderer and client versions in sync
 
 The renderer and client both rely on the same depth-first binding order and the
-same marker syntax. Use matching FAST Element v3 versions of
-`@microsoft/fast-build` and `@microsoft/fast-element`, and deploy server and
-client updates together. Version skew can produce errors such as
+same marker syntax. Use compatible releases of `@microsoft/fast-build` and
+`@microsoft/fast-element` that support the FAST Element 3.x marker format, and
+deploy server and client updates together. Version skew can produce errors such as
 `HydrationTargetElementError` or `HydrationBindingError` because the client
 expects a different set or order of binding targets than the server emitted.
 Use `hydrationDebugger()` (above) to see exactly which binding the renderer and

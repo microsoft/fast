@@ -5,7 +5,7 @@ layout: 3x
 eleventyNavigation:
   key: api3x
   title: API Reference
-  order: 4
+  order: 5
 navigationOptions:
   activeKey: api3x
 permalink: /docs/3.x/api/overview/

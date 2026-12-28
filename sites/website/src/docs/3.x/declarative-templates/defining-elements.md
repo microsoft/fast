@@ -59,6 +59,12 @@ The `template: declarativeTemplate()` setting tells FAST to wait for a matching 
 The `<f-template>` elements must be present in the DOM when the component definition resolves. A common pattern is to include the `<f-template>` elements directly in the HTML page before the script module loads.
 :::
 
+If your templates are in separate files, the browser needs a way to load them.
+See [Prerender a Page](/docs/3.x/server-side-rendering/prerendering/) to bundle a
+publisher with your client code, or
+[Lazy-Load Templates](/docs/3.x/server-side-rendering/lazy-loading/) to load it
+when needed.
+
 ## Complete File Structure
 
 A typical declarative component setup involves these files:

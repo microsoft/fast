@@ -141,8 +141,8 @@ Both produce the same runtime behavior. The declarative version separates the te
 
 ## Next Steps
 
-- [Writing f-templates](./f-templates) — Template syntax, bindings, directives, and expressions.
-- [Defining Elements](./defining-elements) — Component registration and extension configuration.
-- [Server-Side Rendering](./server-rendering) — Rendering templates on the server and hydrating on the client.
+- [Writing f-templates](/docs/3.x/declarative-templates/f-templates/) — Template syntax, bindings, directives, and expressions.
+- [Defining Elements](/docs/3.x/declarative-templates/defining-elements/) — Component registration and extension configuration.
+- [Prerender a Page](/docs/3.x/server-side-rendering/prerendering/) — Use FAST Build to render templates into HTML and make them interactive in the browser.
 
 {% endraw %}

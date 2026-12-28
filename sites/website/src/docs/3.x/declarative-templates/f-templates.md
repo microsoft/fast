@@ -34,6 +34,11 @@ An `<f-template>` element associates a declarative HTML template with a custom e
 
 The `name` attribute must match the custom element tag name registered in JavaScript. A single HTML file can contain multiple `<f-template>` elements for different components.
 
+To use your templates for both server rendering and client hydration, follow
+[Prerender a Page](/docs/3.x/server-side-rendering/prerendering/). To generate a
+TypeScript module from a template, see
+[Convert Templates](/docs/3.x/server-side-rendering/converting-templates/).
+
 ## Binding Syntax
 
 Declarative templates use a handlebars-like syntax for data binding. There are two categories of bindings based on when they are evaluated:
