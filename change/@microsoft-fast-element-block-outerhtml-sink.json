@@ -1,0 +1,7 @@
+{
+  "type": "patch",
+  "comment": "Block outerHTML property bindings in the default DOMPolicy, matching innerHTML.",
+  "packageName": "@microsoft/fast-element",
+  "email": "suripy@microsoft.com",
+  "dependentChangeType": "none"
+}

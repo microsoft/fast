@@ -200,7 +200,10 @@ export function getDefaultAspectGuard(
     aspect: DOMAspect,
     aspectName: string,
 ): DOMSinkGuards[string] | undefined {
-    if (aspect === DOMAspect.property && aspectName === "innerHTML") {
+    if (
+        aspect === DOMAspect.property &&
+        (aspectName === "innerHTML" || aspectName === "outerHTML")
+    ) {
         return block;
     }
     if (

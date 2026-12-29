@@ -95,7 +95,7 @@ enableDebug();
 
 All entrypoints use the same default DOM sink guards, including ESM, focused
 imports, declarative HTML, and CDN bundles. The baseline filters unsafe protocols
-in guarded URL bindings and blocks known dangerous sinks such as `:innerHTML`
+in guarded URL bindings and blocks known dangerous sinks such as `:innerHTML`, `:outerHTML`,
 and inline event-handler attributes. Normal text bindings and `@click` listeners
 continue to work without configuration.
 
