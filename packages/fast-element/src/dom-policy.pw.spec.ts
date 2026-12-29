@@ -118,6 +118,7 @@ test.describe("the shared default dom policy", () => {
                     const text = host.querySelector("p")!;
                     const blockedErrors = [
                         html`<div :innerHTML=${x => x.text}></div>`,
+                        html`<div :outerHTML=${x => x.text}></div>`,
                         html`<button onclick=${x => x.text}></button>`,
                         html`<button :onclick=${x => x.text}></button>`,
                     ].map(template => {
@@ -182,7 +183,7 @@ test.describe("the shared default dom policy", () => {
                 title: "<b>plain text</b>",
                 hasMarkup: false,
                 clicked: true,
-                blockedErrors: Array.from({ length: 3 }, () =>
+                blockedErrors: Array.from({ length: 4 }, () =>
                     expect.stringMatching(/1209|blocked by the current DOMPolicy/),
                 ),
                 customTitle: "app:<b>plain text</b>",
