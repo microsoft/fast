@@ -350,7 +350,7 @@ This gives FAST automatic, fine-grained dependency tracking without explicit dec
 | Binding | Observer behaviour |
 |---|---|
 | `oneWay` | Creates an `ExpressionNotifier`; tracks dependencies; re-evaluates on change |
-| `oneTime` | Evaluates once during `bind()`, returns immediately |
+| `oneTime` | Creates a new observer per call that evaluates once during `bind()`, without subscribing |
 | `listener` | Same as `oneWay` but attaches as a DOM event handler |
 
 `normalizeBinding(value)` converts raw arrow functions or static values into a `Binding` object.
