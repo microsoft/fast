@@ -7,16 +7,27 @@ import type {
 import { makeSerializationNoop } from "../platform.js";
 import { Binding } from "./binding.js";
 
-class OneTimeBinding<TSource = any, TReturn = any, TParent = any>
-    extends Binding<TSource, TReturn, TParent>
+class OneTimeObserver<TSource = any, TReturn = any, TParent = any>
     implements ExpressionObserver<TSource, TReturn, TParent>
 {
-    createObserver(): ExpressionObserver<TSource, TReturn, TParent> {
-        return this;
-    }
+    constructor(private readonly dataBinding: Binding<TSource, TReturn, TParent>) {}
 
     bind(controller: ExpressionController): TReturn {
-        return this.evaluate(controller.source, controller.context);
+        return this.dataBinding.evaluate(controller.source, controller.context);
+    }
+}
+
+makeSerializationNoop(OneTimeObserver);
+
+class OneTimeBinding<TSource = any, TReturn = any, TParent = any> extends Binding<
+    TSource,
+    TReturn,
+    TParent
+> {
+    createObserver(): ExpressionObserver<TSource, TReturn, TParent> {
+        // Callers store per-view state on the observer, so it can't be the
+        // binding itself, which is shared by every view of a template.
+        return new OneTimeObserver(this);
     }
 }
 

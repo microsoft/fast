@@ -3720,4 +3720,31 @@ test.describe("The HTML binding directive", () => {
             expect(result.label).toBe("C");
         });
     });
+
+    test("does not keep views alive through a oneTime binding", async ({ page }) => {
+        await page.goto("/");
+
+        const result = await page.evaluate(async () => {
+            // @ts-expect-error: Client module.
+            const { html, oneTime } = await import("/main.js");
+
+            const binding = oneTime(() => "test");
+            const template = html`<span title="${binding}"></span>`;
+            const host = document.createElement("div");
+
+            const view = template.render({}, host);
+            const title = host.querySelector("span")!.getAttribute("title");
+            view.dispose();
+
+            return {
+                title,
+                retainsTarget: "target" in binding,
+                retainsController: "controller" in binding,
+            };
+        });
+
+        expect(result.title).toBe("test");
+        expect(result.retainsTarget).toBe(false);
+        expect(result.retainsController).toBe(false);
+    });
 });

@@ -1,0 +1,7 @@
+{
+  "type": "patch",
+  "comment": "Fix oneTime bindings keeping the last bound node and view in memory.",
+  "packageName": "@microsoft/fast-element",
+  "email": "45858897+carlosrobert0@users.noreply.github.com",
+  "dependentChangeType": "none"
+}
