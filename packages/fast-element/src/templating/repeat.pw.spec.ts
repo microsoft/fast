@@ -30,11 +30,16 @@ test.describe("The repeat", () => {
             const cycles = [];
             for (let i = 1; i <= 25; i++) {
                 const previous = model.items;
+                reads = 0;
                 model.items = [createItem(), createItem()];
                 await Updates.next();
+                const replaceReads = reads;
+
+                reads = 0;
                 view.unbind();
                 view.bind(model);
                 await Updates.next();
+                const rebindReads = reads;
 
                 reads = 0;
                 previous[0].value = i;
@@ -45,6 +50,8 @@ test.describe("The repeat", () => {
                 model.items[0].value = i;
                 await Updates.next();
                 cycles.push({
+                    replaceReads,
+                    rebindReads,
                     staleReads,
                     reads,
                     rows: parent.childElementCount,
@@ -62,6 +69,8 @@ test.describe("The repeat", () => {
 
         expect(result.cycles).toEqual(
             Array.from({ length: 25 }, (_, i) => ({
+                replaceReads: 2,
+                rebindReads: 2,
                 staleReads: 0,
                 reads: 1,
                 rows: 2,
