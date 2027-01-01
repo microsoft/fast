@@ -42,7 +42,9 @@ test.describe("The repeat", () => {
                 const rebindReads = reads;
 
                 reads = 0;
-                previous[0].value = i;
+                for (const item of previous) {
+                    item.value = i;
+                }
                 previous.push(createItem());
                 await Updates.next();
                 const staleReads = reads;
@@ -55,7 +57,7 @@ test.describe("The repeat", () => {
                     staleReads,
                     reads,
                     rows: parent.childElementCount,
-                    text: parent.firstElementChild?.textContent,
+                    text: Array.from(parent.children, child => child.textContent),
                 });
             }
 
@@ -74,7 +76,7 @@ test.describe("The repeat", () => {
                 staleReads: 0,
                 reads: 1,
                 rows: 2,
-                text: String(i + 1),
+                text: [String(i + 1), "0"],
             })),
         );
         expect(result.afterDispose).toBe(0);
